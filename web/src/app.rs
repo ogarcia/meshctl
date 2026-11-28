@@ -571,12 +571,14 @@ impl Live {
     }
 
     /// Shows a route traced to a node on the map, this one rather than its
-    /// last: the node picked, with its card, and the map gone to it.
+    /// last: the node picked, with its card, and the map taking in the
+    /// route, not gone to the node, which would leave most of it out.
     pub fn show_trace(self, traceroute: Traceroute) {
         let node = traceroute.target;
         self.map_trace.set(Some(traceroute));
         self.map_route.set(Some(node));
-        self.show_on_map(node);
+        self.map_pick.set(Some(node));
+        self.go(Page::Map);
     }
 
     /// Shows a node on the map: picked, with its card, and the map gone to

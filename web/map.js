@@ -341,6 +341,8 @@ window.meshctlMap = (() => {
     routeLayer = null;
     shownRoute = null;
     beforeRoute = null;
+    // A map opened anew takes in the route it shows, as for the first time.
+    routeShown = null;
   }
 
   // The nodes near a point of the map's, the nearest first.
@@ -1038,11 +1040,18 @@ window.meshctlMap = (() => {
       showCard();
       const points = [...drawn.towards, ...drawn.back].flatMap((s) => [s.from, s.to]);
       if (points.length > 0) {
-        // Another route in place of the first: back to before the first.
-        if (!beforeRoute) {
+        // Another route in place of the first: back to before the first. A
+        // map just opened on the route has no before: it stays, once the
+        // route goes, where the route left it.
+        if (!beforeRoute && placed) {
           beforeRoute = { centre: map.centre(), zoom: map.zoom() };
         }
-        beforeRoute.routeZoom = Math.min(15, map.fitZoom(points, [80, 160]));
+        if (beforeRoute) {
+          beforeRoute.routeZoom = Math.min(15, map.fitZoom(points, [80, 160]));
+        }
+        // Placed by the route: where the map was left for the radio, read
+        // after, is not gone to over it.
+        placed = true;
         map.fit(points, {
           paddingTopLeft: [40, 80],
           paddingBottomRight: [40, 80],
