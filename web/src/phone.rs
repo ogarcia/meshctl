@@ -385,6 +385,50 @@ fn hardware_back(live: Live) -> bool {
     true
 }
 
+/// What the panel's step in the browser's history says it is: the one the
+/// browser's back leaves to the panel, over the page as it was opened.
+const BACK_STEP: &str = "meshctl-back";
+
+/// Whether a step of the browser's history is the panel's.
+fn is_back_step(state: &wasm_bindgen::JsValue) -> bool {
+    state.as_string().as_deref() == Some(BACK_STEP)
+}
+
+/// Lets the browser's back do what the system's does in the Android app,
+/// [`hardware_back`]: a step of its own over the page in the browser's
+/// history, which back takes, and is put back each time back did something
+/// in the panel. With nothing to do, back goes on to where the browser was
+/// before the panel, if anywhere: with nowhere, the step is put back, and
+/// the panel stays. A reload, on the step, adds no other.
+pub fn wire_history(live: Live) {
+    use wasm_bindgen::JsValue;
+    let Ok(history) = window().history() else {
+        return;
+    };
+    let step = || JsValue::from_str(BACK_STEP);
+    if !is_back_step(&history.state().unwrap_or(JsValue::NULL)) {
+        let _ = history.push_state(&step(), "");
+    }
+    let listener = window_event_listener_untyped("popstate", move |_| {
+        let Ok(history) = window().history() else {
+            return;
+        };
+        // Forward again onto the step: nothing to do.
+        if is_back_step(&history.state().unwrap_or(JsValue::NULL)) {
+            return;
+        }
+        // The page as opened, and the step ahead of it: nothing before.
+        let first = history.length().unwrap_or(0) <= 2;
+        if hardware_back(live) || first {
+            let _ = history.push_state(&step(), "");
+        } else {
+            let _ = history.back();
+        }
+    });
+    // For as long as the page is.
+    std::mem::forget(listener);
+}
+
 /// Lets the Android app ask for [`hardware_back`], as
 /// `window.meshctlBack()`.
 pub fn wire_back(live: Live) {

@@ -1798,6 +1798,7 @@ fn Shell() -> impl IntoView {
     crate::notify::watch(live);
     crate::map::watch_vector(live);
     crate::phone::wire_back(live);
+    crate::phone::wire_history(live);
     follow(live);
 
     Effect::new(move |_| {

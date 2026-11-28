@@ -205,7 +205,9 @@ fn read_shared() -> Option<Shared> {
     }
     let params = web_sys::UrlSearchParams::new_with_str(&location.search().ok()?).ok()?;
     if let Ok(history) = window.history() {
-        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some("/"));
+        // Its step kept as it is, the panel's own if it is that.
+        let state = history.state().unwrap_or(wasm_bindgen::JsValue::NULL);
+        let _ = history.replace_state_with_url(&state, "", Some("/"));
     }
     let parts: Vec<String> = ["url", "text", "title"]
         .iter()
