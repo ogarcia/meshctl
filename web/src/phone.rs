@@ -11,6 +11,8 @@ use crate::badge::{self, Face};
 use crate::i18n::{t, t_string, use_i18n};
 use crate::radios::Editing;
 use leptos::prelude::*;
+use std::cell::Cell;
+use std::rc::Rc;
 
 const MAP: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/map.svg");
 const ANTENNA: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/antenna.svg");
@@ -396,18 +398,37 @@ fn is_back_step(state: &wasm_bindgen::JsValue) -> bool {
 
 /// Lets the browser's back do what the system's does in the Android app,
 /// [`hardware_back`]: a step of its own over the page in the browser's
-/// history, which back takes, and is put back each time back did something
-/// in the panel. With nothing to do, back goes on to where the browser was
+/// history, put on the first click or key, which back takes, and is put
+/// back each time back did something in the panel. With nothing to do, back goes on to where the browser was
 /// before the panel, if anywhere: with nowhere, the step is put back, and
 /// the panel stays. A reload, on the step, adds no other.
 pub fn wire_history(live: Live) {
     use wasm_bindgen::JsValue;
-    let Ok(history) = window().history() else {
+    if window().history().is_err() {
         return;
-    };
+    }
     let step = || JsValue::from_str(BACK_STEP);
-    if !is_back_step(&history.state().unwrap_or(JsValue::NULL)) {
-        let _ = history.push_state(&step(), "");
+    // Put on the first click or key, not as the page opens: a browser's
+    // back passes over the steps of a page nobody has touched, Firefox over
+    // any step not touched on, the page as opened among them. A reload, on
+    // the step, has it already.
+    let put = move |_: web_sys::Event| {
+        let Ok(history) = window().history() else {
+            return;
+        };
+        if !is_back_step(&history.state().unwrap_or(JsValue::NULL)) {
+            let _ = history.push_state(&step(), "");
+        }
+    };
+    let first_touch = Rc::new(Cell::new(true));
+    for kind in ["pointerdown", "keydown"] {
+        let first_touch = Rc::clone(&first_touch);
+        // For as long as the page is; once it put the step, nothing.
+        std::mem::forget(window_event_listener_untyped(kind, move |ev| {
+            if first_touch.replace(false) {
+                put(ev);
+            }
+        }));
     }
     let listener = window_event_listener_untyped("popstate", move |_| {
         let Ok(history) = window().history() else {
