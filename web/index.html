@@ -3967,7 +3967,8 @@
       .routes li.pickable { cursor: pointer; padding: 6px 8px; margin: 0 -8px; border-radius: 10px; }
       .routes li.pickable:hover { background: var(--mc-raised); }
       .routes li.pickable.on { background: var(--mc-soft); }
-      .route-map { height: 200px; margin-top: 10px; border: 1px solid var(--mc-border); border-radius: 10px; overflow: hidden; }
+      /* Its map's own layers within it: over what comes after, as a drawer, never. */
+      .route-map { position: relative; z-index: 0; height: 200px; margin-top: 10px; border: 1px solid var(--mc-border); border-radius: 10px; overflow: hidden; }
       /* A MeshCore channel's region, in its chat's heading: its menu as the
          heading's others, each region by the world's icon. */
       .channel-region { position: relative; }
