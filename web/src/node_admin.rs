@@ -73,13 +73,10 @@ fn NotAdmin() -> impl IntoView {
             view! {
                 <span class="copyable admin-key">
                     <span class="mono public-key" title=copied.clone()>{key}</span>
-                    <button
-                        class="icon-button"
-                        title=move || t_string!(i18n, node_key_copy)
-                        aria-label=move || t_string!(i18n, node_key_copy)
-                        inner_html=COPY
-                        on:click=move |_| crate::clipboard::copy(&copied)
-                    ></button>
+                    <crate::clipboard::CopyButton
+                        text=move |()| copied.clone()
+                        label=Signal::derive(move || t_string!(i18n, node_key_copy).to_owned())
+                    />
                 </span>
             }
             .into_any()
@@ -89,4 +86,3 @@ fn NotAdmin() -> impl IntoView {
 
 pub(crate) const REFRESH: &str =
     include_str!("../vendor/tabler-icons-3.51.0/icons/outline/refresh.svg");
-const COPY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/copy.svg");

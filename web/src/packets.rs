@@ -817,9 +817,22 @@ fn PacketDrawer() -> impl IntoView {
         });
     });
     let foot = ViewFn::from(move || {
+        let copied = crate::clipboard::Copied::new();
         view! {
-            <button class="with-icon packet-copy" on:click=move |_| crate::clipboard::copy(&text())>
-                {t!(i18n, packets_copy)}
+            <button
+                class="with-icon packet-copy"
+                class:done=move || copied.get()
+                disabled=move || copied.get()
+                on:click=move |_| copied.copy(&text())
+            >
+                <span class="icon" inner_html=move || copied.icon()></span>
+                {move || {
+                    if copied.get() {
+                        t_string!(i18n, copied).to_owned()
+                    } else {
+                        t_string!(i18n, packets_copy).to_owned()
+                    }
+                }}
             </button>
         }
     });

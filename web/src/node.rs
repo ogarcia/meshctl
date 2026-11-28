@@ -25,7 +25,6 @@ use meshctl_api::{
 use serde_json::{Map, Value};
 use std::time::Duration;
 
-const COPY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/copy.svg");
 const QR: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/qrcode.svg");
 const CLOSE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/x.svg");
 
@@ -1265,13 +1264,10 @@ fn Radio() -> impl IntoView {
                 view! {
                     <span class="copyable">
                         <span class="mono public-key" title=copied.clone()>{key}</span>
-                        <button
-                            class="icon-button"
-                            title=move || t_string!(i18n, node_key_copy)
-                            aria-label=move || t_string!(i18n, node_key_copy)
-                            inner_html=COPY
-                            on:click=move |_| crate::clipboard::copy(&copied)
-                        ></button>
+                        <crate::clipboard::CopyButton
+                            text=move |()| copied.clone()
+                            label=Signal::derive(move || t_string!(i18n, node_key_copy).to_owned())
+                        />
                     </span>
                 }
                 .into_any()
@@ -1748,13 +1744,10 @@ pub(crate) fn link_card(
                     <p class="hint">{hint}</p>
                     <span class="copyable">
                         <span class="mono contact-link" title=link.clone()>{link.clone()}</span>
-                        <button
-                            class="icon-button"
-                            title=move || t_string!(i18n, own_contact_copy)
-                            aria-label=move || t_string!(i18n, own_contact_copy)
-                            inner_html=COPY
-                            on:click=move |_| crate::clipboard::copy(&copied)
-                        ></button>
+                        <crate::clipboard::CopyButton
+                            text=move |()| copied.clone()
+                            label=Signal::derive(move || t_string!(i18n, own_contact_copy).to_owned())
+                        />
                     </span>
                 </div>
             </div>
@@ -1840,13 +1833,10 @@ fn PositionSection(at: Option<i64>) -> impl IntoView {
                     view! {
                         <span class="copyable">
                             <span class="mono">{place}</span>
-                            <button
-                                class="icon-button"
-                                title=move || t_string!(i18n, node_coordinates_copy)
-                                aria-label=move || t_string!(i18n, node_coordinates_copy)
-                                inner_html=COPY
-                                on:click=move |_| crate::clipboard::copy(&copied)
-                            ></button>
+                            <crate::clipboard::CopyButton
+                                text=move |()| copied.clone()
+                                label=Signal::derive(move || t_string!(i18n, node_coordinates_copy).to_owned())
+                            />
                         </span>
                     },
                 )}
@@ -1889,13 +1879,10 @@ fn Identity(at: Option<i64>) -> impl IntoView {
                 view! {
                     <span class="copyable">
                         <span class="mono public-key" title=copied.clone()>{key}</span>
-                        <button
-                            class="icon-button"
-                            title=move || t_string!(i18n, node_key_copy)
-                            aria-label=move || t_string!(i18n, node_key_copy)
-                            inner_html=COPY
-                            on:click=move |_| crate::clipboard::copy(&copied)
-                        ></button>
+                        <crate::clipboard::CopyButton
+                            text=move |()| copied.clone()
+                            label=Signal::derive(move || t_string!(i18n, node_key_copy).to_owned())
+                        />
                         // Its contact, to add it elsewhere: there is one
                         // only with its key.
                         <button

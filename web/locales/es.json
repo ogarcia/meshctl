@@ -393,6 +393,7 @@
   "packets_rx_lora_title": "Recibido por el aire",
   "packets_rx_mqtt_title": "Recibido por MQTT",
   "packets_copy": "Copiar como texto",
+  "copied": "Copiado",
   "packets_ack": "Confirmado",
   "packets_speed": "Velocidad",
   "packets_heading": "Rumbo",

@@ -393,6 +393,7 @@
   "packets_rx_lora_title": "Heard over the air",
   "packets_rx_mqtt_title": "Heard through MQTT",
   "packets_copy": "Copy as text",
+  "copied": "Copied",
   "packets_ack": "Confirmed",
   "packets_speed": "Speed",
   "packets_heading": "Heading",

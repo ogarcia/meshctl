@@ -241,13 +241,11 @@ pub fn TraceCard(traceroute: Traceroute) -> impl IntoView {
     let copy = (traceroute.status == TracerouteStatus::Done).then(|| {
         let traceroute = traceroute.clone();
         view! {
-            <button
-                class="icon-button copy"
-                title=move || t_string!(i18n, trace_copy)
-                aria-label=move || t_string!(i18n, trace_copy)
-                inner_html=COPY
-                on:click=move |_| crate::clipboard::copy(&as_text(live, i18n, &traceroute))
-            ></button>
+            <crate::clipboard::CopyButton
+                text=move |()| as_text(live, i18n, &traceroute)
+                label=Signal::derive(move || t_string!(i18n, trace_copy).to_owned())
+                class="copy"
+            />
         }
     });
 
@@ -282,8 +280,6 @@ pub fn TraceCard(traceroute: Traceroute) -> impl IntoView {
         </article>
     }
 }
-
-const COPY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/copy.svg");
 
 /// A traced route as text: whom to, when, and each way node by node, each
 /// with the SNR it heard the one before at.

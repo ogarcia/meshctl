@@ -2016,6 +2016,10 @@
       @media (max-width: 835px) {
         .newer { bottom: calc(76px + env(safe-area-inset-bottom)); }
       }
+      /* A button that copied, for a moment: its tick in the colour of what
+         went well, not dimmed as a disabled button is. */
+      button.done:disabled { opacity: 1; cursor: default; }
+      button.done .icon, .icon-button.done { color: var(--mc-ok); }
       /* Why a request was not sent, over the page for a while. */
       .toast {
         position: fixed;
@@ -2127,6 +2131,11 @@
       /* Its foot: what can be done with what it holds, always in sight. */
       .drawer-foot { flex: none; padding: 12px 20px; border-top: 1px solid var(--mc-border); }
       .drawer-foot:empty { display: none; }
+      /* A button with an icon at its foot, as in the heading. */
+      .drawer-foot .with-icon { display: inline-flex; align-items: center; gap: 6px; }
+      .drawer-foot .with-icon .icon { display: flex; color: var(--mc-muted); }
+      .drawer-foot .with-icon svg { width: 16px; height: 16px; }
+      .drawer-foot .with-icon.done .icon { color: var(--mc-ok); }
       .drawer-body .request:last-child { border-bottom: 0; }
       /* Forgetting the history: once more said sure. */
       .drawer .forget {

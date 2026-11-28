@@ -17,13 +17,10 @@ use meshctl_api::{
     ChannelChange, ChannelHistory, ChannelKey, ChannelSecret, ChannelSettings, ErrorCode,
     KeyChange, NodeSettings, NodeSettingsChange, PUBLIC_POSITION_PRECISION,
 };
-use wasm_bindgen::JsCast;
 
 const HASH: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/hash.svg");
 const LOCK: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/lock.svg");
 const LOCK_OPEN: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/lock-open.svg");
-const COPY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/copy.svg");
-const CHECK: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/check.svg");
 const PLUS: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/plus.svg");
 const EYE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/eye.svg");
 const EYE_OFF: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/eye-off.svg");
@@ -384,28 +381,6 @@ fn key_of(code: &str) -> KeyChange {
     }
 }
 
-/// Puts a text on the clipboard: by the clipboard's own API where the page
-/// may use it, which is only over HTTPS or on this machine; otherwise by
-/// copying what the input holds selected.
-fn copy(text: &str, input: Option<web_sys::HtmlInputElement>) {
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    if window.is_secure_context() {
-        let _ = window.navigator().clipboard().write_text(text);
-        return;
-    }
-    if let Some(input) = input {
-        input.select();
-        if let Some(document) = window
-            .document()
-            .and_then(|d| d.dyn_into::<web_sys::HtmlDocument>().ok())
-        {
-            let _ = document.exec_command("copy");
-        }
-    }
-}
-
 #[component]
 fn ChannelEditor(
     // `slot` is a word of the view macro's own; called index outside it.
@@ -502,7 +477,6 @@ fn ChannelEditor(
         precisions.with(|offered| offered.iter().rposition(|&p| p <= bits).unwrap_or(0))
     }; // The key itself, while shown: nowhere else, and gone with the editor.
     let secret = RwSignal::new(None::<ChannelSecret>);
-    let copied = RwSignal::new(false);
     let error = RwSignal::new(None::<Failure>);
     let busy = RwSignal::new(false);
     let key_input = NodeRef::<leptos::html::Input>::new();
@@ -527,7 +501,6 @@ fn ChannelEditor(
     let reveal = move |_| {
         if secret.with_untracked(Option::is_some) {
             secret.set(None);
-            copied.set(false);
             return;
         }
         let Some(radio) = live.selected.get_untracked() else {
@@ -543,12 +516,6 @@ fn ChannelEditor(
                 }
             }
         });
-    };
-    let copy_key = move |_| {
-        if let Some(shown) = secret.get_untracked() {
-            copy(&shown.key, key_input.get_untracked());
-            copied.set(true);
-        }
     };
 
     let refresh = use_context::<crate::settings::Refresh>();
@@ -755,14 +722,10 @@ fn ChannelEditor(
                                                                     input.select();
                                                                 }
                                                             />
-                                                            <button
-                                                                type="button"
-                                                                class="icon-button"
-                                                                title=move || t_string!(i18n, channel_key_copy)
-                                                                aria-label=move || t_string!(i18n, channel_key_copy)
-                                                                on:click=copy_key
-                                                                inner_html=move || if copied.get() { CHECK } else { COPY }
-                                                            ></button>
+                                                            <crate::clipboard::CopyButton
+                                                                text=move |()| secret.get_untracked().map(|s| s.key).unwrap_or_default()
+                                                                label=Signal::derive(move || t_string!(i18n, channel_key_copy).to_owned())
+                                                            />
                                                             </div>
                                                         }
                                                     })
