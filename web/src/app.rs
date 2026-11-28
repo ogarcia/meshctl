@@ -219,6 +219,11 @@ pub struct Live {
     /// How far down each page left was scrolled, the latest last: to come
     /// back to it there, and to open any other at its top.
     scrolls: StoredValue<Vec<(Back, i32)>>,
+    /// The node's page the map was opened from, by its small map of where
+    /// the node is or of a route traced to it, with where that page goes
+    /// back to: what the system's back returns to from the map. None once
+    /// another page is gone to.
+    map_from: StoredValue<Option<(u32, Vec<Back>)>>,
     /// Which scrolling is the latest: one put off while the page is drawn
     /// gives way to another.
     scroll_turn: StoredValue<u32>,
@@ -364,6 +369,7 @@ impl Live {
             node: RwSignal::new(None),
             back: RwSignal::new(Vec::new()),
             scrolls: StoredValue::new(Vec::new()),
+            map_from: StoredValue::new(None),
             scroll_turn: StoredValue::new(0),
             came_from: RwSignal::new(Page::Map),
             history: RwSignal::new(false),
@@ -544,6 +550,37 @@ impl Live {
         self.menu.set(false);
         // A page gone to anew: nothing to go back to from it.
         self.back.set(Vec::new());
+        // Nor from the map, once it is left.
+        if page != Page::Map {
+            self.map_from.set_value(None);
+        }
+    }
+
+    /// The node's page shown, with where it goes back to, if one is: what
+    /// the map goes back to, opened from it.
+    fn node_page(self) -> Option<(u32, Vec<Back>)> {
+        (self.page.get_untracked() == Page::Node)
+            .then(|| self.node.get_untracked())
+            .flatten()
+            .map(|node| (node, self.back.get_untracked()))
+    }
+
+    /// Back from the map to the node's page it was opened from, as it was
+    /// left, scrolled as it was, going back where it went: the route and the
+    /// node picked let go. False when it was not opened from one.
+    pub fn back_from_map(self) -> bool {
+        let Some((node, back)) = self.map_from.get_value() else {
+            return false;
+        };
+        self.map_from.set_value(None);
+        self.map_route.set(None);
+        self.map_trace.set(None);
+        self.map_pick.set(None);
+        let top = self.left_at(Back::Node(node));
+        self.show_node(node);
+        self.back.set(back);
+        self.scroll_to(top);
+        true
     }
 
     /// Shows a place on the map, as one shared in a conversation: no node
@@ -575,18 +612,22 @@ impl Live {
     /// route, not gone to the node, which would leave most of it out.
     pub fn show_trace(self, traceroute: Traceroute) {
         let node = traceroute.target;
+        let from = self.node_page();
         self.map_trace.set(Some(traceroute));
         self.map_route.set(Some(node));
         self.map_pick.set(Some(node));
         self.go(Page::Map);
+        self.map_from.set_value(from);
     }
 
     /// Shows a node on the map: picked, with its card, and the map gone to
     /// it.
     pub fn show_on_map(self, node: u32) {
+        let from = self.node_page();
         self.map_pick.set(Some(node));
         self.map_focus.set(Some(node));
         self.go(Page::Map);
+        self.map_from.set_value(from);
     }
 
     /// Goes back to where the open node's page was opened from: another
@@ -625,6 +666,7 @@ impl Live {
         self.map_pick.set(None);
         self.map_route.set(None);
         self.map_trace.set(None);
+        self.map_from.set_value(None);
         // The live view's channel and node were the last one's.
         self.packet_filter.update(|f| {
             f.channel = None;

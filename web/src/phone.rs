@@ -334,10 +334,11 @@ pub fn MoreView() -> impl IntoView {
 }
 
 /// What the system's back does, as the Android app asks: closes what is
-/// over the page, a dialog, a sheet, a menu, the emojis; else lets go of
-/// the node picked on the map, or its route; else goes back a page, as
-/// the heading's arrow does, and from any tab to the map. False when there
-/// is nowhere back to go: the app then leaves, if asked twice.
+/// over the page, a dialog, a sheet, a menu, the emojis; else, on a map
+/// opened from a node's page, goes back to it; else lets go of the node
+/// picked on the map, or its route; else goes back a page, as the
+/// heading's arrow does, and from any tab to the map. False when there is
+/// nowhere back to go: the app then leaves, if asked twice.
 fn hardware_back(live: Live) -> bool {
     let document = document();
     let has = |selector: &str| document.query_selector(selector).ok().flatten().is_some();
@@ -361,6 +362,9 @@ fn hardware_back(live: Live) -> bool {
     }
     let page = live.page.get_untracked();
     if page == Page::Map {
+        if live.back_from_map() {
+            return true;
+        }
         if live.map_route.get_untracked().is_some() {
             live.map_route.set(None);
             return true;
