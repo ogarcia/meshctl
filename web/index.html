@@ -1245,8 +1245,9 @@
         .busy-limit .pref-control.retention { width: 100%; }
         .busy-limit .pref-control.retention .number-field { flex: 1; width: auto; }
       }
-      .data-clean { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 4px 4px; }
-      .data-clean .dim { font-size: 12px; }
+      .data-clean { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 4px 4px; }
+      .data-clean .dim { flex: 1; min-width: 0; font-size: 12px; }
+      .data-clean button { flex: none; white-space: nowrap; }
       .data-result { margin: 8px 4px 0; font-size: 13px; color: var(--mc-ok); }
       .data .error { margin: 8px 4px 0; color: var(--mc-danger); font-size: 13px; }
       .data-forget { display: flex; gap: 8px; }
