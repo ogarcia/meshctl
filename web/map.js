@@ -578,8 +578,10 @@ window.meshctlMap = (() => {
       buttons.append(button);
     }
     box.append(head, facts, buttons);
-    // Its route: to show, to hide, to trace, or being traced.
+    // Its route: to show, to hide, to trace, or being traced; and, beside
+    // one to show or hide, a new one to trace.
     if (node.route) {
+      const routes = element("div", "mc-card-buttons");
       const button = element("button", "mc-card-route", labels[node.route]);
       button.type = "button";
       button.disabled = node.route === "tracing";
@@ -588,7 +590,17 @@ window.meshctlMap = (() => {
         map.stop(event);
         act && act(node.num, "route");
       });
-      box.append(button);
+      routes.append(button);
+      if (node.retrace) {
+        const again = element("button", "mc-card-route", labels.retrace);
+        again.type = "button";
+        again.addEventListener("click", (event) => {
+          map.stop(event);
+          act && act(node.num, "retrace");
+        });
+        routes.append(again);
+      }
+      box.append(routes);
     }
     return box;
   }

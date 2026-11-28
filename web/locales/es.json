@@ -459,6 +459,7 @@
   "map_route_hide": "Ocultar ruta",
   "map_route_trace": "Trazar ruta",
   "map_route_tracing": "Trazando…",
+  "map_route_retrace": "Trazar de nuevo",
   "map_route_to": "Ruta a {{ name }}, hace {{ ago }}",
   "map_route_tracing_to": "Trazando la ruta a {{ name }}…",
   "map_route_none": "{{ name }} no respondió a la traza",

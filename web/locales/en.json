@@ -459,6 +459,7 @@
   "map_route_hide": "Hide route",
   "map_route_trace": "Trace route",
   "map_route_tracing": "Tracing…",
+  "map_route_retrace": "Trace again",
   "map_route_to": "Route to {{ name }}, {{ ago }} ago",
   "map_route_tracing_to": "Tracing the route to {{ name }}…",
   "map_route_none": "{{ name }} did not answer the traceroute",

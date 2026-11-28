@@ -331,6 +331,8 @@ struct Labels {
     hide: String,
     trace: String,
     tracing: String,
+    /// The button beside it, for a new trace of a node with a route.
+    retrace: String,
 }
 
 /// A route as the map draws it.
@@ -408,6 +410,9 @@ struct Marker {
     /// For the node picked, what its route button does: `show`, `hide`,
     /// `trace` or `tracing`; none when routes cannot be traced.
     route: Option<&'static str>,
+    /// Whether a new route can be traced beside the one it has: with its
+    /// route to show or hide, not while it is traced.
+    retrace: bool,
     /// Whether it can be written to: not a MeshCore node the radio does not
     /// keep, as MeshCore sends only to its contacts, nor a MeshCore repeater
     /// or sensor, which reads nothing written to it.
@@ -704,6 +709,12 @@ pub fn MapView() -> impl IntoView {
                 "waypoint-watch" => crate::waypoints::watch(live, num, true),
                 "waypoint-unwatch" => crate::waypoints::watch(live, num, false),
                 "unroute" => live.map_route.set(None),
+                // A new trace, and nothing else: the map stays as it is, the
+                // route it shows, if any, the new one as it comes, unless one
+                // before was picked to be shown.
+                "retrace" => {
+                    live.trace(num, 0);
+                }
                 "route" => {
                     if live.map_route.get_untracked() == Some(num) {
                         live.map_route.set(None);
@@ -857,6 +868,7 @@ pub fn MapView() -> impl IntoView {
                         role: role(n.role.as_deref()),
                         selected: picked == Some(n.num),
                         route: route_button(n.num),
+                        retrace: matches!(route_button(n.num), Some("show" | "hide")),
                         writable: (traceable || n.on_radio != Some(false))
                             && (traceable
                                 || !matches!(n.role.as_deref(), Some("REPEATER" | "SENSOR"))),
@@ -879,6 +891,7 @@ pub fn MapView() -> impl IntoView {
                 hide: t_string!(i18n, map_route_hide).to_owned(),
                 trace: t_string!(i18n, map_route_trace).to_owned(),
                 tracing: t_string!(i18n, map_route_tracing).to_owned(),
+                retrace: t_string!(i18n, map_route_retrace).to_owned(),
             },
             nodes: markers,
             ready,
