@@ -3,6 +3,56 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.11.0 (2026-11-28)
+
+The phone's location for radios, a remote node's settings asked a screen
+at a time, and routes traced before on a map.
+
+### Location
+
+- On Android, a radio can take the phone's position as its own, with the
+  app closed too while it keeps listening: *Share the phone's location*,
+  in its editor, asking leave for the location as it is turned on.
+- It is told only as the phone moves. A Meshtastic radio gets a position
+  every 25 m, no more than once every 30 s, and again on each sync; a
+  MeshCore one has its advert position set every 100 m, no more than once
+  every 5 minutes. Standing still, nothing; a fix less precise than 100 m
+  is ignored. A Meshtastic radio with a fixed position or its own GPS on
+  keeps its own.
+
+### Remote settings
+
+- A remote Meshtastic node's settings open on a menu: user, channels,
+  LoRa, device and the rest, each screen asking the node for its own part
+  only, as the official app does, rather than all at once. Saving asks for
+  no more than the change needs.
+- Channels say how many of the eight are in while they come.
+
+### Routes
+
+- A node's page shows its traceroutes on a small map, a click on it opening
+  the route on the big map; the ones before are picked from a list in the
+  same drawer.
+- A route there and back by the same way reads on a small map as one line
+  with an arrow each way.
+- A node's popup on the map, with a route already, has *Trace again*
+  beside it: it only traces, the map stays where it is.
+- A route opened from a small map is taken in whole on the big one, not
+  zoomed in on its node.
+
+### Going back
+
+- The browser's back button does as the app's, once the panel is touched.
+- On a wide screen, back goes to the page it came from, never to a
+  phone's lists; from the map, back to the node's page it came from.
+- A node's settings go back to their menu, then to its page.
+
+### Fixes
+
+- Copy buttons say they copied: their icon becomes a tick for a moment.
+- Requests are given up on after a minute, not two; the official apps
+  wait less still, but asking again sooner tends to flood the mesh.
+
 ## 0.10.0 (2026-11-28)
 
 The live packets drawn as the rest of the panel, and each radio's battery.
