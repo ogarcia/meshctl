@@ -269,6 +269,7 @@ fn AppListening() -> impl IntoView {
         };
         let changed = meshctl_api::AppSettings {
             background: Some(!now),
+            ..settings.get_untracked().unwrap_or_default()
         };
         settings.set(Some(changed));
         spawn_local(async move {
@@ -490,6 +491,30 @@ pub fn RadioEditor(
         .unwrap_or_default()
     };
     let power = RwSignal::new(kept_power());
+    // Whether it is told where the device is, kept on its own as it is
+    // saved, with the rest; offered where the app it runs within can tell
+    // where the device is, a phone's.
+    let kept_share = move || {
+        id.and_then(|id| {
+            live.radios.with_untracked(|radios| {
+                radios
+                    .iter()
+                    .flatten()
+                    .find(|r| r.id == id)
+                    .map(|r| r.share_location)
+            })
+        })
+        .unwrap_or_default()
+    };
+    let share = RwSignal::new(kept_share());
+    let locates = RwSignal::new(false);
+    if id.is_some() {
+        spawn_local(async move {
+            if let Ok(app) = daemon::app_settings().await {
+                locates.try_set(app.locates);
+            }
+        });
+    }
     let close = move || live.radio_editing.set(Editing::Closed);
     // Escape closes it, as its ✕ and Cancel do.
     if modal {
@@ -534,6 +559,14 @@ pub fn RadioEditor(
                     let wanted = power.get_untracked();
                     if wanted != radio.power
                         && let Err(failure) = daemon::set_power(radio.id, wanted).await
+                    {
+                        error.try_set(Some(failure));
+                        busy.try_set(false);
+                        return;
+                    }
+                    let shared = share.get_untracked();
+                    if shared != radio.share_location
+                        && let Err(failure) = daemon::set_share_location(radio.id, shared).await
                     {
                         error.try_set(Some(failure));
                         busy.try_set(false);
@@ -721,6 +754,39 @@ pub fn RadioEditor(
                             <span class="dim">{t!(i18n, radio_enabled_hint)}</span>
                         </span>
                     </div>
+                    // Where the phone is, told to it as it moves, where the
+                    // app can tell it.
+                    {move || {
+                        (id.is_some() && locates.get()).then(|| {
+                            let meshcore = draft.with(|d| d.kind) == RadioKind::Meshcore;
+                            view! {
+                                <div class="toggle">
+                                    <Switch
+                                        on=Signal::derive(move || share.get())
+                                        label=Signal::derive(move || t_string!(i18n, radio_share_location).to_string())
+                                        flip=move |_| {
+                                            share.update(|s| *s = !*s);
+                                            // Leave to know where the phone is, asked
+                                            // now, and where it is, at once.
+                                            if share.get_untracked() {
+                                                crate::position::tell_where();
+                                            }
+                                        }
+                                    />
+                                    <span>
+                                        {t!(i18n, radio_share_location)}
+                                        <span class="dim">
+                                            {if meshcore {
+                                                t!(i18n, radio_share_location_meshcore).into_any()
+                                            } else {
+                                                t!(i18n, radio_share_location_meshtastic).into_any()
+                                            }}
+                                        </span>
+                                    </span>
+                                </div>
+                            }
+                        })
+                    }}
                     // MeshCore's battery says only its voltage, which on some
                     // boards does not tell USB from a battery.
                     {move || {

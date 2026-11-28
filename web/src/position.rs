@@ -385,6 +385,46 @@ pub(crate) fn PositionDialog(
     }
 }
 
+/// Where this device is, asked once of the browser, or of the app's window,
+/// which asks the person for leave if it was never given: on a phone, leave
+/// for the whole app, its service that tells radios where it is among it.
+/// Told to the daemon as it comes, where radios set to be told are told.
+pub fn tell_where() {
+    let Ok(geolocation) = window().navigator().geolocation() else {
+        return;
+    };
+    let found = Closure::<dyn Fn(JsValue)>::new(move |found: JsValue| {
+        let coords = read(&found, "coords");
+        let (Some(latitude), Some(longitude)) = (
+            read(&coords, "latitude").as_f64(),
+            read(&coords, "longitude").as_f64(),
+        ) else {
+            return;
+        };
+        // Rounded to the metre, as radios keep it.
+        #[allow(clippy::cast_possible_truncation)]
+        let position = meshctl_api::DevicePosition {
+            latitude,
+            longitude,
+            altitude: read(&coords, "altitude").as_f64().map(|a| a.round() as i32),
+            accuracy: read(&coords, "accuracy").as_f64().map(|a| a as f32),
+        };
+        leptos::task::spawn_local(async move {
+            let _ = crate::daemon::device_position(&position).await;
+        });
+    });
+    let options = web_sys::PositionOptions::new();
+    options.set_enable_high_accuracy(true);
+    options.set_timeout(20_000);
+    let _ = geolocation.get_current_position_with_error_callback_and_options(
+        found.as_ref().unchecked_ref(),
+        None,
+        &options,
+    );
+    // Answered once at most; kept until then.
+    found.forget();
+}
+
 #[cfg(test)]
 mod tests {
     use super::{coordinate, written};

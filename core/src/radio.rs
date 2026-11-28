@@ -364,6 +364,47 @@ impl Mesh {
         )
     }
 
+    /// Tells a Meshtastic radio where it is, as its client: a position sent
+    /// to its own node, which the firmware takes as its own, in memory only,
+    /// and puts in the positions it sends the mesh as it does; as the
+    /// official apps share a phone's. Not if its position is fixed, which
+    /// it keeps, nor for long if its own GPS is on, which it takes instead
+    /// as soon as it tells one. Returns the packet's id.
+    pub fn tell_position(
+        &self,
+        latitude: f64,
+        longitude: f64,
+        altitude: Option<i32>,
+    ) -> Result<u32, SendError> {
+        if self.is_meshcore() {
+            return Err(SendError::Unsupported);
+        }
+        let own = self
+            .read(|state| state.local.as_ref().map(|l| l.num))
+            .ok_or(SendError::NotConnected)?;
+        // In 1e-7 degrees, as Meshtastic's positions are.
+        #[allow(clippy::cast_possible_truncation)]
+        let scaled = |degrees: f64| (degrees * 1e7).round() as i32;
+        let position = Position {
+            latitude_i: Some(scaled(latitude)),
+            longitude_i: Some(scaled(longitude)),
+            altitude,
+            time: now(),
+            location_source: meshctl_proto::meshtastic::position::LocSource::LocExternal as i32,
+            ..Default::default()
+        };
+        self.send_packet(
+            own,
+            0,
+            false,
+            Data {
+                portnum: PortNum::PositionApp as i32,
+                payload: position.encode_to_vec(),
+                ..Default::default()
+            },
+        )
+    }
+
     /// Sends a waypoint to everyone on a channel, as the official apps do:
     /// new, changed (the same id again) or deleted (see
     /// [`crate::waypoint::Waypoint::deleted`]). Its name and description are

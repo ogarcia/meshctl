@@ -648,6 +648,37 @@ async fn keep_reply(
     Ok(())
 }
 
+/// Where a radio was last told the device is, in degrees, and when.
+#[derive(Debug, Clone, Copy)]
+struct Told {
+    at: (f64, f64),
+    when: std::time::Instant,
+}
+
+/// How far the device has to move, in metres, and how long after it was
+/// told, for a Meshtastic radio to be told again where it is: often, as it
+/// keeps it in memory, and sends it on as it does.
+const MESHTASTIC_MOVED: f64 = 25.0;
+const MESHTASTIC_EVERY: Duration = Duration::from_secs(30);
+
+/// The same for a MeshCore radio, which writes it to its storage: further,
+/// and less often.
+const MESHCORE_MOVED: f64 = 100.0;
+const MESHCORE_EVERY: Duration = Duration::from_secs(5 * 60);
+
+/// How far off, in metres, where the device is may be to be told at all.
+const POSITION_ACCURACY: f32 = 100.0;
+
+/// How far apart two places are, in metres, along the Earth.
+fn distance(from: (f64, f64), to: (f64, f64)) -> f64 {
+    const EARTH: f64 = 6_371_000.0;
+    let (lat1, lon1) = (from.0.to_radians(), from.1.to_radians());
+    let (lat2, lon2) = (to.0.to_radians(), to.1.to_radians());
+    let a = ((lat2 - lat1) / 2.0).sin().powi(2)
+        + lat1.cos() * lat2.cos() * ((lon2 - lon1) / 2.0).sin().powi(2);
+    2.0 * EARTH * a.sqrt().asin()
+}
+
 /// How often a MeshCore radio's battery is asked for: not to keep it busy
 /// while there is time; often once low, to see it go.
 const BATTERY_EVERY: Duration = Duration::from_secs(10 * 60);
@@ -1206,6 +1237,10 @@ pub struct Radios {
     /// When each radio last sent a waypoint: the firmware refuses another
     /// too soon after.
     pub(crate) waypoint_sent: Arc<Mutex<HashMap<RadioId, std::time::Instant>>>,
+    /// Where the device is, as the app it runs within last told.
+    device_position: Arc<Mutex<Option<meshctl_api::DevicePosition>>>,
+    /// Where each radio was last told the device is, and when.
+    told_position: Arc<Mutex<HashMap<RadioId, Told>>>,
     changes: broadcast::Sender<Change>,
     stopped: watch::Sender<bool>,
 }
@@ -1226,6 +1261,8 @@ impl Radios {
             host: Arc::default(),
             viewing: Arc::default(),
             waypoint_sent: Arc::default(),
+            device_position: Arc::default(),
+            told_position: Arc::default(),
             changes: broadcast::channel(EVENT_BACKLOG).0,
             stopped: watch::channel(false).0,
         };
@@ -4060,6 +4097,7 @@ impl Radios {
         }
         self.lock().remove(&id);
         self.changed();
+        self.tell_wanted_location().await;
         Ok(true)
     }
 
@@ -4181,6 +4219,137 @@ impl Radios {
         let settings = self.store.app_settings().await.unwrap_or_default();
         host.keep_running(settings.background.unwrap_or(true));
         let _ = self.host.set(host);
+        self.tell_wanted_location().await;
+    }
+
+    /// Tells the app it runs within whether any radio is to be told where
+    /// the device is, if it can tell.
+    async fn tell_wanted_location(&self) {
+        let Some(host) = self.host.get().filter(|host| host.locates()) else {
+            return;
+        };
+        let wanted = self.store.radios().await.is_ok_and(|radios| {
+            radios
+                .iter()
+                .any(|r| r.share_location && r.settings.enabled)
+        });
+        host.want_location(wanted);
+    }
+
+    /// Keeps whether a radio is told where the device is, tells every
+    /// client, and the app whether to look for it; told at once, if it is
+    /// known. `false` if there is no such radio.
+    pub async fn set_share_location(&self, id: RadioId, share: bool) -> Result<bool> {
+        if !self.store.set_share_location(id, share).await? {
+            return Ok(false);
+        }
+        self.changed();
+        self.tell_wanted_location().await;
+        if share {
+            self.told_position
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
+            self.tell_position(id, true).await;
+        }
+        Ok(true)
+    }
+
+    /// Where the device is, as the app it runs within tells it: each radio
+    /// that is to be told, told, as far as it moved and as long ago as
+    /// that radio was last told allow. Too far off, none.
+    pub async fn device_position(&self, position: meshctl_api::DevicePosition) -> Result<()> {
+        if position
+            .accuracy
+            .is_some_and(|metres| metres > POSITION_ACCURACY)
+        {
+            return Ok(());
+        }
+        *self
+            .device_position
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(position);
+        for record in self.store.radios().await? {
+            if record.share_location && record.settings.enabled {
+                self.tell_position(record.id, false).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Tells a radio where the device is, if it is to be, as the last told
+    /// allows: a Meshtastic radio once it moved so far, so long after, and
+    /// always as it gets in sync again, as it keeps it in memory only; a
+    /// MeshCore radio, which writes it, further and longer after, or as it
+    /// gets in sync again if what its adverts say is that far off.
+    async fn tell_position(&self, id: RadioId, synced: bool) {
+        let Some(position) = *self
+            .device_position
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        else {
+            return;
+        };
+        let Some((mesh, protocol)) = ({
+            let lock = self.lock();
+            lock.get(&id).map(|r| (r.mesh.clone(), r.protocol))
+        }) else {
+            return;
+        };
+        if mesh.read(|state| state.link) != mesh::LinkState::Ready {
+            return;
+        }
+        let at = (position.latitude, position.longitude);
+        let last = self
+            .told_position
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&id)
+            .copied();
+        let (moved, every) = match protocol {
+            Protocol::Meshtastic => (MESHTASTIC_MOVED, MESHTASTIC_EVERY),
+            Protocol::Meshcore => (MESHCORE_MOVED, MESHCORE_EVERY),
+        };
+        let due = match (protocol, synced, last) {
+            (_, false, None) => true,
+            (_, false, Some(told)) => {
+                distance(told.at, at) >= moved && told.when.elapsed() >= every
+            }
+            (Protocol::Meshtastic, true, _) => true,
+            (Protocol::Meshcore, true, _) => {
+                mesh.meshcore_advert_position().is_none_or(|(lat, lon)| {
+                    distance((f64::from(lat) / 1e6, f64::from(lon) / 1e6), at) >= moved
+                })
+            }
+        };
+        if !due {
+            return;
+        }
+        let told = match protocol {
+            Protocol::Meshtastic => mesh
+                .tell_position(position.latitude, position.longitude, position.altitude)
+                .is_ok(),
+            Protocol::Meshcore => {
+                #[allow(clippy::cast_possible_truncation)]
+                let scaled = |degrees: f64| (degrees * 1e6).round() as i32;
+                mesh.meshcore_position(scaled(position.latitude), scaled(position.longitude))
+                    .await
+                    .is_ok()
+            }
+        };
+        if told {
+            tracing::debug!(radio = id, "told where the device is");
+            self.told_position
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(
+                    id,
+                    Told {
+                        at,
+                        when: std::time::Instant::now(),
+                    },
+                );
+        }
     }
 
     /// What the app it runs within lets be set, as it is: nothing without
@@ -4192,6 +4361,7 @@ impl Radios {
         let kept = self.store.app_settings().await?;
         Ok(meshctl_api::AppSettings {
             background: Some(kept.background.unwrap_or(true)),
+            locates: self.host.get().is_some_and(|host| host.locates()),
         })
     }
 
@@ -4351,6 +4521,7 @@ impl Radios {
             // Read from the store where it is asked for.
             unread: 0,
             power: record.power,
+            share_location: record.share_location,
         }
     }
 
@@ -4411,6 +4582,7 @@ impl Radios {
                     if record.settings.kind == RadioKind::Meshcore {
                         tasks.push(watch_battery(id, &mesh));
                     }
+                    tasks.push(self.watch_sync(id, &mesh));
                 }
                 Err(error) => {
                     tracing::warn!(radio = id, ?error, "cannot connect to this radio");
@@ -4427,6 +4599,33 @@ impl Radios {
                 tasks,
             },
         );
+    }
+
+    /// Tells a radio where the device is as it gets in sync, if it is to be
+    /// told: as it got in sync again, it may have lost it.
+    fn watch_sync(&self, id: RadioId, mesh: &Mesh) -> JoinHandle<()> {
+        let mut events = mesh.subscribe();
+        let radios = self.clone();
+        tokio::spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(mesh::Event::Synced) => {
+                        let share = radios
+                            .store
+                            .radio(id)
+                            .await
+                            .ok()
+                            .flatten()
+                            .is_some_and(|r| r.share_location);
+                        if share {
+                            radios.tell_position(id, true).await;
+                        }
+                    }
+                    Err(RecvError::Closed) => return,
+                    _ => {}
+                }
+            }
+        })
     }
 
     /// Passes a radio's events on, saying whose they are.
@@ -5126,6 +5325,17 @@ fn meshcore_contact(name: &str, key: &[u8], role: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn places_are_so_far_apart() {
+        // A Coruña and Santiago, some 54 km apart.
+        let far = distance((43.3623, -8.4115), (42.8805, -8.5457));
+        assert!((53_000.0..56_000.0).contains(&far), "{far}");
+        // Half a ten-thousandth of a degree north, some 50 m.
+        let near = distance((43.3623, -8.4115), (43.36275, -8.4115));
+        assert!((49.0..51.0).contains(&near), "{near}");
+        assert!(distance((43.3623, -8.4115), (43.3623, -8.4115)) < 0.001);
+    }
 
     #[test]
     fn a_meshtastic_contact_reads_back() {

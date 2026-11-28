@@ -1434,6 +1434,35 @@ impl Mesh {
         Ok(())
     }
 
+    /// Puts where a MeshCore radio says it is in its adverts, in millionths
+    /// of a degree, as its settings do, and keeps it as its own node's: the
+    /// radio writes it to its storage, so not to be done often.
+    pub async fn meshcore_position(&self, lat: i32, lon: i32) -> Result<(), AdminError> {
+        self.meshcore_session()?
+            .client
+            .done(command::set_position(lat, lon))
+            .await?;
+        self.update(|state| {
+            if let Some(settings) = state.meshcore.as_mut() {
+                settings.lat = lat;
+                settings.lon = lon;
+            }
+            let own = state.local.as_ref().map(|l| l.num);
+            let Some(node) = own.and_then(|num| state.nodes.get_mut(&num)) else {
+                return Vec::new();
+            };
+            node.position = position(lat, lon);
+            vec![Event::Node(node.clone())]
+        });
+        Ok(())
+    }
+
+    /// Where a MeshCore radio says it is in its adverts, in millionths of a
+    /// degree, as it last said.
+    pub fn meshcore_advert_position(&self) -> Option<(i32, i32)> {
+        self.read(|state| state.meshcore.as_ref().map(|s| (s.lat, s.lon)))
+    }
+
     /// A MeshCore radio's figures, asked for now.
     pub async fn meshcore_status(&self) -> Result<Status, AdminError> {
         self.meshcore_session()?.client.status().await

@@ -42,6 +42,16 @@ pub trait Host: Send + Sync + 'static {
 
     /// A conversation read: its notification, if one is shown, goes.
     fn read(&self, _radio: meshctl_api::RadioId, _peer: meshctl_api::Peer) {}
+
+    /// Whether it can tell where the device is, as it moves: a phone's
+    /// app, which then tells it at `PUT /device/position`.
+    fn locates(&self) -> bool {
+        false
+    }
+
+    /// Whether any radio is to be told where the device is: it looks for
+    /// it only while one is, as it does with its window closed too.
+    fn want_location(&self, _on: bool) {}
 }
 
 /// How the daemon runs.

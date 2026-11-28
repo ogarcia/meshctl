@@ -943,6 +943,24 @@ pub async fn set_map_max_age(radio: RadioId, max_age: Option<u32>) -> Result<(),
     answer(request.send().await).await.map(|_| ())
 }
 
+/// Where this device is, for radios set to be told.
+pub async fn device_position(position: &meshctl_api::DevicePosition) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url("/device/position")))
+        .json(position)
+        .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
+/// Keeps whether a radio is told where the device is.
+pub async fn set_share_location(radio: RadioId, share: bool) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/share-location"
+    ))))
+    .json(&meshctl_api::RadioShareLocation { share })
+    .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// Keeps how a radio is powered, to show its battery.
 pub async fn set_power(radio: RadioId, power: meshctl_api::Power) -> Result<(), Failure> {
     let request = with_token(Request::put(&url(&format!("/radios/{radio}/power"))))

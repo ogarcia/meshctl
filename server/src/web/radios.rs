@@ -11,9 +11,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
-    Channel, Contact, Error, ErrorCode, LinkState, MapMaxAge, MapView, Node, NodeCheck,
-    NodeFavorite, NodeLatest, NodeTelemetry, Radio, RadioId, RadioOrder, RadioPower, RadioSettings,
-    Status,
+    Channel, Contact, DevicePosition, Error, ErrorCode, LinkState, MapMaxAge, MapView, Node,
+    NodeCheck, NodeFavorite, NodeLatest, NodeTelemetry, Radio, RadioId, RadioOrder, RadioPower,
+    RadioSettings, RadioShareLocation, Status,
 };
 use meshctl_core::radio::{AdminError, Mesh};
 use serde::Deserialize;
@@ -28,6 +28,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(map_view, set_map_view))
         .routes(routes!(set_map_max_age))
         .routes(routes!(set_power))
+        .routes(routes!(set_share_location))
+        .routes(routes!(device_position))
         .routes(routes!(get, update, remove))
         .routes(routes!(status))
         .routes(routes!(contact))
@@ -229,6 +231,62 @@ async fn set_power(
     match state.radios.set_power(radio, power.power).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => not_found(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Telling a radio where the device is
+///
+/// Whether a radio is told where the device meshctl runs on is, as the app
+/// it runs within tells it, a phone's: a Meshtastic radio as a position of
+/// its own node, which it takes as its own unless its position is fixed or
+/// its GPS is on; a MeshCore radio in its adverts, written, further and
+/// less often. Every client hears of it, as the radios changed.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/share-location",
+    tag = "radios",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    request_body = RadioShareLocation,
+    responses(
+        (status = 204, description = "Kept"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+    )
+)]
+async fn set_share_location(
+    State(state): State<AppState>,
+    Path(radio): Path<RadioId>,
+    Json(share): Json<RadioShareLocation>,
+) -> Response {
+    match state.radios.set_share_location(radio, share.share).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Where the device is
+///
+/// Where the device meshctl runs on is, as the app it runs within tells it
+/// as it moves: each radio set to be told, told, as far as it moved and as
+/// long ago as it was last told allow. One more than 100 m off is let be.
+#[utoipa::path(
+    put,
+    path = "/device/position",
+    tag = "radios",
+    request_body = DevicePosition,
+    responses(
+        (status = 204, description = "Taken"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+    )
+)]
+async fn device_position(
+    State(state): State<AppState>,
+    Json(position): Json<DevicePosition>,
+) -> Response {
+    match state.radios.device_position(position).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }
 }

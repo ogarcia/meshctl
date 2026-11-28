@@ -202,6 +202,34 @@ pub struct Radio {
     /// said here.
     #[serde(default)]
     pub power: Power,
+    /// Whether it is told where the device meshctl runs on is, as it moves,
+    /// where the app it runs within can tell it: a phone's.
+    #[serde(default)]
+    pub share_location: bool,
+}
+
+/// Whether a radio is told where the device meshctl runs on is, to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RadioShareLocation {
+    pub share: bool,
+}
+
+/// Where the device meshctl runs on is, as the app it runs within tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DevicePosition {
+    /// In degrees.
+    #[cfg_attr(feature = "openapi", schema(example = 43.3623))]
+    pub latitude: f64,
+    #[cfg_attr(feature = "openapi", schema(example = -8.4115))]
+    pub longitude: f64,
+    /// Above the sea, in metres, if known.
+    #[serde(default)]
+    pub altitude: Option<i32>,
+    /// How far off it may be, in metres, if known.
+    #[serde(default)]
+    pub accuracy: Option<f32>,
 }
 
 /// How a radio is powered, to show its battery or not. A MeshCore radio says
@@ -536,6 +564,10 @@ pub struct AppSettings {
     /// own. On unless set otherwise.
     #[serde(default)]
     pub background: Option<bool>,
+    /// Whether it can tell where the device is, as it moves, for radios to
+    /// be told: a phone's. Not set, only said.
+    #[serde(default)]
+    pub locates: bool,
 }
 
 /// What meshctl notifies of: messages heard where they are set to be, in

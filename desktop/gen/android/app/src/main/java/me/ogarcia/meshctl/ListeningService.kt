@@ -15,10 +15,15 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.location.Location
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 import androidx.annotation.Keep
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -56,6 +61,8 @@ class ListeningService : Service() {
   }
 
   override fun onDestroy() {
+    location.stop()
+    telling.shutdown()
     usb.keys.forEach { close(it) }
     ble.closeAll()
     stopDaemon()
@@ -78,6 +85,58 @@ class ListeningService : Service() {
       }
     }
   }
+
+  /** Where the phone is, as it moves, while a radio is to be told. */
+  private val location by lazy { PhoneLocation(this) { tell(it) } }
+
+  /** Whether a radio is to be told where the phone is, as the daemon said. */
+  @Volatile
+  private var located = false
+
+  /** What tells the daemon, one at a time, off the main thread. */
+  private val telling = Executors.newSingleThreadExecutor()
+
+  /**
+   * Called by the daemon, as a radio is to be told where the phone is, or
+   * none is any longer: where it is asked of Android, or no longer; and,
+   * in the foreground, the service said to be one that knows where the
+   * phone is, as Android has it know it with the app closed.
+   */
+  @Keep
+  fun wantLocation(on: Boolean) {
+    main.post {
+      located = on
+      if (on) location.start() else location.stop()
+      if (foreground) post()
+    }
+  }
+
+  /** Tells the daemon where the phone is, as the panel's API takes it. */
+  private fun tell(fix: Location) {
+    val altitude = if (fix.hasAltitude()) fix.altitude.toInt().toString() else "null"
+    val accuracy = if (fix.hasAccuracy()) fix.accuracy.toString() else "null"
+    val json = "{\"latitude\":${fix.latitude},\"longitude\":${fix.longitude}," +
+      "\"altitude\":$altitude,\"accuracy\":$accuracy}"
+    telling.execute {
+      try {
+        val connection = URL("http://127.0.0.1:${port()}/api/v1/device/position")
+          .openConnection() as HttpURLConnection
+        connection.requestMethod = "PUT"
+        connection.doOutput = true
+        connection.connectTimeout = TELL_TIMEOUT_MS
+        connection.readTimeout = TELL_TIMEOUT_MS
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.outputStream.use { it.write(json.toByteArray()) }
+        connection.responseCode
+        connection.disconnect()
+      } catch (error: Exception) {
+        android.util.Log.w("meshctl", "cannot tell the daemon where the phone is: $error")
+      }
+    }
+  }
+
+  /** The daemon's port: one of the app's own, from its user id, as it takes it. */
+  private fun port(): Int = 30_000 + Process.myUid() % 10_000
 
   private fun post() {
     val manager = getSystemService(NotificationManager::class.java)
@@ -103,8 +162,11 @@ class ListeningService : Service() {
       .setSilent(true)
       .setCategory(NotificationCompat.CATEGORY_SERVICE)
       .build()
+    // One that knows where the phone is too, while a radio is told it and
+    // Android lets it: it has it know only then, with the app closed.
     val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+        if (located && location.allowed()) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
     } else {
       0
     }
@@ -301,6 +363,9 @@ class ListeningService : Service() {
   private external fun onBleClosed(handle: Int)
 
   companion object {
+    /** How long telling the daemon where the phone is may take. */
+    const val TELL_TIMEOUT_MS = 5_000
+
     /** Posts its notification again, if it is in the foreground. */
     const val REFRESH = "me.ogarcia.meshctl.REFRESH"
     private const val CHANNEL = "listening"

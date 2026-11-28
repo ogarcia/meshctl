@@ -127,6 +127,22 @@ impl meshctld::Host for Service {
         });
     }
 
+    fn locates(&self) -> bool {
+        true
+    }
+
+    fn want_location(&self, on: bool) {
+        self.call("wantLocation", |env, service| {
+            env.call_method(
+                service,
+                jni_str!("wantLocation"),
+                jni_sig!("(Z)V"),
+                &[JValue::Bool(on)],
+            )
+            .map(|_| ())
+        });
+    }
+
     fn read(&self, radio: meshctl_api::RadioId, peer: meshctl_api::Peer) {
         let (Ok(peer), Ok(radio)) = (serde_json::to_string(&peer), jint::try_from(radio)) else {
             return;
