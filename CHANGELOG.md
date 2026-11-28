@@ -3,6 +3,13 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.11.1 (2026-11-28)
+
+- On a phone, the notifications' sample without the text is as wide as the
+  one with it.
+- On a phone, *Clean now* in the data settings stays beside its words,
+  which take two lines, rather than going down to a row of its own.
+
 ## 0.11.0 (2026-11-28)
 
 The phone's location for radios, a remote node's settings asked a screen
