@@ -82,14 +82,26 @@ impl Radio {
             println!("neighbour refuses admin: not its admin key");
             return routed(self, pb::routing::Error::AdminPublicKeyUnauthorized);
         }
-        // Its own settings, the radio's as they were when first asked.
-        let settings = self.neighbour.get_or_insert_with(|| NeighbourSettings {
-            owner: neighbour(),
-            configs: self.configs.clone(),
-            modules: self.modules.clone(),
-            channels: self.channels.clone(),
-            // The radio, and the repeater beyond it.
-            nodes: BTreeMap::from([(ME, (false, false)), (REPEATER, (false, false))]),
+        // Its own settings, the radio's as they were when first asked, but
+        // for who it is: its role its own, as its owner says, the same in
+        // both as a node's are.
+        let settings = self.neighbour.get_or_insert_with(|| {
+            let owner = neighbour();
+            let mut configs = self.configs.clone();
+            if let Some(pb::Config {
+                payload_variant: Some(config::PayloadVariant::Device(device)),
+            }) = configs.get_mut("device")
+            {
+                device.role = owner.role;
+            }
+            NeighbourSettings {
+                owner,
+                configs,
+                modules: self.modules.clone(),
+                channels: self.channels.clone(),
+                // The radio, and the repeater beyond it.
+                nodes: BTreeMap::from([(ME, (false, false)), (REPEATER, (false, false))]),
+            }
         });
         // A part by its request's number, one less than the protobufs'.
         let part = |message: &str, number: i32| {
@@ -159,6 +171,12 @@ impl Radio {
                     A::SetConfig(config) => {
                         let name = part_name("meshtastic.Config", &config)?;
                         println!("neighbour config.{name}: {config:?}");
+                        // Its role, its owner's too, as the firmware keeps it.
+                        if let Some(config::PayloadVariant::Device(device)) =
+                            &config.payload_variant
+                        {
+                            settings.owner.role = device.role;
+                        }
                         settings.configs.insert(name, config);
                     }
                     A::SetModuleConfig(module) => {
