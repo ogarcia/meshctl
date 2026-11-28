@@ -379,12 +379,38 @@ fn hardware_back(live: Live) -> bool {
     }
     if page == Page::Node {
         live.go_back();
-    } else if let Some(to) = back_of(page) {
-        live.go_back_to(to);
+        return true;
+    }
+    if narrow() {
+        match back_of(page) {
+            Some(to) => live.go_back_to(to),
+            None => live.go(Page::Map),
+        }
+        return true;
+    }
+    // On a wider screen the phone's lists of chats and of settings are not
+    // pages: a chat or a settings' page goes back to the page it was gone
+    // to from, once, the next back to the map, not to and fro; any other
+    // page to the map.
+    let from = live.came_from.get_untracked();
+    if back_of(page).is_some() && from != page && !matches!(from, Page::Chats | Page::More) {
+        live.go_back_to(from);
+        // Once: from there, back goes to the map, not here again.
+        live.came_from.set(Page::Map);
     } else {
         live.go(Page::Map);
     }
     true
+}
+
+/// Whether the panel is laid out for a phone, as its styles are below
+/// that width.
+fn narrow() -> bool {
+    window()
+        .match_media("(max-width: 835px)")
+        .ok()
+        .flatten()
+        .is_some_and(|query| query.matches())
 }
 
 /// What the panel's step in the browser's history says it is: the one the
