@@ -95,9 +95,15 @@ pub struct RoutePoint {
     pub guess: bool,
 }
 
-/// The way a message came, on a small map: its points joined in order.
+/// The way a message came, on a small map: its points joined in order. With
+/// `open`, a click on it, or Enter, does what that says, as the map of a
+/// place does; `label` says what.
 #[component]
-pub fn RouteMap(points: Signal<Vec<RoutePoint>>) -> impl IntoView {
+pub fn RouteMap(
+    points: Signal<Vec<RoutePoint>>,
+    #[prop(optional, into)] open: Option<Callback<()>>,
+    #[prop(optional, into)] label: Option<Signal<String>>,
+) -> impl IntoView {
     let element = NodeRef::<html::Div>::new();
     let drawn = StoredValue::new_local(None::<web_sys::HtmlElement>);
     Effect::new(move |_| {
@@ -116,7 +122,37 @@ pub fn RouteMap(points: Signal<Vec<RoutePoint>>) -> impl IntoView {
             map_mini_close(&div);
         }
     });
-    view! { <div class="route-map" node_ref=element></div> }
+    let Some(open) = open else {
+        return view! { <div class="route-map" node_ref=element></div> }.into_any();
+    };
+    let label = move || label.map(|l| l.get());
+    view! {
+        <div
+            class="route-map openable"
+            node_ref=element
+            role="button"
+            tabindex="0"
+            title=label
+            aria-label=label
+            on:click=move |ev| {
+                // OpenStreetMap's credit is a link of its own.
+                let link = ev
+                    .target()
+                    .and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok())
+                    .is_some_and(|t| t.closest("a").ok().flatten().is_some());
+                if !link {
+                    open.run(());
+                }
+            }
+            on:keydown=move |ev| {
+                if ev.key() == "Enter" || ev.key() == " " {
+                    ev.prevent_default();
+                    open.run(());
+                }
+            }
+        ></div>
+    }
+    .into_any()
 }
 
 /// Where a small map shows a node, and in which colour; or a waypoint, by
@@ -379,6 +415,14 @@ struct Marker {
     /// Whether it tells that nobody reads what is sent to it: its chat is
     /// offered, as on its page, but not as the thing to do.
     unmessagable: bool,
+}
+
+/// A route traced before to the node, picked to be shown rather than its
+/// last, while it is that node's that is shown.
+fn picked_trace(live: Live, node: u32) -> Option<Traceroute> {
+    live.map_trace
+        .get()
+        .filter(|t| t.target == node && t.status == TracerouteStatus::Done)
 }
 
 /// The node's traceroutes the map cares for: the newest, and the newest that
@@ -669,6 +713,8 @@ pub fn MapView() -> impl IntoView {
                         if traces_of(live, num).1.is_none() {
                             live.trace(num, 0);
                         }
+                        // Its last, not one picked before.
+                        live.map_trace.set(None);
                         live.map_route.set(Some(num));
                     }
                 }
@@ -876,7 +922,9 @@ pub fn MapView() -> impl IntoView {
     // vector map.
     let route_drawing = Memo::new(move |_| {
         let drawing = live.map_route.get().and_then(|num| {
-            let traceroute = traces_of(live, num).1?;
+            // One picked of those before, while it is to this node; its last,
+            // otherwise.
+            let traceroute = picked_trace(live, num).or_else(|| traces_of(live, num).1)?;
             let at = |node: u32| {
                 live.nodes.with(|nodes| {
                     let position = nodes.get(&node)?.position.as_ref()?;
@@ -1032,11 +1080,14 @@ fn RouteNotice() -> impl IntoView {
         let num = live.map_route.get()?;
         let name = title(live, Peer::Node { node: num });
         let (newest, done) = traces_of(live, num);
-        let what = match (&newest, &done) {
-            (Some(t), _) if t.status == TracerouteStatus::Pending => {
+        // One picked of those before is the one shown, whatever is traced
+        // meanwhile.
+        let picked = picked_trace(live, num);
+        let what = match (&picked, &newest, &done) {
+            (None, Some(t), _) if t.status == TracerouteStatus::Pending => {
                 t!(i18n, map_route_tracing_to, name = name.clone()).into_any()
             }
-            (_, Some(done)) => {
+            (Some(done), _, _) | (None, _, Some(done)) => {
                 let at = u32::try_from(done.at).unwrap_or_default();
                 t!(
                     i18n,

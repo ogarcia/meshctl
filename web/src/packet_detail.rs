@@ -399,42 +399,16 @@ fn trace_ways(packet: &Packet) -> Option<Ways> {
 fn TraceWays(ways: Ways) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
-    let local = live
-        .status
-        .with_untracked(|s| s.as_ref()?.local.as_ref().map(|l| l.num));
     let all: Vec<Hop> = ways
         .towards
         .iter()
         .chain(ways.back.iter().flatten().skip(1))
         .cloned()
         .collect();
-    let points = Signal::derive(move || {
-        live.nodes.with(|nodes| {
-            let mut points = Vec::new();
-            let mut gap = false;
-            for hop in &all {
-                let at = hop.node.and_then(|num| {
-                    let node = nodes.get(&num)?;
-                    let at = node.position?;
-                    Some(crate::map::RoutePoint {
-                        lat: at.latitude,
-                        lon: at.longitude,
-                        pin: crate::mesh::pin(node, Some(num) == local),
-                        gap: gap && !points.is_empty(),
-                        guess: false,
-                    })
-                });
-                match at {
-                    Some(point) => {
-                        points.push(point);
-                        gap = false;
-                    }
-                    None => gap = true,
-                }
-            }
-            points
-        })
-    });
+    // As they change, not as any node is heard: the map is drawn anew with
+    // each.
+    let points = Memo::new(move |_| crate::traces::hop_points(live, &all));
+    let placed = Memo::new(move |_| points.with(Vec::len) >= 2);
     let answered = ways.back.is_some();
     let there = ways
         .towards
@@ -456,9 +430,9 @@ fn TraceWays(ways: Ways) -> impl IntoView {
             </h3>
             <crate::traces::Route hops=towards />
             {back}
-            {move || {
-                (points.with(Vec::len) >= 2).then(|| view! { <crate::map::RouteMap points /> })
-            }}
+            <Show when=move || placed.get()>
+                <crate::map::RouteMap points=Signal::from(points) />
+            </Show>
         </section>
     }
 }

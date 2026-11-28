@@ -101,6 +101,85 @@ fn node_title(live: Live, num: u32) -> String {
     })
 }
 
+/// Where a route's nodes are, in its order, for a small map: each node that
+/// can be placed, its pin in the colour the map gives it; a gap before one
+/// reached past nodes that could not be. Read where the nodes are tracked.
+pub fn hop_points<'a>(
+    live: Live,
+    hops: impl IntoIterator<Item = &'a Hop>,
+) -> Vec<crate::map::RoutePoint> {
+    let local = live
+        .status
+        .with_untracked(|s| s.as_ref()?.local.as_ref().map(|l| l.num));
+    live.nodes.with(|nodes| {
+        let mut points = Vec::new();
+        let mut gap = false;
+        for hop in hops {
+            let at = hop.node.and_then(|num| {
+                let node = nodes.get(&num)?;
+                let at = node.position?;
+                Some(crate::map::RoutePoint {
+                    lat: at.latitude,
+                    lon: at.longitude,
+                    pin: crate::mesh::pin(node, Some(num) == local),
+                    gap: gap && !points.is_empty(),
+                    guess: hop.guess,
+                })
+            });
+            match at {
+                Some(point) => {
+                    points.push(point);
+                    gap = false;
+                }
+                None => gap = true,
+            }
+        }
+        points
+    })
+}
+
+/// A traced route's points, there and back, for a small map.
+fn trace_points(live: Live, traceroute: &Traceroute) -> Vec<crate::map::RoutePoint> {
+    hop_points(
+        live,
+        traceroute
+            .towards
+            .iter()
+            .chain(traceroute.back.iter().skip(1)),
+    )
+}
+
+/// A traced route on a small map, there and back, while two of its nodes
+/// can be placed: a click on it shows it on the map, where the rest of the
+/// mesh is around it, as the small map of where a node is does.
+#[component]
+pub fn TraceMap(#[prop(into)] traceroute: Signal<Option<Traceroute>>) -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    // As they change, not as any node is heard: the map is drawn anew
+    // with each.
+    let points = Memo::new(move |_| {
+        traceroute.with(|t| {
+            t.as_ref()
+                .filter(|t| t.status == TracerouteStatus::Done)
+                .map(|t| trace_points(live, t))
+                .unwrap_or_default()
+        })
+    });
+    let placed = Memo::new(move |_| points.with(Vec::len) >= 2);
+    let open = move |()| {
+        if let Some(traceroute) = traceroute.get_untracked() {
+            live.show_trace(traceroute);
+        }
+    };
+    let label = Signal::derive(move || t_string!(i18n, node_on_map).to_owned());
+    view! {
+        <Show when=move || placed.get()>
+            <crate::map::RouteMap points=Signal::from(points) open label />
+        </Show>
+    }
+}
+
 /// How well a hop was heard: `good`, `fair`, `poor`, or `unknown`.
 pub fn quality(snr: Option<f32>) -> &'static str {
     match snr {

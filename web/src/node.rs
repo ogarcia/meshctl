@@ -13,7 +13,7 @@ use crate::chat::title;
 use crate::daemon::{self, Failure, REQUESTS_PAGE, TRACES_PAGE};
 use crate::i18n::{Locale, t, t_string, use_i18n};
 use crate::mesh::{ago, awaiting_clock, radius, reach_words, waited};
-use crate::traces::TraceCard;
+use crate::traces::{TraceCard, TraceMap};
 use crate::traces::{Traceroute, TracerouteStatus};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -2374,6 +2374,15 @@ fn Traces(drawer: RwSignal<bool>) -> impl IntoView {
         live.traceroutes
             .with(|traces| traces.iter().find(|t| t.target == asking.num).cloned())
     };
+    // The newest answered, on a small map: the newest may be on its way.
+    let answered = Memo::new(move |_| {
+        live.traceroutes.with(|traces| {
+            traces
+                .iter()
+                .find(|t| t.target == asking.num && t.status == TracerouteStatus::Done)
+                .cloned()
+        })
+    });
     // Earlier ones, the history: only then is there anything to see.
     let earlier = move || {
         live.traceroutes
@@ -2384,6 +2393,7 @@ fn Traces(drawer: RwSignal<bool>) -> impl IntoView {
             {move || match last() {
                 Some(traceroute) => view! {
                     <TraceCard traceroute />
+                    <TraceMap traceroute=answered />
                     <Show when=earlier>
                         <button class="link all" on:click=move |_| drawer.set(true)>
                             {t!(i18n, traces_all)}
@@ -2652,6 +2662,18 @@ fn TracesDrawer(open: RwSignal<bool>) -> impl IntoView {
     let asking = expect_context::<Asking>();
     let pages = RwSignal::new(Vec::<Traceroute>::new());
     let more = RwSignal::new(false);
+    // The one on the map: picked, or the newest answered.
+    let picked = RwSignal::new(None::<crate::traces::TracerouteId>);
+    let shown = Memo::new(move |_| {
+        pages.with(|pages| {
+            let done = |t: &&Traceroute| t.status == TracerouteStatus::Done;
+            picked
+                .get()
+                .and_then(|id| pages.iter().filter(done).find(|t| t.id == id))
+                .or_else(|| pages.iter().find(done))
+                .cloned()
+        })
+    });
     let load = move |before| {
         let Some(radio) = live.selected.get_untracked() else {
             return;
@@ -2697,8 +2719,29 @@ fn TracesDrawer(open: RwSignal<bool>) -> impl IntoView {
                 when=move || pages.with(|p| !p.is_empty())
                 fallback=move || view! { <p class="nothing">{t!(i18n, traces_earlier_none)}</p> }
             >
+                // One map, of the one picked, as MeshCore's ways a message
+                // came: not one for each.
+                <TraceMap traceroute=shown />
                 <For each=move || pages.get() key=|t| (t.id, t.status) let:traceroute>
-                    <TraceCard traceroute />
+                    {
+                        let id = traceroute.id;
+                        let done = traceroute.status == TracerouteStatus::Done;
+                        let on = move || shown.with(|s| s.as_ref().map(|s| s.id)) == Some(id);
+                        view! {
+                            <div
+                                class="trace-pick"
+                                class:pickable=done
+                                class:on=move || done && on()
+                                on:click=move |_| {
+                                    if done {
+                                        picked.set(Some(id));
+                                    }
+                                }
+                            >
+                                <TraceCard traceroute />
+                            </div>
+                        }
+                    }
                 </For>
             </Show>
             <Show when=move || more.get()>

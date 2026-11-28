@@ -275,6 +275,9 @@ pub struct Live {
     pub map_focus: RwSignal<Option<u32>>,
     /// The node whose last traced route the map shows, if any.
     pub map_route: RwSignal<Option<u32>>,
+    /// A route traced before, to show on the map rather than the last one
+    /// to its node, while that node's is the route shown.
+    pub map_trace: RwSignal<Option<Traceroute>>,
     /// What the open node was asked for, the newest first.
     pub requests: RwSignal<Vec<Request>>,
     /// What the open node last told of each kind.
@@ -378,6 +381,7 @@ impl Live {
             map_pick: RwSignal::new(None),
             map_focus: RwSignal::new(None),
             map_route: RwSignal::new(None),
+            map_trace: RwSignal::new(None),
             requests: RwSignal::new(Vec::new()),
             latest: RwSignal::new(None),
             checks: RwSignal::new(Vec::new()),
@@ -566,6 +570,15 @@ impl Live {
         }
     }
 
+    /// Shows a route traced to a node on the map, this one rather than its
+    /// last: the node picked, with its card, and the map gone to it.
+    pub fn show_trace(self, traceroute: Traceroute) {
+        let node = traceroute.target;
+        self.map_trace.set(Some(traceroute));
+        self.map_route.set(Some(node));
+        self.show_on_map(node);
+    }
+
     /// Shows a node on the map: picked, with its card, and the map gone to
     /// it.
     pub fn show_on_map(self, node: u32) {
@@ -609,6 +622,7 @@ impl Live {
         self.requests.set(Vec::new());
         self.map_pick.set(None);
         self.map_route.set(None);
+        self.map_trace.set(None);
         // The live view's channel and node were the last one's.
         self.packet_filter.update(|f| {
             f.channel = None;

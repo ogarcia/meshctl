@@ -3965,6 +3965,20 @@
       .routes .dim { font-size: 12px; }
       /* With more than one, each picked for the map, the one shown marked. */
       .routes li.pickable { cursor: pointer; padding: 6px 8px; margin: 0 -8px; border-radius: 10px; }
+      /* A traced route on a small map, a click away from the big one: on a
+         node's page as big as where it is; in the drawer, as wide as the
+         routes under it. */
+      .node-traces .route-map { height: 180px; margin: 0 0 12px; }
+      .drawer-body > .route-map { height: 180px; margin: 12px 16px; }
+      /* A route's small map that opens the big one, as a node's place does. */
+      .route-map .leaflet-control-attribution { font-size: 10px; }
+      .route-map.openable { cursor: pointer; }
+      .route-map.openable:hover { border-color: var(--mc-primary); }
+      .route-map.openable.leaflet-container, .route-map.openable .leaflet-interactive { cursor: pointer; }
+      /* The routes traced before, picked for the map, as MeshCore's ways. */
+      .trace-pick.pickable { cursor: pointer; }
+      .trace-pick.pickable:hover { background: var(--mc-raised); }
+      .trace-pick.on { background: var(--mc-soft); }
       .routes li.pickable:hover { background: var(--mc-raised); }
       .routes li.pickable.on { background: var(--mc-soft); }
       /* Its map's own layers within it: over what comes after, as a drawer, never. */
