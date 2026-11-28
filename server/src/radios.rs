@@ -204,8 +204,10 @@ const EXPIRY_TICK: std::time::Duration = std::time::Duration::from_secs(10);
 /// day.
 const SERIES_SECONDS: u32 = 24 * 3600;
 
-/// How long a request is waited for before it is given up on.
-const REQUEST_TIMEOUT: i64 = 120;
+/// How long a request is waited for before it is given up on, in seconds: a
+/// minute, longer than the official apps wait, as asking again sooner tends
+/// to flood the mesh.
+const REQUEST_TIMEOUT: i64 = 60;
 
 /// How far away the repeaters asked for their regions may be, in hops: past
 /// that, what they serve matters little to what the radio floods.
