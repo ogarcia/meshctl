@@ -948,9 +948,11 @@ window.meshctlMap = (() => {
   // Whether the map's engine moves a line aside itself, in pixels.
   const offsetting = () => !!(engineOpen && engines[engineOpen] && engines[engineOpen].offsets);
 
-  // An arrowhead halfway along a stretch, pointing the way it went.
-  function arrow(layer, stretch, fill, casing) {
-    layer.marker((stretch.from[0] + stretch.to[0]) / 2, (stretch.from[1] + stretch.to[1]) / 2, {
+  // An arrowhead along a stretch, pointing the way it went: halfway, or as
+  // far along as `at` says, 0 at its start and 1 at its end.
+  function arrow(layer, stretch, fill, casing, at = 0.5) {
+    const along = (i) => stretch.from[i] + (stretch.to[i] - stretch.from[i]) * at;
+    layer.marker(along(0), along(1), {
       // Edged like the line it is on, to stand out on the map.
       html:
         `<svg class="mc-arrow" viewBox="0 0 22 22" style="transform:rotate(${stretch.angle}deg)">` +
@@ -1290,14 +1292,44 @@ window.meshctlMap = (() => {
       small.drawn.clear();
       const points = drawn.points.map((p) => [p.lat, p.lon]);
       if (points.length === 0) return;
-      const casing = color("--mc-route-casing");
+      // Placed first: the arrowheads go at their angles on the screen.
+      if (points.length === 1) {
+        small.setView(points[0][0], points[0][1], FOCUS_ZOOM, false);
+      } else {
+        small.fit(points, { padding: 20, maxZoom: 15, animate: false });
+      }
+      // Each stretch drawn once, the way back over the way there where it
+      // goes back between the same two nodes: one line, clearer on a small
+      // map than two side by side.
+      const key = (a, b) => `${a[0]},${a[1]}>${b[0]},${b[1]}`;
+      const ways = new Set();
+      for (let i = 1; i < points.length; i++) ways.add(key(points[i - 1], points[i]));
+      const stretches = [];
+      const lines = new Set();
       for (let i = 1; i < points.length; i++) {
-        const stretch = [points[i - 1], points[i]];
-        small.drawn.line(stretch, { color: casing, weight: 6, opacity: 0.85 });
-        small.drawn.line(stretch, {
+        const [from, to] = [points[i - 1], points[i]];
+        const a = small.toPoint(from[0], from[1]);
+        const b = small.toPoint(to[0], to[1]);
+        const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+        const drawnBefore = lines.has(key(to, from));
+        lines.add(key(from, to));
+        stretches.push({
+          from,
+          to,
+          angle,
+          gap: drawn.points[i].gap,
+          both: ways.has(key(to, from)),
+          line: !drawnBefore,
+        });
+      }
+      const casing = color("--mc-route-casing");
+      for (const stretch of stretches.filter((s) => s.line)) {
+        const line = [stretch.from, stretch.to];
+        small.drawn.line(line, { color: casing, weight: 6, opacity: 0.85 });
+        small.drawn.line(line, {
           color: color("--mc-primary"),
           weight: 3,
-          dash: drawn.points[i].gap ? "6 6" : null,
+          dash: stretch.gap ? "6 6" : null,
         });
       }
       // A guessed one hollow, its ring dashed.
@@ -1310,20 +1342,16 @@ window.meshctlMap = (() => {
           dash: p.guess ? "3 2" : null,
         });
       });
-      if (points.length === 1) {
-        small.setView(points[0][0], points[0][1], FOCUS_ZOOM, false);
-      } else {
-        small.fit(points, { padding: 20, maxZoom: 15, animate: false });
-      }
-      // An arrowhead halfway along each stretch, the way it went: its angle
-      // on the screen, so known once the map is placed.
+      // An arrowhead along each stretch, the way it went, where it is long
+      // enough on the screen to hold one: halfway; or, on a line it goes
+      // both ways along, each ahead towards where its way goes, so that the
+      // two point apart, each to an end, not the one over the other.
       const fill = color("--mc-primary");
-      for (let i = 1; i < points.length; i++) {
-        const from = small.toPoint(points[i - 1][0], points[i - 1][1]);
-        const to = small.toPoint(points[i][0], points[i][1]);
-        if (Math.hypot(to.x - from.x, to.y - from.y) < 24) continue;
-        const angle = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI;
-        arrow(small.drawn, { from: points[i - 1], to: points[i], angle }, fill, casing);
+      for (const stretch of stretches) {
+        const from = small.toPoint(stretch.from[0], stretch.from[1]);
+        const to = small.toPoint(stretch.to[0], stretch.to[1]);
+        if (Math.hypot(to.x - from.x, to.y - from.y) < (stretch.both ? 48 : 24)) continue;
+        arrow(small.drawn, stretch, fill, casing, stretch.both ? 0.7 : 0.5);
       }
     });
   }
