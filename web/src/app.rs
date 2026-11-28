@@ -643,7 +643,13 @@ impl Live {
                 self.show_node(node);
                 self.back.set(back);
             }
-            Back::Page(page) => self.open_page(page),
+            Back::Page(page) => {
+                self.open_page(page);
+                // Gone back to, not from the node's page: what it came from
+                // before is not known, and back from it goes to the map, not
+                // to the node's page again, to and fro.
+                self.came_from.set(Page::Map);
+            }
         }
         self.scroll_to(top);
     }
