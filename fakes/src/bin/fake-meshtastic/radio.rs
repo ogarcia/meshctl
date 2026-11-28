@@ -58,6 +58,9 @@ pub struct Radio {
     pub last_text: Option<u32>,
     /// Where it was told it is, fixed, as its own node says.
     pub fixed: Option<pb::Position>,
+    /// Where a client last said it is, as a phone's GPS: its own position,
+    /// in memory, unless it is fixed.
+    pub told: Option<pb::Position>,
     /// Contacts a client added, as nodes it keeps.
     pub contacts: BTreeMap<u32, pb::User>,
     /// Whether the neighbour takes the radio's key as an admin key.
@@ -199,6 +202,7 @@ impl Radio {
             removed: std::collections::BTreeSet::new(),
             last_text: None,
             fixed: None,
+            told: None,
             contacts: BTreeMap::new(),
             admin_key: true,
             old_firmware: false,
@@ -227,7 +231,7 @@ impl Radio {
             V::NodeInfo(pb::NodeInfo {
                 num: ME,
                 user: Some(self.owner.clone()),
-                position: self.fixed,
+                position: self.fixed.or(self.told),
                 ..Default::default()
             }),
             V::NodeInfo(pb::NodeInfo {
@@ -283,6 +287,23 @@ impl Radio {
         out.extend(self.modules.values().cloned().map(V::ModuleConfig));
         out.push(V::ConfigCompleteId(nonce));
         out
+    }
+
+    /// Takes where a client says it is, a position sent to its own node, as
+    /// the firmware does: its own from then, in memory; but for its time,
+    /// let be while its position is fixed. What it did, in words.
+    pub fn told_position(&mut self, position: pb::Position) -> String {
+        if self.fixed.is_some() {
+            return "a position from the client, let be: the radio's is fixed".into();
+        }
+        let degrees = |value: Option<i32>| f64::from(value.unwrap_or(0)) * 1e-7;
+        let said = format!(
+            "where the client says the radio is: {:.5}, {:.5}",
+            degrees(position.latitude_i),
+            degrees(position.longitude_i)
+        );
+        self.told = Some(position);
+        said
     }
 
     /// Has its position fixed, or no longer, as the firmware does along

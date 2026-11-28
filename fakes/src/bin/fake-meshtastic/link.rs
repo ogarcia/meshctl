@@ -70,6 +70,14 @@ pub async fn serve(
                     else {
                         continue;
                     };
+                    // A position to its own node: where it is, from the
+                    // client, as the firmware takes a phone's.
+                    if data.portnum == PortNum::PositionApp as i32 && packet.to == ME {
+                        if let Ok(position) = pb::Position::decode(data.payload.as_slice()) {
+                            println!("{}", radio.lock().unwrap().told_position(position));
+                        }
+                        continue;
+                    }
                     if data.portnum != PortNum::AdminApp as i32 {
                         println!(
                             "packet to !{:08x} on port {}, not sent anywhere",
