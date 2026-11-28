@@ -2351,6 +2351,12 @@ pub struct NodeSettings {
     /// All eight slots, in order.
     pub channels: Vec<ChannelSettings>,
     pub choices: SettingsChoices,
+    /// The parts of them meshctl has, by their ids (`owner`, `config.device`,
+    /// `config.lora`, `channel.0` to `channel.7`): all of the radio's own,
+    /// those asked of another node so far. Each other part is as it is by
+    /// default, not as the node has it.
+    #[serde(default)]
+    pub read: Vec<String>,
 }
 
 /// What to do with a channel's key.

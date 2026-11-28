@@ -756,7 +756,7 @@ fn ChannelPicker(meshtastic: bool, pick: Callback<String>, close: Callback<()>) 
     if let Some(radio) = live.selected.get_untracked() {
         spawn_local(async move {
             let read = if meshtastic {
-                crate::daemon::settings(radio, None, false)
+                crate::daemon::settings(radio, None, &[], false)
                     .await
                     .map(|settings| {
                         settings

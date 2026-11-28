@@ -364,13 +364,21 @@ fn at(radio: RadioId, node: Option<u32>) -> String {
 }
 
 /// Whose settings: a node's asked of it anew if `fresh`.
+/// A radio's settings, or another node's: of a node's, only the parts
+/// asked for are asked of it, if meshctl has them not or `fresh`, and what
+/// meshctl has of the rest comes too.
 pub async fn settings(
     radio: RadioId,
     node: Option<u32>,
+    parts: &[String],
     fresh: bool,
 ) -> Result<NodeSettings, Failure> {
-    let fresh = if fresh { "?fresh=true" } else { "" };
-    get(&format!("{}/settings{fresh}", at(radio, node))).await
+    let parts = parts.join(",");
+    get(&format!(
+        "{}/settings?parts={parts}&fresh={fresh}",
+        at(radio, node)
+    ))
+    .await
 }
 
 /// A node's status message, asked of it apart from the rest of its settings:

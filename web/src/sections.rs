@@ -40,13 +40,13 @@ use std::collections::BTreeMap;
 pub type SectionEdits = RwSignal<BTreeMap<String, BTreeMap<String, Json>>>;
 
 /// The radio's admin keys, as a section among the configuration's.
-const SECURITY: &str = "security";
+pub(crate) const SECURITY: &str = "security";
 /// What the radio can be told to do, as a section among the
 /// configuration's.
-const ACTIONS: &str = "actions";
+pub(crate) const ACTIONS: &str = "actions";
 /// A node's own list of nodes, administered over the mesh: not the radio's,
 /// which its nodes' pages have.
-const NODES: &str = "nodes";
+pub(crate) const NODES: &str = "nodes";
 
 /// How saving each section went, by its id, kept by the tab.
 #[derive(Debug, Clone, Copy)]
@@ -171,6 +171,10 @@ pub fn SectionsTab(
     sections: RwSignal<Vec<SettingsSection>>,
     module: bool,
     edits: SectionEdits,
+    /// One section alone, by its id, without the list of them: as a node's
+    /// menu opens it.
+    #[prop(optional)]
+    only: Option<String>,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let list = Memo::new(move |_| {
@@ -181,7 +185,8 @@ pub fn SectionsTab(
                 .collect::<Vec<_>>()
         })
     });
-    let picked = RwSignal::new(None::<String>);
+    let alone = only.is_some();
+    let picked = RwSignal::new(only);
     // The radio's admin keys, among the configuration's, with a page of
     // their own: the rest of its security is left alone.
     let security = move || !module && picked.get().as_deref() == Some(SECURITY);
@@ -272,7 +277,7 @@ pub fn SectionsTab(
     };
 
     view! {
-        <div class="sections-tab">
+        <div class="sections-tab" class:alone=alone>
             <nav class="section-list">
                 <For
                     each=move || list.get()

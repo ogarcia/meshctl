@@ -5,6 +5,10 @@
 //! how it transmits, its channels, the rest of its configuration and its
 //! modules. Read from it while it is connected, changed a tab at a time, and
 //! read back once it has applied them.
+//!
+//! Another node's, administered over the mesh, where each part read takes a
+//! while: in a menu, as the official apps have them, which asks it nothing;
+//! each screen asks for what it shows, as it is opened.
 
 use crate::app::{LinkLabel, Live};
 use crate::channel_settings::ChannelsTab;
@@ -14,7 +18,9 @@ use crate::i18n::{Locale, t, t_string, use_i18n};
 use crate::names;
 use crate::preferences::pills;
 use crate::radios::Switch;
-use crate::sections::{SaveBar, SectionEdits, SectionsTab, clear_when_synced};
+use crate::sections::{
+    ACTIONS, NODES, SECURITY, SaveBar, SectionEdits, SectionsTab, clear_when_synced,
+};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use meshctl_api::{
@@ -39,6 +45,42 @@ fn is_empty(change: &NodeSettingsChange) -> bool {
         && change.device.is_none()
         && change.lora.is_none()
         && change.channels.is_empty()
+}
+
+/// The screens of a node's settings that are not sections, by their ids:
+/// who it is, its LoRa, its channels.
+const USER: &str = "user";
+const LORA: &str = "lora";
+const CHANNELS: &str = "channels";
+
+/// How many channels' slots a node has.
+const CHANNEL_SLOTS: usize = 8;
+
+/// The parts of a node's settings a screen shows, by their ids, asked of it
+/// as it is opened: none for a section, which asks for itself.
+fn parts_of(screen: &str) -> Vec<String> {
+    match screen {
+        USER => vec!["owner".to_owned()],
+        LORA => vec!["config.lora".to_owned()],
+        CHANNELS => (0..CHANNEL_SLOTS).map(|i| format!("channel.{i}")).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A node's sections, by their ids, before any is read: each with no
+/// fields yet.
+fn as_sections(ids: Vec<String>) -> Vec<SettingsSection> {
+    ids.into_iter()
+        .map(|id| {
+            let (kind, name) = id.split_once('.').unwrap_or(("config", &id));
+            SettingsSection {
+                module: kind == "module",
+                name: name.to_owned(),
+                id: id.clone(),
+                fields: Vec::new(),
+            }
+        })
+        .collect()
 }
 
 /// Whose settings a page shows: the radio's own, or, as its admin over the
@@ -160,9 +202,6 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
     let reread = RwSignal::new(0_u32);
     let refresh = RwSignal::new(0_u32);
     provide_context(Refresh(refresh));
-    // The turn to ask the node anew last read: anything else reads what
-    // meshctl has.
-    let fresh_at = StoredValue::new(None::<u32>);
     let loaded = RwSignal::new(None::<NodeSettings>);
     let sections = RwSignal::new(Vec::<SettingsSection>::new());
     let draft = RwSignal::new(None::<NodeSettings>);
@@ -173,6 +212,25 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
     // Kept in the page's state, so that it opens where it was left, or where
     // a shortcut to a tab asks.
     let tab = live.settings_tab;
+    // A node's: its menu, where they open, or one of its screens.
+    let screen = live.node_screen;
+    if node.is_some() {
+        screen.set(None);
+    }
+    // Settings read, taken in, what is being edited of them kept: reading
+    // them again, or saving a tab, undoes no other.
+    let apply = move |read: NodeSettings| {
+        let (Some(before), Some(now)) = (loaded.try_get_untracked(), draft.try_get_untracked())
+        else {
+            return;
+        };
+        let merged = match (before, now) {
+            (Some(before), Some(now)) => merge(&before, &now, &read),
+            _ => read.clone(),
+        };
+        let _ = draft.try_set(Some(merged));
+        let _ = loaded.try_set(Some(read));
+    };
 
     let ready = move || {
         live.status
@@ -204,94 +262,127 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
         if !ready() || live.selected_kind() == Some(RadioKind::Meshcore) {
             return radio;
         }
-        // The radio's, as it syncs anew; a node's, asked of it anew when
-        // said, not as the radio syncs.
-        let fresh = if node.is_some() {
-            refresh.track();
-            let turn = reread.get();
-            let fresh = fresh_at.get_value() != Some(turn);
-            fresh_at.set_value(Some(turn));
-            fresh
-        } else {
-            live.synced.track();
-            false
-        };
         let Some(id) = radio else { return radio };
-        failed.set(None);
-        let have_sections = !sections.with_untracked(Vec::is_empty);
-        // What comes after the page is gone, as a node's may take a minute
-        // to: let be, the page's signals with it.
-        spawn_local(async move {
-            let read = daemon::settings(id, node, fresh).await;
-            if let Err(failure) = &read {
-                let _ = failed.try_set(Some(*failure));
+        // A node's: its sections, by their ids, asked of it nothing, once;
+        // each of the rest as its screen is opened, below.
+        if let Some(node) = node {
+            if sections.with_untracked(Vec::is_empty) {
+                spawn_local(async move {
+                    if let Ok(ids) = daemon::node_sections(id, node).await
+                        && live.selected.get_untracked() == Some(id)
+                    {
+                        let _ = sections.try_set(as_sections(ids));
+                    }
+                });
             }
-            if let Ok(read) = read
-                && live.selected.get_untracked() == Some(id)
-            {
-                let (Some(before), Some(now)) =
-                    (loaded.try_get_untracked(), draft.try_get_untracked())
-                else {
-                    return;
-                };
-                let merged = match (before, now) {
-                    (Some(before), Some(now)) => merge(&before, &now, &read),
-                    _ => read.clone(),
-                };
-                let no_status = read.owner.status.is_none();
-                let _ = draft.try_set(Some(merged));
-                let _ = loaded.try_set(Some(read));
-                // A node's status message, asked of it apart, as one whose
-                // firmware has none may not answer at all: its field shows
-                // once it comes, edited from what it is.
-                if let (Some(node), true) = (node, no_status) {
-                    spawn_local(async move {
-                        let Ok(Some(status)) = daemon::node_status(id, node).await else {
-                            return;
-                        };
-                        if live.selected.get_untracked() != Some(id) {
-                            return;
-                        }
-                        let put = |settings: &mut Option<NodeSettings>| {
-                            if let Some(settings) = settings
-                                && settings.owner.status.is_none()
-                            {
-                                settings.owner.status = Some(status.clone());
-                            }
-                        };
-                        let _ = loaded.try_update(put);
-                        let _ = draft.try_update(put);
-                    });
+            return radio;
+        }
+        // The radio's, as it syncs anew.
+        live.synced.track();
+        failed.set(None);
+        spawn_local(async move {
+            match daemon::settings(id, None, &[], false).await {
+                Ok(read) if live.selected.get_untracked() == Some(id) => apply(read),
+                Ok(_) => {}
+                Err(failure) => {
+                    let _ = failed.try_set(Some(failure));
                 }
             }
-            // A node's, by their names: each read of it as it is picked;
-            // asked again only when it is all asked anew.
-            if node.is_some() && have_sections && !fresh {
-                return;
-            }
-            let read = match node {
-                None => daemon::sections(id).await,
-                Some(node) => daemon::node_sections(id, node).await.map(|ids| {
-                    ids.into_iter()
-                        .map(|id| {
-                            let (kind, name) = id.split_once('.').unwrap_or(("config", &id));
-                            SettingsSection {
-                                module: kind == "module",
-                                name: name.to_owned(),
-                                id: id.clone(),
-                                fields: Vec::new(),
-                            }
-                        })
-                        .collect()
-                }),
-            };
-            if let Ok(read) = read
+            if let Ok(read) = daemon::sections(id).await
                 && live.selected.get_untracked() == Some(id)
             {
                 let _ = sections.try_set(read);
             }
         });
         radio
+    });
+
+    // A node's screen asks it for what it shows, as it is opened: each part
+    // a request of its own, in turn, shown as it comes; only those meshctl
+    // has not, or all of them anew when said. A section asks for itself:
+    // asked anew, it is emptied for it to. What meshctl has is read again as
+    // a change the node took is.
+    let reread_at = StoredValue::new(0_u32);
+    let refresh_at = StoredValue::new(0_u32);
+    Effect::new(move |_| {
+        let Some(node) = node else { return };
+        let (Some(id), Some(at)) = (live.selected.get(), screen.get()) else {
+            return;
+        };
+        let turn = reread.get();
+        let fresh = reread_at.get_value() != turn;
+        reread_at.set_value(turn);
+        let changed = refresh.get();
+        let taken = refresh_at.get_value() != changed;
+        refresh_at.set_value(changed);
+        if !ready() {
+            return;
+        }
+        let parts = parts_of(&at);
+        if parts.is_empty() {
+            if fresh {
+                sections.update(|all| {
+                    if let Some(section) = all.iter_mut().find(|s| s.id == at) {
+                        section.fields.clear();
+                    }
+                });
+            }
+            return;
+        }
+        let have =
+            loaded.with_untracked(|l| l.as_ref().map(|l| l.read.clone()).unwrap_or_default());
+        let wanted: Vec<String> = parts
+            .into_iter()
+            .filter(|part| fresh || !have.contains(part))
+            .collect();
+        // With all of it there, nothing; only what meshctl has, asked of it
+        // nothing, once a change was taken.
+        let turns: Vec<Vec<String>> = if !wanted.is_empty() {
+            wanted.into_iter().map(|part| vec![part]).collect()
+        } else if taken {
+            vec![Vec::new()]
+        } else {
+            return;
+        };
+        failed.set(None);
+        let user = at == USER;
+        // Over the mesh, a while: the page may be gone by the time it comes.
+        spawn_local(async move {
+            for parts in turns {
+                match daemon::settings(id, Some(node), &parts, fresh).await {
+                    Ok(read) if live.selected.get_untracked() == Some(id) => apply(read),
+                    Ok(_) => return,
+                    Err(failure) => {
+                        let _ = failed.try_set(Some(failure));
+                        return;
+                    }
+                }
+            }
+            // Its status message, asked of it apart, as one whose firmware has
+            // none may not answer at all: its field shows once it comes,
+            // edited from what it is.
+            let no_status = loaded
+                .try_with_untracked(|l| l.as_ref().is_some_and(|l| l.owner.status.is_none()))
+                .unwrap_or(false);
+            if !(user && no_status) {
+                return;
+            }
+            let Ok(Some(status)) = daemon::node_status(id, node).await else {
+                return;
+            };
+            if live.selected.get_untracked() != Some(id) {
+                return;
+            }
+            let put = |settings: &mut Option<NodeSettings>| {
+                if let Some(settings) = settings
+                    && settings.owner.status.is_none()
+                {
+                    settings.owner.status = Some(status.clone());
+                }
+            };
+            let _ = loaded.try_update(put);
+            let _ = draft.try_update(put);
+        });
     });
 
     // What a tab would change, if anything.
@@ -425,24 +516,78 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
 
     // Built again only as the tab changes, not as anything in it is typed.
     let has_draft = Memo::new(move |_| draft.with(Option::is_some));
+    // A node's: the parts of it read, as they change, not as anything is
+    // typed or its status message comes.
+    let read =
+        Memo::new(move |_| loaded.with(|l| l.as_ref().map(|l| l.read.clone()).unwrap_or_default()));
+    let has = move |part: &str| read.with(|read| read.iter().any(|p| p == part));
+    // A node's screen while it is asked of it, or why it could not be.
+    let asking = move |words: AnyView| {
+        match failed.get() {
+        Some(failure) => view! {
+            <crate::node_admin::Failed failure retry=Callback::new(move |()| reread.update(|r| *r += 1)) />
+        }
+        .into_any(),
+        None => view! {
+            <p class="dim admin-waiting">
+                <span class="spinner" aria-hidden="true"></span>
+                <span class="words">{words}</span>
+            </p>
+        }
+        .into_any(),
+    }
+    };
+    let menu_edited = Callback::new(move |id: String| match id.as_str() {
+        USER => pending(Tab::User).is_some(),
+        LORA => pending(Tab::Lora).is_some(),
+        _ => section_edits.with(|e| e.contains_key(&id)),
+    });
+    let node_body = move || {
+        let Some(at) = screen.get() else {
+            return view! { <AdminMenu sections screen edited=menu_edited /> }.into_any();
+        };
+        let bar = move |this: Tab| {
+            let dirty = Signal::derive(move || pending(this).is_some());
+            view! {
+                <SaveBar
+                    dirty
+                    busy=Signal::derive(move || busy.get())
+                    save=move || save(this)
+                    undo=move || undo(this)
+                />
+            }
+        };
+        match at.as_str() {
+            USER if !has("owner") => asking(t!(i18n, admin_section_asking).into_any()),
+            USER => view! { <UserTab draft /> {bar(Tab::User)} }.into_any(),
+            LORA if !has("config.lora") => asking(t!(i18n, admin_section_asking).into_any()),
+            LORA => view! { <LoraTab draft /> {bar(Tab::Lora)} }.into_any(),
+            CHANNELS => {
+                let count = (0..CHANNEL_SLOTS)
+                    .filter(|i| has(&format!("channel.{i}")))
+                    .count();
+                if count < CHANNEL_SLOTS {
+                    asking(t!(i18n, admin_channels_asking, n = count).into_any())
+                } else {
+                    view! { <ChannelsTab loaded notice /> }.into_any()
+                }
+            }
+            section => {
+                let module = section.starts_with("module.");
+                view! {
+                    <SectionsTab sections module edits=section_edits only=section.to_owned() />
+                }
+                .into_any()
+            }
+        }
+    };
     let body = move || {
+        if node.is_some() {
+            return node_body().into_any();
+        }
         let this = tab.get();
         if !has_draft.get() {
-            // A node's, while asked of it, or why not.
-            return match (node, failed.get()) {
-                (None, _) => ().into_any(),
-                (Some(_), None) => view! {
-                    <p class="dim admin-waiting">
-                        <span class="spinner" aria-hidden="true"></span>
-                        {t!(i18n, admin_asking)}
-                    </p>
-                }
-                .into_any(),
-                (Some(_), Some(failure)) => view! {
-                    <crate::node_admin::Failed failure retry=Callback::new(move |()| reread.update(|r| *r += 1)) />
-                }
-                .into_any(),
-            };
+            return ().into_any();
         }
         let dirty = Signal::derive(move || pending(this).is_some());
         let bar = move || {
@@ -532,14 +677,15 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
             }
         >
             <div class="node-settings">
-                // A node's: from where, and read anew when wanted.
+                // A node's: from where, and the screen shown read anew when
+                // wanted. Back to its menu, the heading's arrow.
                 {node.map(|_| view! {
                     <div class="admin-bar">
                         <span class="dim">{t!(i18n, admin_hint)}</span>
                         <button
                             type="button"
                             class="with-icon retry"
-                            disabled=move || !has_draft.get() && failed.get().is_none()
+                            disabled=move || screen.get().is_none()
                             title=move || t_string!(i18n, admin_reread)
                             aria-label=move || t_string!(i18n, admin_reread)
                             on:click=move |_| reread.update(|r| *r += 1)
@@ -549,18 +695,81 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
                         </button>
                     </div>
                 })}
-                <div
-                    class="segmented fitted settings-tabs"
-                    role="tablist"
-                    node_ref=strip
-                    style=move || format!("--n: {}; --at: {}; {}", TABS.len(), at.get(), pill.get())
-                >
-                    {tabs.clone()}
-                </div>
+                // The radio's: its tabs.
+                {node.is_none().then(|| view! {
+                    <div
+                        class="segmented fitted settings-tabs"
+                        role="tablist"
+                        node_ref=strip
+                        style=move || format!("--n: {}; --at: {}; {}", TABS.len(), at.get(), pill.get())
+                    >
+                        {tabs.clone()}
+                    </div>
+                })}
                 {notice_view}
                 <div class="settings">{body}</div>
             </div>
         </Show>
+    }
+}
+
+/// A node's settings in a menu, as the official apps have them: who it is,
+/// its LoRa and its channels; its configuration's sections, its keys, its
+/// own list of nodes and what it can be told to do; its modules. Opening
+/// one asks the node for it: the menu asks nothing. Each marked while it
+/// has changes not saved.
+#[component]
+fn AdminMenu(
+    sections: RwSignal<Vec<SettingsSection>>,
+    screen: RwSignal<Option<String>>,
+    edited: Callback<String, bool>,
+) -> impl IntoView {
+    let i18n = use_i18n();
+    let item = move |id: String, label: Signal<String>| {
+        let to = id.clone();
+        view! {
+            <button type="button" on:click=move |_| screen.set(Some(to.clone()))>
+                <span class="label">{label}</span>
+                <span class="edited" class:gone=move || !edited.run(id.clone())>"✎"</span>
+                <span class="chevron" aria-hidden="true">"›"</span>
+            </button>
+        }
+    };
+    let named =
+        move |name: &'static str| Signal::derive(move || names::section(i18n.get_locale(), name));
+    let of = move |module: bool| {
+        move || {
+            sections
+                .get()
+                .into_iter()
+                .filter(|s| s.module == module)
+                .map(|s| {
+                    let name = s.name.clone();
+                    item(
+                        s.id,
+                        Signal::derive(move || names::section(i18n.get_locale(), &name)),
+                    )
+                })
+                .collect_view()
+        }
+    };
+    view! {
+        <nav class="admin-menu">
+            <div class="group">
+                {item(USER.to_owned(), Signal::derive(move || t_string!(i18n, settings_tab_user).to_owned()))}
+                {item(LORA.to_owned(), Signal::derive(move || t_string!(i18n, settings_tab_lora).to_owned()))}
+                {item(CHANNELS.to_owned(), Signal::derive(move || t_string!(i18n, settings_tab_channels).to_owned()))}
+            </div>
+            <h3>{t!(i18n, settings_tab_device)}</h3>
+            <div class="group">
+                {of(false)}
+                {item(SECURITY.to_owned(), named("security"))}
+                {item(NODES.to_owned(), named("nodes"))}
+                {item(ACTIONS.to_owned(), named("actions"))}
+            </div>
+            <h3>{t!(i18n, settings_tab_modules)}</h3>
+            <div class="group">{of(true)}</div>
+        </nav>
     }
 }
 

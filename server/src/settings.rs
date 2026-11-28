@@ -173,9 +173,59 @@ pub(crate) fn status_of(settings: &Settings) -> Option<String> {
 
 /// The settings as the API shows them; `None` until the radio has sent them.
 pub fn view(settings: &Settings) -> Option<NodeSettings> {
-    let owner = settings.owner.as_ref()?;
-    let device = settings.config.device.as_ref()?;
-    let lora = settings.config.lora.as_ref()?;
+    settings.owner.as_ref()?;
+    settings.config.device.as_ref()?;
+    settings.config.lora.as_ref()?;
+    Some(known(settings))
+}
+
+/// The parts of a node's settings, by their ids, one by one as they are
+/// asked of it over the mesh: its owner, its device's and its LoRa's
+/// configuration, and each channel's slot.
+pub fn parts() -> Vec<String> {
+    ["owner", "config.device", "config.lora"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain((0..CHANNEL_SLOTS).map(|index| format!("channel.{index}")))
+        .collect()
+}
+
+/// The parts of a node's settings meshctl has, by their ids.
+fn parts_read(settings: &Settings) -> Vec<String> {
+    parts()
+        .into_iter()
+        .filter(|part| match part.as_str() {
+            "owner" => settings.owner.is_some(),
+            "config.device" => settings.config.device.is_some(),
+            "config.lora" => settings.config.lora.is_some(),
+            part => part
+                .strip_prefix("channel.")
+                .and_then(|index| index.parse::<u32>().ok())
+                .is_some_and(|index| settings.channels.contains_key(&index)),
+        })
+        .collect()
+}
+
+/// The role a node has, as its device's configuration says, or, until that
+/// is asked of it, its owner: the same, as the node tells it in its node
+/// info.
+fn role_of(settings: &Settings) -> Option<i32> {
+    settings
+        .config
+        .device
+        .as_ref()
+        .map(|d| d.role)
+        .or_else(|| settings.owner.as_ref().map(|o| o.role))
+}
+
+/// What is known of a node's settings, as the API shows them: each part not
+/// asked of it yet as it is by default, as `read` says of those it has. Its
+/// role, until its device's configuration is asked of it, as its owner says.
+pub fn known(settings: &Settings) -> NodeSettings {
+    let nobody = pb::User::default();
+    let owner = settings.owner.as_ref().unwrap_or(&nobody);
+    let unread = config::LoRaConfig::default();
+    let lora = settings.config.lora.as_ref().unwrap_or(&unread);
     let primary_psk = settings
         .channels
         .get(&0)
@@ -207,7 +257,7 @@ pub fn view(settings: &Settings) -> Option<NodeSettings> {
             }
         })
         .collect();
-    Some(NodeSettings {
+    NodeSettings {
         owner: OwnerSettings {
             long_name: owner.long_name.clone(),
             short_name: owner.short_name.clone(),
@@ -216,7 +266,10 @@ pub fn view(settings: &Settings) -> Option<NodeSettings> {
             status: status_of(settings),
         },
         device: DeviceSettings {
-            role: role_name(device.role).unwrap_or_default().to_owned(),
+            role: role_of(settings)
+                .and_then(role_name)
+                .unwrap_or_default()
+                .to_owned(),
         },
         lora: LoraSettings {
             region: region_name(lora.region).unwrap_or_default().to_owned(),
@@ -243,7 +296,39 @@ pub fn view(settings: &Settings) -> Option<NodeSettings> {
         },
         channels,
         choices: choices(),
-    })
+        read: parts_read(settings),
+    }
+}
+
+/// The parts of a node's settings a change needs it to have, to make it as
+/// it is: its owner, its LoRa, all its channels, for what they change; its
+/// device's configuration only for another role than it has, as that is
+/// written whole. And the change itself, its role left out when it is the
+/// one the node has.
+pub fn needed(
+    settings: &Settings,
+    wanted: &NodeSettingsChange,
+) -> (Vec<String>, NodeSettingsChange) {
+    let mut parts = Vec::new();
+    let mut wanted = wanted.clone();
+    if wanted.owner.is_some() {
+        parts.push("owner".to_owned());
+    }
+    if let Some(device) = &wanted.device {
+        let same = role_of(settings).and_then(role_name) == Some(device.role.as_str());
+        if same && settings.config.device.is_none() {
+            wanted.device = None;
+        } else {
+            parts.push("config.device".to_owned());
+        }
+    }
+    if wanted.lora.is_some() {
+        parts.push("config.lora".to_owned());
+    }
+    if !wanted.channels.is_empty() {
+        parts.extend((0..CHANNEL_SLOTS).map(|index| format!("channel.{index}")));
+    }
+    (parts, wanted)
 }
 
 /// Why a change cannot be made: the API says `invalid_settings` for all of
@@ -587,6 +672,71 @@ mod tests {
     #[test]
     fn nothing_shown_before_the_radio_says() {
         assert!(view(&Settings::default()).is_none());
+    }
+
+    #[test]
+    fn a_node_shows_what_was_asked_of_it() {
+        // Its owner alone: its role as its owner says, the rest by default.
+        let mut owner_only = Settings {
+            owner: Some(pb::User {
+                long_name: "Faro".into(),
+                role: config::device_config::Role::Router as i32,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let known = known(&owner_only);
+        assert_eq!(known.owner.long_name, "Faro");
+        assert_eq!(known.device.role, "ROUTER");
+        assert_eq!(known.read, ["owner"]);
+        // Its device's configuration, once asked, says it instead.
+        owner_only.config.device = Some(config::DeviceConfig {
+            role: config::device_config::Role::ClientBase as i32,
+            ..Default::default()
+        });
+        assert_eq!(super::known(&owner_only).device.role, "CLIENT_BASE");
+        // All of it, all read.
+        assert_eq!(super::known(&settings()).read.len(), 4);
+    }
+
+    #[test]
+    fn a_change_asks_a_node_for_what_it_needs() {
+        let owner_only = Settings {
+            owner: Some(pb::User {
+                role: config::device_config::Role::Router as i32,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let owner = OwnerSettings {
+            long_name: "Faro".into(),
+            short_name: "FARO".into(),
+            licensed: Some(false),
+            unmessagable: Some(false),
+            status: None,
+        };
+        // Its names, its role as it is: its owner alone, its role left out.
+        let same = NodeSettingsChange {
+            owner: Some(owner.clone()),
+            device: Some(DeviceSettings {
+                role: "ROUTER".into(),
+            }),
+            ..Default::default()
+        };
+        let (parts, wanted) = needed(&owner_only, &same);
+        assert_eq!(parts, ["owner"]);
+        assert!(wanted.device.is_none());
+        // Another role: its device's configuration too, written whole.
+        let other = NodeSettingsChange {
+            owner: Some(owner),
+            device: Some(DeviceSettings {
+                role: "CLIENT".into(),
+            }),
+            ..Default::default()
+        };
+        let (parts, wanted) = needed(&owner_only, &other);
+        assert_eq!(parts, ["owner", "config.device"]);
+        assert!(wanted.device.is_some());
     }
 
     #[test]

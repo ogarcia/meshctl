@@ -92,7 +92,7 @@ pub(super) fn refused(failure: SettingsFailure) -> Response {
 async fn show(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Response {
     match state
         .radios
-        .settings(radio, crate::radios::Whose::Radio, false)
+        .settings(radio, crate::radios::Whose::Radio, &[], false)
         .await
     {
         Ok(settings) => Json(settings).into_response(),
@@ -275,8 +275,9 @@ async fn change_admin_keys(
 ///
 /// The sections of another node's settings that can be read from it over
 /// the mesh, by their ids, as its admin: the radio's public key has to be
-/// one of the node's admin keys. Asks the node what it has, which takes a
-/// few seconds, up to a minute, and tells whether it takes the radio's key.
+/// one of the node's admin keys. Asks the node nothing: all there are, each
+/// asked of it on its own as it is read, as the official apps do; those it
+/// said it has not, if it said, left out.
 #[utoipa::path(
     get,
     path = "/radios/{radio}/nodes/{node}/sections",
@@ -288,18 +289,15 @@ async fn change_admin_keys(
     responses(
         (status = 200, description = "The sections' ids", body = Vec<String>),
         (status = 401, description = "The access token is missing or wrong", body = Error),
-        (status = 403, description = "The node does not take the radio's key as an admin key: `not_admin`", body = Error),
-        (status = 404, description = "There is no such radio, or node: `invalid_node`", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
         (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
-        (status = 502, description = "The node, or the radio, would not: `radio_refused`", body = Error),
-        (status = 504, description = "The node did not answer: `radio_did_not_answer`", body = Error),
     )
 )]
 async fn node_sections(
     State(state): State<AppState>,
     Path((radio, node)): Path<(RadioId, u32)>,
 ) -> Response {
-    match state.radios.node_sections(radio, node).await {
+    match state.radios.node_sections(radio, node) {
         Ok(sections) => Json(sections).into_response(),
         Err(failure) => refused(failure),
     }

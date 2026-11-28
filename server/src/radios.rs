@@ -2687,15 +2687,24 @@ impl Radios {
         &self,
         id: RadioId,
         whose: Whose,
+        parts: &[String],
         fresh: bool,
     ) -> Result<NodeSettings, SettingsFailure> {
+        // Another node's, only what is asked for, of what there is.
+        if whose != Whose::Radio {
+            let known = crate::settings::parts();
+            if let Some(unknown) = parts.iter().find(|part| !known.contains(part)) {
+                return Err(SettingsFailure::Invalid(unknown.clone()));
+            }
+            let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+            return self
+                .with_settings(id, whose, &parts, fresh, crate::settings::known)
+                .await;
+        }
         let mut settings = self
-            .with_settings(id, whose, &NODE_PARTS, fresh, crate::settings::view)
+            .with_settings(id, whose, &[], fresh, crate::settings::view)
             .await?
             .ok_or(SettingsFailure::NotConnected)?;
-        if whose != Whose::Radio {
-            return Ok(settings);
-        }
         // Whether each channel is silenced, as meshctl has it, which the
         // radio is set to.
         for channel in &mut settings.channels {
@@ -2720,9 +2729,9 @@ impl Radios {
         index: u32,
     ) -> Result<Option<ChannelSecret>, SettingsFailure> {
         let (sent, secret) = self
-            .with_settings(id, whose, &NODE_PARTS, false, |settings| {
+            .with_settings(id, whose, &CHANNEL_PARTS, false, |settings| {
                 (
-                    crate::settings::view(settings).is_some(),
+                    whose != Whose::Radio || crate::settings::view(settings).is_some(),
                     crate::settings::secret(settings, index),
                 )
             })
@@ -2756,7 +2765,7 @@ impl Radios {
     ) -> Result<SettingsApplied, SettingsFailure> {
         use crate::channels::{rearranged, slots};
         let (sent, before, after) = self
-            .with_settings(id, whose, &NODE_PARTS, false, |current| {
+            .with_settings(id, whose, &CHANNEL_PARTS, false, |current| {
                 let sent = rearranged(current, order)?;
                 let mut settings = current.clone();
                 for channel in &sent {
@@ -2812,7 +2821,7 @@ impl Radios {
         order: &[u32],
     ) -> Result<SettingsApplied, SettingsFailure> {
         let have = self
-            .with_settings(id, whose, &NODE_PARTS, false, |settings| {
+            .with_settings(id, whose, &CHANNEL_PARTS, false, |settings| {
                 crate::channels::slots(settings).len()
             })
             .await?;
@@ -2832,7 +2841,7 @@ impl Radios {
         forget: bool,
     ) -> Result<SettingsApplied, SettingsFailure> {
         let have: Vec<u32> = self
-            .with_settings(id, whose, &NODE_PARTS, false, |settings| {
+            .with_settings(id, whose, &CHANNEL_PARTS, false, |settings| {
                 crate::channels::slots(settings)
                     .iter()
                     .map(|s| s.index)
@@ -3476,7 +3485,7 @@ impl Radios {
         if whose == Whose::Radio && self.protocol(id) == Some(Protocol::Meshcore) {
             return self.meshcore_channel_link(id, index).await;
         }
-        self.with_settings(id, whose, &NODE_PARTS, false, |settings| {
+        self.with_settings(id, whose, &LINK_PARTS, false, |settings| {
             crate::links::channel_link(settings, index)
         })
         .await?
@@ -3635,8 +3644,20 @@ impl Radios {
         whose: Whose,
         wanted: &NodeSettingsChange,
     ) -> Result<SettingsApplied, SettingsFailure> {
+        // Another node's, asked first for what the change needs of it, and
+        // only that: its role left alone, its device's configuration is not.
+        let (parts, wanted) = match whose {
+            Whose::Radio => (Vec::new(), wanted.clone()),
+            Whose::Node(node) => {
+                let remote = self.remote.lock().unwrap_or_else(|e| e.into_inner());
+                let none = meshctl_core::mesh::Settings::default();
+                crate::settings::needed(remote.get(&(id, node)).unwrap_or(&none), wanted)
+            }
+        };
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+        let wanted = &wanted;
         let (change, reboots) = self
-            .with_settings(id, whose, &NODE_PARTS, false, |settings| {
+            .with_settings(id, whose, &parts, false, |settings| {
                 crate::settings::change(settings, wanted, |key| {
                     getrandom::fill(key).expect("the system has randomness to give");
                 })
@@ -3679,23 +3700,16 @@ impl Radios {
     /// The rest of a radio's configuration and its modules, section by
     /// section; like its settings, only while it is connected.
     /// The sections of a node's settings it can be asked for over the mesh,
-    /// as its admin, by their ids: what it says it has, asked of it, which
-    /// tells too whether it takes the radio's key as an admin key at all.
-    pub async fn node_sections(
-        &self,
-        id: RadioId,
-        node: u32,
-    ) -> Result<Vec<String>, SettingsFailure> {
-        let mesh = self.configurable(id)?;
-        let request = meshctl_core::mesh::settings_request("metadata").expect("a request");
-        let answer = mesh
-            .ask_node(node, request)
-            .await
-            .map_err(node_admin_failure)?;
-        let mut remote = self.remote.lock().unwrap_or_else(|e| e.into_inner());
-        let settings = remote.entry((id, node)).or_default();
-        settings.keep_answer(&answer);
-        Ok(crate::sections::offered(settings))
+    /// as its admin, by their ids: all there are, asked of it nothing, each
+    /// asked of it on its own as it is wanted. Those it said it has not, if
+    /// it said, left out.
+    pub fn node_sections(&self, id: RadioId, node: u32) -> Result<Vec<String>, SettingsFailure> {
+        self.configurable(id)?;
+        let remote = self.remote.lock().unwrap_or_else(|e| e.into_inner());
+        let none = meshctl_core::mesh::Settings::default();
+        Ok(crate::sections::offered(
+            remote.get(&(id, node)).unwrap_or(&none),
+        ))
     }
 
     /// One section of a node's settings, asked of it over the mesh as its
@@ -4721,11 +4735,22 @@ pub enum Whose {
 /// A node's status message, asked of it apart: its firmware may have none.
 const STATUS_PART: &str = "module.statusmessage";
 
-/// The parts of a node's settings its pages show at once: its owner and
-/// role, its LoRa, and its eight channels.
-const NODE_PARTS: [&str; 11] = [
-    "owner",
-    "config.device",
+/// A node's eight channels, as parts of its settings: what changing,
+/// moving or reading any of them needs it to have, as each is told apart
+/// from the rest by their names and keys.
+const CHANNEL_PARTS: [&str; 8] = [
+    "channel.0",
+    "channel.1",
+    "channel.2",
+    "channel.3",
+    "channel.4",
+    "channel.5",
+    "channel.6",
+    "channel.7",
+];
+
+/// A node's channels and its LoRa: what a link to one of its channels holds.
+const LINK_PARTS: [&str; 9] = [
     "config.lora",
     "channel.0",
     "channel.1",

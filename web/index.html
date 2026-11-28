@@ -1506,6 +1506,22 @@
         gap: 24px;
         align-items: start;
       }
+      /* A section alone, as a node's menu opens it: no list beside it. */
+      .sections-tab.alone { grid-template-columns: minmax(0, 1fr); }
+      .sections-tab.alone .section-list { display: none; }
+      /* A node's settings in a menu, as the official apps have them: rows in
+         boxes, each opening its screen. */
+      .admin-menu { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 640px; margin: 0 auto; }
+      .admin-menu h3 { margin: 12px 4px 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mc-muted); }
+      .admin-menu .group { display: flex; flex-direction: column; border: 1px solid var(--mc-border); border-radius: 10px; background: var(--mc-surface); overflow: hidden; }
+      .admin-menu .group:empty { display: none; }
+      .admin-menu button { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border: 0; border-radius: 0; background: none; color: var(--mc-text); font: inherit; text-align: left; }
+      .admin-menu button + button { border-top: 1px solid var(--mc-border); }
+      .admin-menu button:hover { background: var(--mc-raised); }
+      .admin-menu .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .admin-menu .edited { color: var(--mc-muted); }
+      .admin-menu .edited.gone { display: none; }
+      .admin-menu .chevron { color: var(--mc-muted); font-size: 18px; line-height: 1; }
       .section-list { display: flex; flex-direction: column; gap: 2px; }
       .section-list button {
         display: flex;
@@ -2238,6 +2254,8 @@
       .admin-keys .note.bad { background: color-mix(in srgb, var(--mc-danger) 10%, transparent); }
       .node-admin > button { align-self: flex-start; }
       .admin-waiting { display: flex; align-items: center; gap: 10px; }
+      /* Its words as narrow as the screen, broken where they must, never past its edge. */
+      .admin-waiting .words { min-width: 0; overflow-wrap: anywhere; }
       .spinner {
         flex: none;
         width: 16px;

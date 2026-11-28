@@ -363,6 +363,16 @@ fn hardware_back(live: Live) -> bool {
         return true;
     }
     let page = live.page.get_untracked();
+    // A node's settings' screen goes back to their menu.
+    if page == Page::NodeSettings && live.node_screen.get_untracked().is_some() {
+        live.node_screen.set(None);
+        return true;
+    }
+    // From their menu, to the node's page, as the heading's arrow goes.
+    if page == Page::NodeSettings {
+        live.go(Page::Node);
+        return true;
+    }
     if page == Page::Map {
         if live.back_from_map() {
             return true;

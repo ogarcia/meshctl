@@ -40,12 +40,17 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(section_secret))
 }
 
-/// Whether to ask the node anew.
+/// What to ask the node for, and whether anew.
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct Reading {
-    /// Ask the node anew for all of it, rather than take what meshctl has
-    /// of it from before.
+    /// The parts of its settings to ask it for, by their ids, apart by
+    /// commas: `owner`, `config.device`, `config.lora`, `channel.0` to
+    /// `channel.7`. None, nothing asked: what meshctl has of it.
+    #[serde(default)]
+    parts: String,
+    /// Ask the node anew for those, rather than take what meshctl has of
+    /// them from before.
     #[serde(default)]
     fresh: bool,
 }
@@ -53,10 +58,12 @@ struct Reading {
 /// A node's settings
 ///
 /// Another node's own settings, as the radio's are shown: its owner and
-/// role, its LoRa and its eight channels, asked of it over the mesh as its
-/// admin, eleven requests one after another, the first time or when
-/// `fresh`. Secrets are never shown, only what kind of key each channel
-/// has.
+/// role, its LoRa and its eight channels. Each part asked of it over the
+/// mesh as its admin, a request each, only those in `parts`, and only the
+/// first time or when `fresh`: `read` says which meshctl has, the rest as
+/// they are by default. Its role, until its device's configuration is asked
+/// for, as its owner says. Secrets are never shown, only what kind of key
+/// each channel has.
 #[utoipa::path(
     get,
     path = "/radios/{radio}/nodes/{node}/settings",
@@ -81,9 +88,16 @@ async fn show(
     Path((radio, node)): Path<(RadioId, u32)>,
     Query(reading): Query<Reading>,
 ) -> Response {
+    let parts: Vec<String> = reading
+        .parts
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect();
     match state
         .radios
-        .settings(radio, Whose::Node(node), reading.fresh)
+        .settings(radio, Whose::Node(node), &parts, reading.fresh)
         .await
     {
         Ok(settings) => Json(settings).into_response(),

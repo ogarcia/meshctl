@@ -160,6 +160,9 @@ pub struct Live {
     kind: Memo<Option<RadioKind>>,
     /// The radio settings' tab, kept as it was left or as a shortcut asks.
     pub settings_tab: RwSignal<crate::settings::Tab>,
+    /// The screen of a node's settings shown, administered over the mesh, by
+    /// its id; none for their menu, where they open.
+    pub node_screen: RwSignal<Option<String>>,
     /// The same, for a MeshCore radio, whose tabs are its own.
     pub meshcore_tab: RwSignal<crate::meshcore_settings::MeshcoreTab>,
     /// What the radios' editor is open on.
@@ -336,6 +339,7 @@ impl Live {
             selected,
             kind,
             settings_tab: RwSignal::new(crate::settings::Tab::User),
+            node_screen: RwSignal::new(None),
             meshcore_tab: RwSignal::new(crate::meshcore_settings::MeshcoreTab::User),
             radio_editing: RwSignal::new(Editing::Closed),
             auto_replies: RwSignal::new(None),
@@ -2714,14 +2718,33 @@ fn Topbar() -> impl IntoView {
             <h1>{t!(i18n, nav_radio_settings)}</h1>
         }
         .into_any(),
-        // Back to its page, whose node it is, and said by its name.
+        // Back to their menu from one of its screens, and from it to its
+        // page, whose node it is, and said by its name.
         Page::NodeSettings => match live.node.get() {
             Some(node) => view! {
                 <button
                     class="icon-button back"
-                    title=move || t_string!(i18n, node_page)
-                    aria-label=move || t_string!(i18n, node_page)
-                    on:click=move |_| live.go(Page::Node)
+                    title=move || {
+                        if live.node_screen.get().is_some() {
+                            t_string!(i18n, admin_menu)
+                        } else {
+                            t_string!(i18n, node_page)
+                        }
+                    }
+                    aria-label=move || {
+                        if live.node_screen.get().is_some() {
+                            t_string!(i18n, admin_menu)
+                        } else {
+                            t_string!(i18n, node_page)
+                        }
+                    }
+                    on:click=move |_| {
+                        if live.node_screen.get_untracked().is_some() {
+                            live.node_screen.set(None);
+                        } else {
+                            live.go(Page::Node);
+                        }
+                    }
                 >
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M5 12h14M5 12l6 6M5 12l6 -6"></path>
