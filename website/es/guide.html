@@ -143,6 +143,7 @@
               <li><strong>El interruptor</strong> es <em>Conectar automáticamente</em>: apagado, meshctl se desconecta de ella al momento y la deja en paz.</li>
               <li><strong>Su botón</strong>: hasta cuatro letras o un emoji, como los nombres cortos de Meshtastic, o un icono, y un color propio.</li>
               <li><strong>Alimentación</strong>, en una radio MeshCore: si su batería sale según su voltaje, siempre o nunca (mira abajo).</li>
+              <li><strong>Compartir la ubicación del teléfono</strong>, solo en Android: la radio toma la posición del móvil como suya (mira abajo).</li>
             </ul>
             <p>
               Una radio que va a batería muestra cuánta le queda junto a su nombre,
@@ -154,6 +155,16 @@
               por enchufada. Como algunas placas marcan con USB un voltaje que podría
               ser de batería, su <em>Alimentación</em> puede decir en cambio que va a
               batería, o que está enchufada.
+            </p>
+            <p>
+              En Android, una radio puede llevar la posición del teléfono, que
+              manda a la malla como suya, también con la app cerrada si sigue
+              escuchando. Al encenderlo, Android pide permiso para la ubicación.
+              Solo se le dice cuando te mueves: a una Meshtastic, cada 25 m y no
+              más de una vez cada 30 s, y otra vez al reconectar; a una MeshCore,
+              que la guarda para sus anuncios, cada 100 m y no más de una vez cada
+              5 minutos. Quieto, no se le dice nada. A una Meshtastic con posición
+              fija o con su propio GPS encendido no le sirve: se queda con la suya.
             </p>
             <p>
               Una radio sin conectar sigue mostrando lo que sabía la última vez que

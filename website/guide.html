@@ -141,6 +141,7 @@
               <li><strong>The switch</strong> is <em>Connect automatically</em>: off, meshctl disconnects from it at once and leaves it alone.</li>
               <li><strong>Its button</strong>: up to four letters or an emoji, as Meshtastic's short names, or an icon, and a colour of its own.</li>
               <li><strong>Power</strong>, on a MeshCore radio: whether its battery shows as its voltage says, always, or never (see below).</li>
+              <li><strong>Share the phone's location</strong>, on Android only: the radio takes the phone's position as its own (see below).</li>
             </ul>
             <p>
               A radio that runs on its battery shows how full it is beside its name,
@@ -151,6 +152,17 @@
               3.0 V to 4.2 V, as its apps do; at 4.2 V or more it is taken as plugged
               in. As some boards read a voltage on USB that a battery might, its
               <em>Power</em> can say instead that it is on its battery, or plugged in.
+            </p>
+            <p>
+              On Android, a radio can carry the phone's position, which it sends
+              to the mesh as its own, with the app closed too if it keeps
+              listening. Turning it on, Android asks leave to know the location.
+              The radio is told only as you move: a Meshtastic one every 25 m and
+              no more than once every 30 s, and again on reconnecting; a MeshCore
+              one, which keeps it for its adverts, every 100 m and no more than
+              once every 5 minutes. Standing still, it is told nothing. It is no
+              use to a Meshtastic radio with a fixed position or its own GPS on:
+              it keeps its own.
             </p>
             <p>
               A radio that is not connected still shows what it knew when it last
