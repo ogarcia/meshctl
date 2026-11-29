@@ -72,6 +72,12 @@ pub struct Radio {
     pub neighbour: Option<NeighbourSettings>,
     /// Many other nodes heard, as `crowd` has them.
     pub crowd: Vec<pb::NodeInfo>,
+    /// The firmware it says it runs.
+    pub firmware: String,
+    /// Its canned messages, split by `|`.
+    pub canned_messages: String,
+    /// Its ringtone, in RTTTL.
+    pub ringtone: String,
 }
 
 /// A packet's id from one of the counters, each with its own top byte: the
@@ -208,6 +214,9 @@ impl Radio {
             old_firmware: false,
             neighbour: None,
             crowd: Vec::new(),
+            firmware: "0.0.0.fake".into(),
+            canned_messages: String::new(),
+            ringtone: String::new(),
         }
     }
 
@@ -221,8 +230,8 @@ impl Radio {
             }),
             // As a Heltec V3 says it: Wi-Fi and Bluetooth, no Ethernet.
             V::Metadata(pb::DeviceMetadata {
-                firmware_version: "0.0.0.fake".into(),
-                hw_model: pb::HardwareModel::HeltecV3 as i32,
+                firmware_version: self.firmware.clone(),
+                hw_model: self.owner.hw_model,
                 has_wifi: true,
                 has_bluetooth: true,
                 has_ethernet: false,
@@ -338,6 +347,20 @@ impl Radio {
         }
         match admin.payload_variant? {
             A::GetOwnerRequest(_) => answer(A::GetOwnerResponse(self.owner.clone())),
+            A::GetCannedMessageModuleMessagesRequest(_) => answer(
+                A::GetCannedMessageModuleMessagesResponse(self.canned_messages.clone()),
+            ),
+            A::SetCannedMessageModuleMessages(messages) => {
+                println!("canned messages: {messages}");
+                self.canned_messages = messages;
+                None
+            }
+            A::GetRingtoneRequest(_) => answer(A::GetRingtoneResponse(self.ringtone.clone())),
+            A::SetRingtoneMessage(ringtone) => {
+                println!("ringtone: {ringtone}");
+                self.ringtone = ringtone;
+                None
+            }
             A::SetOwner(owner) => {
                 println!("owner: {} / {}", owner.long_name, owner.short_name);
                 self.owner = owner;

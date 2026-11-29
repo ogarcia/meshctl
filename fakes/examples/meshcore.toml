@@ -1,0 +1,59 @@
+# A node for fake-meshcore, every value made up:
+#
+#     cargo run -p meshctl-fakes --bin fake-meshcore -- --config fakes/examples/meshcore.toml
+#
+# MeshCore exports no settings of its own: these are named and worded as
+# meshcore-cli's `set` names and words them. Only what is given changes;
+# the rest is as the radio has it.
+
+name = "Nodo de laboratorio"
+lat = 43.3623
+lon = -8.4115
+# In dBm.
+tx = 22
+repeat = false
+manual_add_contacts = false
+multi_acks = false
+# Who each kind of telemetry is shared with: never, device or always.
+telemetry_mode_base = "device"
+telemetry_mode_loc = "never"
+telemetry_mode_env = "always"
+# Whether adverts carry where it is: none or share.
+advert_loc_policy = "share"
+# Each hop's hash size, less one: 0 to 2.
+path_hash_mode = 1
+# The region what it floods is scoped to; "" for none.
+default_scope = "galicia"
+
+# As `set radio`: MHz, kHz, spreading factor, coding rate.
+[radio]
+freq = 869.618
+bw = 62.5
+sf = 8
+cr = 8
+
+[tuning]
+rx_delay = 0
+af = 1
+
+# Slot after slot from the first; the rest unset. A hashtag channel takes
+# its secret from its name; a private one is given its own, in hex.
+[[channels]]
+name = "NarrowFast"
+
+[[channels]]
+name = "#Galicia"
+
+[[channels]]
+name = "Laboratorio"
+secret = "00112233445566778899aabbccddeeff"
+
+# What only the pretend radio has.
+[fake]
+# Its ports, unless given when started: 5000, as a real radio's, and none.
+port = 5000
+control = 7434
+# In millivolts; left out, it wanders a little each time it is asked.
+battery = 3900
+model = "Heltec V4"
+firmware = "v1.18.0-fake"

@@ -120,6 +120,10 @@ pub struct Radio {
     /// How many nodes not known before have advertised, each with a key of
     /// its own.
     pub adverts: u16,
+    /// Its model, as it says it.
+    pub model: String,
+    /// The firmware it says it runs.
+    pub firmware: String,
 }
 
 /// A key told apart by its first byte, the rest made up from it.
@@ -244,6 +248,8 @@ impl Radio {
             channels,
             queued: VecDeque::new(),
             adverts: 0,
+            model: "Heltec V4".into(),
+            firmware: "v1.18.0-fake".into(),
         }
     }
 

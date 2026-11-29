@@ -14,13 +14,18 @@ last word.
 ## Running them
 
 ```sh
-cargo run -p meshctl-fakes --bin fake-meshtastic -- [port] [control port]
-cargo run -p meshctl-fakes --bin fake-meshcore -- [port] [control port]
+cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [port] [control port]
+cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [control port]
 ```
 
 The port is the one clients reach the radio on, on every address: 4403 for
-the Meshtastic radio and 5000 for the MeshCore one if none is given. Add it
-to meshctl as any radio on the network, by its address and that port.
+the Meshtastic radio and 5000 for the MeshCore one, as real ones, if neither
+it nor the node's file gives one. Add it to meshctl as any radio on the
+network, by its address and that port.
+
+With `--config`, the radio starts set up as its node's file says (see
+[A node's file](#a-nodes-file)). The ports given when it starts win over
+the file's.
 
 With a control port, the radio also listens there, on this machine only,
 for lines that play what another app or the mesh would do to it. Any client
@@ -130,6 +135,38 @@ Its contacts, around A Coruña:
 | `echoes on\|off` | Whether repeaters are heard passing on what the radio sends on a channel; off, as when none heard it. |
 | `drop` | The link to every client drops, which reads it all anew. |
 
+## A node's file
+
+A TOML of what the node is when the radio starts: its name, channels, LoRa,
+position, every setting a real node has; and a `[fake]` section of what
+only a pretend radio has (its ports, its model, the firmware it says it
+runs). Only what it gives changes; the rest is as the radio has it. A key it
+does not know, or a value that is not one, stops the radio, saying which and
+where.
+
+- **fake-meshtastic** takes the shape of what the official Meshtastic CLI
+  exports (`meshtastic --export-config`, a YAML): `owner`, `owner_short`,
+  `channel_url`, `canned_messages`, `ringtone`, `location`, and each
+  section of `config` and `module_config` with its fields as the CLI writes
+  them, in camel case (snake case is read too), keys marked `base64:`. A
+  real node's export turned into TOML by any tool reads as is, and the
+  pretend radio starts as that node. Its sections are laid over the radio's
+  own field by field, as the CLI's `--configure` lays them over a real
+  one's.
+- **fake-meshcore**: MeshCore exports no settings of its own, so its file
+  names and words them as meshcore-cli's `set` does: `name`, `lat`, `lon`,
+  `tx`, `repeat`, `manual_add_contacts`, `multi_acks`, `telemetry_mode_base`,
+  `telemetry_mode_loc` and `telemetry_mode_env` (`never`, `device`,
+  `always`), `advert_loc_policy` (`none`, `share`), `path_hash_mode`,
+  `autoadd_config`, `default_scope`, `[radio]` (`freq` in MHz, `bw` in kHz,
+  `sf`, `cr`), `[tuning]` (`rx_delay`, `af`) and `[[channels]]`, slot after
+  slot (a hashtag channel's secret from its name, a private one's given in
+  hex). Its `[fake]` also takes `battery`, in millivolts.
+
+`examples/meshtastic.toml` and `examples/meshcore.toml` have every kind of
+key, their values made up. Mind that a real node's export carries its Wi-Fi
+and MQTT passwords and its keys: keep it out of the repository.
+
 ## How they are made
 
 `src/lib.rs` holds what both share: how a radio is started, its clients and
@@ -137,13 +174,14 @@ control port served, the time and chance. Each radio is a binary in
 `src/bin`, in modules:
 
 - **fake-meshtastic**: `radio` (what it is set to, and what it hands its
-  clients), `neighbour` (who it is and how it answers), `crowd` (many
-  nodes), `link` (its clients), `control` (the control port).
-- **fake-meshcore**: `radio` (what it has and is set to), `commands` (what
-  it answers each command), `frames` (the frames it sends, made, and what is
-  read from those it gets), `nodes` (Ana, the room, the repeaters and the
-  sensor), `crowd` (many contacts), `link` (its clients), `control` (the
+  clients), `file` (the node's file), `neighbour` (who it is and how it
+  answers), `crowd` (many nodes), `link` (its clients), `control` (the
   control port).
+- **fake-meshcore**: `radio` (what it has and is set to), `file` (the
+  node's file), `commands` (what it answers each command), `frames` (the
+  frames it sends, made, and what is read from those it gets), `nodes`
+  (Ana, the room, the repeaters and the sensor), `crowd` (many contacts),
+  `link` (its clients), `control` (the control port).
 
 ## What to know
 

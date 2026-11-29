@@ -1,0 +1,67 @@
+# A node for fake-meshtastic, every value made up:
+#
+#     cargo run -p meshctl-fakes --bin fake-meshtastic -- --config fakes/examples/meshtastic.toml
+#
+# Shaped as the official Meshtastic CLI exports a node (`meshtastic
+# --export-config`, a YAML): turned into TOML by any tool, a real node's
+# export reads as is, and the pretend radio starts set up as that node. Only
+# what is given changes; the rest is as the radio has it. Mind that an
+# export carries the node's Wi-Fi and MQTT passwords and its keys.
+
+owner = "Nodo de laboratorio"
+owner_short = "LAB1"
+# Its channels, and their LoRa, as the apps share them: here the default
+# primary and a secondary "Lab" with a made-up key.
+channel_url = "https://meshtastic.org/e/#CgMSAQEKJxIgCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkaA0xhYhIICAE4A0ADSAE"
+canned_messages = "Hola|Adiós|Recibido"
+
+# Where it is, fixed.
+[location]
+lat = 43.3623
+lon = -8.4115
+alt = 20
+
+# Each section as the CLI exports it, in camel case (snake case is read too).
+[config.device]
+role = "CLIENT_BASE"
+nodeInfoBroadcastSecs = 43200
+
+[config.lora]
+region = "EU_868"
+modemPreset = "LONG_FAST"
+hopLimit = 3
+
+[config.position]
+fixedPosition = true
+gpsMode = "NOT_PRESENT"
+
+[config.network]
+wifiEnabled = true
+wifiSsid = "laboratorio"
+wifiPsk = "no-es-de-verdad"
+
+# Keys marked `base64:`, as the CLI marks them.
+[config.security]
+adminKey = ["base64:qkeQASRxoD4uM0VocZ7y9NY7K/hVbsHK7vvXRJNE62w="]
+
+[module_config.mqtt]
+enabled = true
+address = "mqtt.lab"
+username = "meshctl"
+password = "no-es-de-verdad"
+
+[module_config.mqtt.mapReportSettings]
+positionPrecision = 13
+
+[module_config.neighborInfo]
+enabled = true
+updateInterval = 14400
+
+# What only the pretend radio has.
+[fake]
+# Its ports, unless given when started: 4403, as a real radio's, and none.
+port = 4403
+control = 7435
+# As the protobufs name the models.
+hw_model = "HELTEC_V3"
+firmware = "2.7.15.fake"

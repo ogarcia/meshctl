@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+//! The node's file: a TOML of what a MeshCore companion is set to, named
+//! and worded as meshcore-cli's `set` names and words it (MeshCore exports
+//! no settings of its own to follow), and a `[fake]` section of what only a
+//! pretend radio has. What is given is laid over the radio's own; the rest
+//! stays.
+
+use crate::frames::region_key;
+use crate::radio::{MAX_CHANNELS, Radio};
+use serde::Deserialize;
+
+/// A node's file, as read.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeFile {
+    /// Its name.
+    pub name: Option<String>,
+    /// Where it is, in degrees.
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    /// Its transmit power, in dBm.
+    pub tx: Option<i8>,
+    /// Whether it repeats what it hears, on the frequencies it may.
+    pub repeat: Option<bool>,
+    /// Whether contacts are added only by hand.
+    pub manual_add_contacts: Option<bool>,
+    /// Whether it sends its acknowledgements twice.
+    pub multi_acks: Option<bool>,
+    /// Who it shares its telemetry with, of each kind.
+    pub telemetry_mode_base: Option<Share>,
+    pub telemetry_mode_loc: Option<Share>,
+    pub telemetry_mode_env: Option<Share>,
+    /// Whether its adverts carry where it is.
+    pub advert_loc_policy: Option<Location>,
+    /// Each hop's hash size, less one: 0 to 2.
+    pub path_hash_mode: Option<u8>,
+    /// Which kinds of node it adds by itself, as bits.
+    pub autoadd_config: Option<u8>,
+    /// The region what it floods is scoped to, by name; empty for none.
+    pub default_scope: Option<String>,
+    /// Its LoRa.
+    pub radio: Option<Lora>,
+    /// Its receive delay and airtime factor.
+    pub tuning: Option<Tuning>,
+    /// Its channels, slot after slot from the first; the rest unset.
+    pub channels: Option<Vec<Channel>>,
+    /// What only a pretend radio has.
+    #[serde(default)]
+    pub fake: Fake,
+}
+
+/// Who a kind of telemetry is shared with.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Share {
+    Never,
+    Device,
+    Always,
+}
+
+/// Whether adverts carry where the node is.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Location {
+    None,
+    Share,
+}
+
+/// A node's LoRa, as `set radio` takes it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lora {
+    /// In MHz.
+    pub freq: f64,
+    /// In kHz.
+    pub bw: f64,
+    pub sf: u8,
+    pub cr: u8,
+}
+
+/// Its receive delay base and airtime factor.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tuning {
+    #[serde(default)]
+    pub rx_delay: f64,
+    #[serde(default = "one")]
+    pub af: f64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+/// A channel: a hashtag one, its secret from its name, or a private one,
+/// its secret given, in hex.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Channel {
+    pub name: String,
+    pub secret: Option<String>,
+}
+
+/// What only a pretend radio has.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fake {
+    /// The port its clients reach it on.
+    pub port: Option<u16>,
+    /// Its control port.
+    pub control: Option<u16>,
+    /// Its battery's voltage, in millivolts; left out, it wanders.
+    pub battery: Option<u16>,
+    /// Its model, as it says it.
+    pub model: Option<String>,
+    /// The firmware it says it runs.
+    pub firmware: Option<String>,
+}
+
+impl NodeFile {
+    /// Lays the file over a radio.
+    pub fn apply(&self, radio: &mut Radio) -> Result<(), String> {
+        if let Some(name) = &self.name {
+            radio.name.clone_from(name);
+        }
+        if let Some(lat) = self.lat {
+            radio.lat = micro(lat);
+        }
+        if let Some(lon) = self.lon {
+            radio.lon = micro(lon);
+        }
+        if let Some(tx) = self.tx {
+            radio.tx_power = tx;
+        }
+        if let Some(repeat) = self.repeat {
+            radio.repeat = repeat;
+        }
+        if let Some(manual) = self.manual_add_contacts {
+            radio.manual_add = manual;
+        }
+        if let Some(twice) = self.multi_acks {
+            radio.multi_acks = u8::from(twice);
+        }
+        // Two bits each: base, location and environment.
+        for (share, shift) in [
+            (self.telemetry_mode_base, 0),
+            (self.telemetry_mode_loc, 2),
+            (self.telemetry_mode_env, 4),
+        ] {
+            if let Some(share) = share {
+                radio.telemetry = (radio.telemetry & !(0b11 << shift)) | ((share as u8) << shift);
+            }
+        }
+        if let Some(policy) = self.advert_loc_policy {
+            radio.location_policy = policy as u8;
+        }
+        if let Some(mode) = self.path_hash_mode {
+            if mode > 2 {
+                return Err(format!("path_hash_mode: 0 to 2, not {mode}"));
+            }
+            radio.path_hash_mode = mode;
+        }
+        if let Some(kinds) = self.autoadd_config {
+            radio.autoadd.0 = kinds;
+        }
+        if let Some(scope) = &self.default_scope {
+            let scope = scope.trim_start_matches('#');
+            radio.default_scope =
+                (!scope.is_empty()).then(|| (scope.to_owned(), region_key(scope)));
+        }
+        if let Some(lora) = &self.radio {
+            radio.frequency = thousandths(lora.freq);
+            radio.bandwidth = thousandths(lora.bw);
+            radio.spreading_factor = lora.sf;
+            radio.coding_rate = lora.cr;
+        }
+        if let Some(tuning) = &self.tuning {
+            radio.tuning = (thousandths(tuning.rx_delay), thousandths(tuning.af));
+        }
+        if let Some(channels) = &self.channels {
+            if channels.len() > usize::from(MAX_CHANNELS) {
+                return Err(format!("channels: {MAX_CHANNELS} at most"));
+            }
+            for (slot, kept) in radio.channels.iter_mut().enumerate() {
+                *kept = match channels.get(slot) {
+                    Some(channel) => (
+                        channel.name.trim_start_matches('#').to_owned(),
+                        secret(channel)?,
+                    ),
+                    None => (String::new(), [0; 16]),
+                };
+            }
+        }
+        if let Some(battery) = self.fake.battery {
+            radio.battery_mv = Some(battery);
+        }
+        if let Some(model) = &self.fake.model {
+            radio.model.clone_from(model);
+        }
+        if let Some(firmware) = &self.fake.firmware {
+            radio.firmware.clone_from(firmware);
+        }
+        Ok(())
+    }
+}
+
+/// Degrees as the radio keeps them, in millionths.
+#[allow(clippy::cast_possible_truncation)]
+fn micro(degrees: f64) -> i32 {
+    (degrees * 1e6).round() as i32
+}
+
+/// A figure in thousandths of it: MHz in kHz, kHz in Hz.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn thousandths(figure: f64) -> u32 {
+    (figure * 1000.0).round().max(0.0) as u32
+}
+
+/// A channel's secret: given, in hex, or a hashtag channel's, from its name.
+fn secret(channel: &Channel) -> Result<[u8; 16], String> {
+    let name = channel.name.trim_start_matches('#');
+    let Some(hex) = &channel.secret else {
+        return Ok(region_key(name));
+    };
+    let wrong = || format!("channels: {name}: a secret is 32 hex digits");
+    if hex.len() != 32 {
+        return Err(wrong());
+    }
+    let mut secret = [0u8; 16];
+    for (byte, pair) in secret.iter_mut().zip(hex.as_bytes().chunks(2)) {
+        let pair = std::str::from_utf8(pair).map_err(|_| wrong())?;
+        *byte = u8::from_str_radix(pair, 16).map_err(|_| wrong())?;
+    }
+    Ok(secret)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> Result<Radio, String> {
+        let file: NodeFile = toml::from_str(text).map_err(|e| e.to_string())?;
+        let mut radio = Radio::new();
+        file.apply(&mut radio)?;
+        Ok(radio)
+    }
+
+    #[test]
+    fn a_node_is_set_as_meshcore_cli_words_it() {
+        let radio = read(
+            r##"
+name = "Nodo de pruebas"
+lat = 42.88
+lon = -8.54
+tx = 20
+repeat = true
+multi_acks = true
+telemetry_mode_base = "always"
+telemetry_mode_env = "device"
+advert_loc_policy = "none"
+default_scope = "#galicia"
+
+[radio]
+freq = 869.525
+bw = 250
+sf = 11
+cr = 5
+
+[tuning]
+af = 2.5
+
+[[channels]]
+name = "Public"
+secret = "8b3387e9c5cdea6ac9e5edbaa115cd72"
+
+[[channels]]
+name = "#Galicia"
+
+[fake]
+battery = 3700
+model = "Heltec V3"
+firmware = "v1.19.0"
+"##,
+        )
+        .unwrap();
+        assert_eq!(radio.name, "Nodo de pruebas");
+        assert_eq!((radio.lat, radio.lon), (42_880_000, -8_540_000));
+        assert_eq!(radio.tx_power, 20);
+        assert!(radio.repeat);
+        assert_eq!(radio.multi_acks, 1);
+        assert_eq!(radio.telemetry, 0b01_00_10);
+        assert_eq!(radio.location_policy, 0);
+        assert_eq!(radio.default_scope.as_ref().unwrap().0, "galicia");
+        assert_eq!(
+            (
+                radio.frequency,
+                radio.bandwidth,
+                radio.spreading_factor,
+                radio.coding_rate
+            ),
+            (869_525, 250_000, 11, 5)
+        );
+        assert_eq!(radio.tuning, (0, 2500));
+        assert_eq!(radio.channels[0].1[0], 0x8b);
+        assert_eq!(
+            radio.channels[1],
+            ("Galicia".to_owned(), region_key("Galicia"))
+        );
+        assert_eq!(radio.channels[2].0, "");
+        assert_eq!(radio.battery_mv, Some(3700));
+        assert_eq!(radio.model, "Heltec V3");
+        assert_eq!(radio.firmware, "v1.19.0");
+    }
+
+    #[test]
+    fn the_example_is_a_node() {
+        let radio = read(include_str!("../../../examples/meshcore.toml")).unwrap();
+        assert_eq!(radio.name, "Nodo de laboratorio");
+        assert_eq!(radio.channels[2].0, "Laboratorio");
+        assert_eq!(radio.battery_mv, Some(3900));
+    }
+
+    #[test]
+    fn what_is_not_given_stays() {
+        let radio = read("name = \"Otro\"").unwrap();
+        let kept = Radio::new();
+        assert_eq!(radio.frequency, kept.frequency);
+        assert_eq!(radio.channels, kept.channels);
+    }
+
+    #[test]
+    fn what_a_file_gets_wrong_is_said() {
+        let wrong = |text| read(text).err().unwrap();
+        assert!(wrong("colour = \"red\"").contains("colour"));
+        assert!(wrong("telemetry_mode_base = \"sometimes\"").contains("sometimes"));
+        assert!(wrong("path_hash_mode = 3").contains("path_hash_mode"));
+        assert!(wrong("[[channels]]\nname = \"X\"\nsecret = \"abc\"").contains("X"));
+    }
+}
