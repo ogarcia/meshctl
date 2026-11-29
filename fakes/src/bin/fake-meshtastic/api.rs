@@ -4,9 +4,9 @@
 //! The radio as its API reaches it.
 
 use crate::file::{NodeFile, export};
-use crate::radio::{BROADCAST, Event, ME, NEIGHBOUR, REPEATER, Radio};
+use crate::radio::{Event, ME, Radio};
 use meshctl_fakes::actions::Action;
-use meshctl_fakes::api::Fake;
+use meshctl_fakes::api::{Fake, Refusal};
 use meshctl_proto::meshtastic::{self as pb, channel};
 use prost::Message;
 use prost_reflect::DynamicMessage;
@@ -205,41 +205,30 @@ impl Fake for Api {
     }
 
     fn nodes(&self) -> Vec<Value> {
-        let radio = self.radio();
-        let user = |num: u32, user: Option<&pb::User>, hops: Option<u32>| {
-            (
-                num,
-                json!({
-                    "num": num,
-                    "id": format!("!{num:08x}"),
-                    "long_name": user.map(|u| u.long_name.clone()),
-                    "short_name": user.map(|u| u.short_name.clone()),
-                    "hops_away": hops,
-                    "favorite": radio.favorites.contains(&num),
-                }),
-            )
-        };
-        let mut nodes = vec![
-            user(NEIGHBOUR, Some(&crate::neighbour::neighbour()), Some(0)),
-            user(REPEATER, None, None),
-        ];
-        nodes.extend(
-            radio
-                .contacts
-                .iter()
-                .map(|(num, contact)| user(*num, Some(contact), None)),
-        );
-        nodes.extend(
-            radio
-                .crowd
-                .iter()
-                .map(|node| user(node.num, node.user.as_ref(), node.hops_away)),
-        );
-        // Those a client had it forget are not on its list.
-        nodes
-            .into_iter()
-            .filter(|(num, _)| *num != BROADCAST && !radio.removed.contains(num))
-            .map(|(_, node)| node)
-            .collect()
+        crate::nodes::all(&self.radio())
+    }
+
+    fn node_schema(&self) -> Value {
+        crate::nodes::schema()
+    }
+
+    fn add_node(&self, given: Value) -> Result<String, String> {
+        let given: crate::nodes::Given =
+            serde_json::from_value(given).map_err(|error| error.to_string())?;
+        crate::nodes::add(&mut self.radio(), &given, &self.events)
+    }
+
+    fn change_node(&self, id: &str, given: Value) -> Result<(), Refusal> {
+        let num =
+            crate::nodes::number(id).ok_or_else(|| Refusal::NotFound(format!("no node {id}")))?;
+        let given: crate::nodes::Given =
+            serde_json::from_value(given).map_err(|error| Refusal::Invalid(error.to_string()))?;
+        crate::nodes::change(&mut self.radio(), num, &given, &self.events)
+    }
+
+    fn remove_node(&self, id: &str) -> Result<(), Refusal> {
+        let num =
+            crate::nodes::number(id).ok_or_else(|| Refusal::NotFound(format!("no node {id}")))?;
+        crate::nodes::remove(&mut self.radio(), num)
     }
 }

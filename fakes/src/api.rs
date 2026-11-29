@@ -59,11 +59,38 @@ pub trait Fake: Send + Sync + 'static {
     fn clear_channel(&self, slot: u8) -> Result<(), String>;
     /// How it is now.
     fn radio(&self) -> Value;
-    /// The nodes it knows.
+    /// The nodes it knows, each with its `id` and its `origin`: `built_in`
+    /// (as its behaviour uses them, not to be changed) or another.
     fn nodes(&self) -> Vec<Value>;
+    /// What a node is made of, field by field, as `schema` says a file.
+    fn node_schema(&self) -> Value;
+    /// Makes a node; its id.
+    fn add_node(&self, given: Value) -> Result<String, String>;
+    /// Has a node be as given.
+    fn change_node(&self, id: &str, given: Value) -> Result<(), Refusal>;
+    /// Forgets a node.
+    fn remove_node(&self, id: &str) -> Result<(), Refusal>;
 }
 
 type Shared = Arc<dyn Fake>;
+
+/// Why something asked of a radio was not done.
+#[derive(Debug)]
+pub enum Refusal {
+    /// What it was asked of is not there.
+    NotFound(String),
+    /// It cannot be, as said.
+    Invalid(String),
+}
+
+impl Refusal {
+    fn answer(self) -> Response {
+        match self {
+            Self::NotFound(what) => refused(StatusCode::NOT_FOUND, what),
+            Self::Invalid(why) => refused(StatusCode::UNPROCESSABLE_ENTITY, why),
+        }
+    }
+}
 
 /// What went wrong.
 #[derive(Serialize, ToSchema)]
@@ -262,10 +289,115 @@ async fn radio(State(fake): State<Shared>) -> Json<Value> {
 }
 
 /// The nodes the radio knows
-#[utoipa::path(get, path = "/nodes", tag = "state",
+///
+/// Each with its `id` and its `origin`: `built_in`, as the radio's behaviour
+/// and its scenarios use them, not to be changed; `crowd`, of that
+/// scenario; `made`, through the API; on Meshtastic, `contact`, a client's.
+#[utoipa::path(get, path = "/nodes", tag = "nodes",
     responses((status = 200, body = Vec<Object>)))]
 async fn nodes(State(fake): State<Shared>) -> Json<Vec<Value>> {
     Json(fake.nodes())
+}
+
+/// What a node is made of
+///
+/// Field by field, as `/node/schema` says a node's file.
+#[utoipa::path(get, path = "/nodes/schema", tag = "nodes",
+    responses((status = 200, body = Object)))]
+async fn node_schema(State(fake): State<Shared>) -> Json<Value> {
+    Json(fake.node_schema())
+}
+
+/// A node made
+#[derive(Serialize, ToSchema)]
+struct Made {
+    id: String,
+}
+
+/// Makes a node
+///
+/// Heard at once, as it would be: on Meshtastic saying who it is and
+/// where; on MeshCore advertising.
+#[utoipa::path(post, path = "/nodes", tag = "nodes",
+    request_body(content = Object, description = "The node, as `/nodes/schema` says"),
+    responses(
+        (status = 201, body = Made),
+        (status = 422, description = "Not a node, as said", body = Error),
+    ))]
+async fn add_node(State(fake): State<Shared>, Json(given): Json<Value>) -> Response {
+    match fake.add_node(given) {
+        Ok(id) => {
+            crate::say!("node {id} made through the API");
+            (StatusCode::CREATED, Json(Made { id })).into_response()
+        }
+        Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
+    }
+}
+
+/// A node
+#[utoipa::path(get, path = "/nodes/{id}", tag = "nodes",
+    params(("id" = String, Path, description = "Its id, as `/nodes` says it")),
+    responses(
+        (status = 200, body = Object),
+        (status = 404, description = "No such node", body = Error),
+    ))]
+async fn node_by_id(State(fake): State<Shared>, Path(id): Path<String>) -> Response {
+    match fake
+        .nodes()
+        .into_iter()
+        .find(|node| node["id"] == id.as_str())
+    {
+        Some(node) => Json(node).into_response(),
+        None => refused(StatusCode::NOT_FOUND, format!("no node {id}")),
+    }
+}
+
+/// Changes a node
+///
+/// Wholly as given: what is not, as a new node has it. Heard at once, as
+/// when made.
+#[utoipa::path(put, path = "/nodes/{id}", tag = "nodes",
+    params(("id" = String, Path, description = "Its id, as `/nodes` says it")),
+    request_body(content = Object, description = "The node, as `/nodes/schema` says"),
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 404, description = "No such node", body = Error),
+        (status = 422, description = "Built in, or not a node, as said", body = Error),
+    ))]
+async fn change_node(
+    State(fake): State<Shared>,
+    Path(id): Path<String>,
+    Json(given): Json<Value>,
+) -> Response {
+    match fake.change_node(&id, given) {
+        Ok(()) => {
+            crate::say!("node {id} changed through the API");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(refusal) => refusal.answer(),
+    }
+}
+
+/// Forgets a node
+///
+/// On MeshCore, its clients are told, as the firmware tells them; on
+/// Meshtastic, as there, they learn of it only when they read the radio's
+/// nodes again (`drop`).
+#[utoipa::path(delete, path = "/nodes/{id}", tag = "nodes",
+    params(("id" = String, Path, description = "Its id, as `/nodes` says it")),
+    responses(
+        (status = 204, description = "Forgotten"),
+        (status = 404, description = "No such node", body = Error),
+        (status = 422, description = "Built in", body = Error),
+    ))]
+async fn remove_node(State(fake): State<Shared>, Path(id): Path<String>) -> Response {
+    match fake.remove_node(&id) {
+        Ok(()) => {
+            crate::say!("node {id} forgotten through the API");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(refusal) => refusal.answer(),
+    }
 }
 
 /// The node it is
@@ -466,6 +598,7 @@ async fn clear_channel(State(fake): State<Shared>, Path(slot): Path<u8>) -> Resp
         (name = "actions", description = "What can be done to the radio"),
         (name = "events", description = "What it says as it goes"),
         (name = "node", description = "The node it is, as its file says it"),
+        (name = "nodes", description = "The nodes it sees"),
         (name = "state", description = "How it is now"),
     )
 )]
@@ -498,7 +631,9 @@ pub fn router(fake: Shared) -> Router {
         .routes(routes!(act))
         .routes(routes!(events))
         .routes(routes!(radio))
-        .routes(routes!(nodes))
+        .routes(routes!(nodes, add_node))
+        .routes(routes!(node_schema))
+        .routes(routes!(node_by_id, change_node, remove_node))
         .routes(routes!(node, patch_node, put_node))
         .routes(routes!(node_toml))
         .routes(routes!(schema))

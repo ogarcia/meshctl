@@ -7,7 +7,7 @@ use crate::file::{Channel, NodeFile, export, hex};
 use crate::frames::region_key;
 use crate::radio::{Event, MAX_CHANNELS, Radio};
 use meshctl_fakes::actions::Action;
-use meshctl_fakes::api::Fake;
+use meshctl_fakes::api::{Fake, Refusal};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::broadcast;
@@ -180,27 +180,26 @@ impl Fake for Api {
     }
 
     fn nodes(&self) -> Vec<Value> {
-        self.radio()
-            .contacts
-            .iter()
-            .map(|contact| {
-                json!({
-                    "key": hex(&contact.key),
-                    "name": contact.name,
-                    "kind": match contact.kind {
-                        1 => "chat",
-                        2 => "repeater",
-                        3 => "room",
-                        4 => "sensor",
-                        _ => "unknown",
-                    },
-                    "favorite": contact.flags & 1 != 0,
-                    "path_len": (contact.path_len >= 0).then_some(contact.path_len),
-                    "lat": f64::from(contact.lat) / 1e6,
-                    "lon": f64::from(contact.lon) / 1e6,
-                    "last_advert": contact.last_advert,
-                })
-            })
-            .collect()
+        crate::made::all(&self.radio())
+    }
+
+    fn node_schema(&self) -> Value {
+        crate::made::schema()
+    }
+
+    fn add_node(&self, given: Value) -> Result<String, String> {
+        let given: crate::made::Given =
+            serde_json::from_value(given).map_err(|error| error.to_string())?;
+        crate::made::add(&mut self.radio(), &given, &self.events)
+    }
+
+    fn change_node(&self, id: &str, given: Value) -> Result<(), Refusal> {
+        let given: crate::made::Given =
+            serde_json::from_value(given).map_err(|error| Refusal::Invalid(error.to_string()))?;
+        crate::made::change(&mut self.radio(), id, &given, &self.events)
+    }
+
+    fn remove_node(&self, id: &str) -> Result<(), Refusal> {
+        crate::made::remove(&mut self.radio(), id, &self.events)
     }
 }

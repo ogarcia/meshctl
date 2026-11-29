@@ -118,6 +118,25 @@
       section[hidden] { display: none; }
 
       .filter { max-width: 320px; margin-bottom: 12px; }
+      .bar .filter { margin-bottom: 0; }
+      .bar select { width: auto; }
+      td .do { display: flex; gap: 6px; }
+      td .do button { padding: 2px 8px; font-size: 12px; }
+      #seen-dialog { width: min(560px, calc(100vw - 32px)); }
+      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+      .node-card { display: flex; flex-direction: column; gap: 6px; }
+      .node-card .top { display: flex; align-items: baseline; gap: 8px; }
+      .node-card .top b { overflow-wrap: anywhere; }
+      .node-card .short { color: var(--muted); font: 12px var(--mono); }
+      .node-card .id, .node-card .place { color: var(--muted); font-size: 12px; }
+      .node-card .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+      .node-card .chip { background: var(--soft); color: var(--text); font-weight: 500; }
+      .node-card .do:empty { display: none; }
+      #nodes-tab .bar { flex-wrap: wrap; }
+      @media (max-width: 640px) {
+        #nodes-tab .bar .filter { max-width: none; flex: 1 1 100%; }
+        #nodes-tab .bar .gap { display: none; }
+      }
       .actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
       .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
       .action { display: flex; flex-direction: column; gap: 8px; }
@@ -186,7 +205,8 @@
       .sections button { text-align: left; border: 0; background: none; padding: 6px 10px; color: var(--muted); }
       .sections button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
       .sections .under { margin: 8px 10px 2px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-      .form { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+      /* Room for the focus ring, which the scrolling box would cut. */
+      .form { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; padding: 4px 6px 4px 4px; }
       .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
       .fields label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
       .fields label.wide, .fields fieldset { grid-column: 1 / -1; }
@@ -221,6 +241,7 @@
     </header>
     <nav class="tabs" role="tablist" id="tabs">
       <button role="tab" data-tab="actions" aria-selected="true">Actions</button>
+      <button role="tab" data-tab="nodes-tab" aria-selected="false">Nodes</button>
       <button role="tab" data-tab="state" aria-selected="false">State</button>
       <button role="tab" data-tab="events" aria-selected="false">Events<span class="chip count" id="unseen" hidden></span></button>
     </nav>
@@ -229,9 +250,24 @@
         <input class="filter" id="filter" type="search" placeholder="Filter actions" aria-label="Filter actions" />
         <div class="actions" id="action-list"></div>
       </section>
+      <section id="nodes-tab" hidden>
+        <div class="bar">
+          <input class="filter" id="node-filter" type="search" placeholder="Filter nodes" aria-label="Filter nodes" />
+          <select id="node-origin" aria-label="Where they come from">
+            <option value="">Every node</option>
+            <option value="made">Made here</option>
+            <option value="crowd">The crowd's</option>
+            <option value="contact">A client's contacts</option>
+            <option value="built_in">Built in</option>
+          </select>
+          <span class="gap"></span>
+          <span class="said" id="nodes-said"></span>
+          <button type="button" class="primary" id="add-node">Add node</button>
+        </div>
+        <div class="table" id="nodes"></div>
+      </section>
       <section id="state" hidden>
         <dl class="state" id="radio"></dl>
-        <div class="table" id="nodes"></div>
       </section>
       <section id="events" hidden>
         <div class="bar">
@@ -243,6 +279,16 @@
         <div class="log" id="log"><p class="empty">Nothing said yet.</p></div>
       </section>
     </main>
+
+    <dialog id="seen-dialog" aria-labelledby="seen-title">
+      <div class="head">
+        <h2 id="seen-title">A node</h2>
+        <button type="button" id="close-seen" aria-label="Close">✕</button>
+      </div>
+      <div class="body">
+        <form class="form" id="seen-form" novalidate></form>
+      </div>
+    </dialog>
 
     <dialog id="node-dialog" aria-labelledby="node-title">
       <div class="head">
@@ -416,7 +462,7 @@
           v && typeof v === "object" && !Array.isArray(v) ? flat(v, `${prefix}${k} `) : [[`${prefix}${k}`, v]],
         );
       }
-      const FIRST = ["id", "key", "name", "long_name", "short_name", "kind", "hops_away", "path_len", "favorite"];
+      const FIRST = ["id", "key", "name", "long_name", "short_name", "kind", "role", "hops_away", "path_len", "origin", "favorite"];
 
       async function loadState() {
         const radio = await api("/radio");
@@ -427,23 +473,142 @@
         dl.replaceChildren(
           ...flat(radio).map(([k, v]) => el("div", {}, el("dt", { textContent: k.replaceAll("_", " ") }), el("dd", { textContent: shown(v) }))),
         );
-        const nodes = await api("/nodes");
+      }
+
+      // Nodes: every one the radio sees, those not built in to change.
+      let nodeSchema = null;
+      let nodeList = [];
+
+      // A node's few things worth a glance; the rest is in its form.
+      const narrow = matchMedia("(max-width: 900px)");
+      const nameOf = (n) => n.long_name || n.name || n.id;
+      const keyOf = (id) => (/^[0-9a-f]{64}$/.test(id) ? `${id.slice(0, 12)}…` : id);
+      const hopsOf = (n) => {
+        const hops = n.hops_away ?? n.path_len;
+        return hops === null || hops === undefined ? "—" : hops === 0 ? "direct" : `${hops} hop${hops === 1 ? "" : "s"}`;
+      };
+      const placeOf = (n) => (n.lat === null || n.lat === undefined ? "—" : `${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}`);
+
+      function nodeActions(n) {
+        const actions = el("div", { className: "do" });
+        if (n.origin === "built_in") return actions;
+        const edit = el("button", { type: "button", textContent: "Edit" });
+        edit.addEventListener("click", () => nodeForm(n));
+        const gone = el("button", { type: "button", className: "danger", textContent: "Forget" });
+        gone.addEventListener("click", async () => {
+          if (!confirm(`Forget ${nameOf(n)}?`)) return;
+          try {
+            await api(`/nodes/${encodeURIComponent(n.id)}`, { method: "DELETE" });
+            loadNodes().catch(() => {});
+          } catch (error) {
+            said($("nodes-said"), false, error.message);
+          }
+        });
+        actions.append(edit, gone);
+        return actions;
+      }
+
+      function drawNodes() {
         const box = $("nodes");
+        const wanted = $("node-filter").value.trim().toLowerCase();
+        const origin = $("node-origin").value;
+        const nodes = nodeList.filter(
+          (n) => (!origin || n.origin === origin) && (!wanted || JSON.stringify(n).toLowerCase().includes(wanted)),
+        );
+        $("nodes-said").className = "said";
+        $("nodes-said").textContent = `${nodes.length} of ${nodeList.length}`;
         if (!nodes.length) {
+          box.className = "table";
           box.replaceChildren(el("p", { className: "empty", textContent: "No nodes." }));
           return;
         }
-        const keys = new Set(nodes.flatMap((n) => Object.keys(n)));
-        const columns = [...FIRST.filter((k) => keys.has(k)), ...[...keys].filter((k) => !FIRST.includes(k))];
+        if (narrow.matches) {
+          // A card each, on a small screen.
+          box.className = "cards";
+          box.replaceChildren(
+            ...nodes.map((n) => {
+              const chips = [n.role || n.kind, hopsOf(n), n.origin.replace("_", " ")]
+                .filter(Boolean)
+                .map((text) => el("span", { className: "chip", textContent: text }));
+              return el(
+                "div",
+                { className: "card node-card" },
+                el("div", { className: "top" }, el("b", { textContent: nameOf(n) }), n.short_name ? el("span", { className: "short", textContent: n.short_name }) : ""),
+                el("div", { className: "mono id", textContent: keyOf(n.id), title: n.id }),
+                el("div", { className: "chips" }, ...chips),
+                n.lat === null || n.lat === undefined ? "" : el("div", { className: "place", textContent: placeOf(n) }),
+                nodeActions(n),
+              );
+            }),
+          );
+          return;
+        }
+        const meshtastic = nodes.some((n) => "long_name" in n);
+        const columns = meshtastic
+          ? [["id", (n) => n.id], ["long name", (n) => n.long_name], ["short", (n) => n.short_name], ["role", (n) => n.role], ["hops", hopsOf], ["origin", (n) => n.origin.replace("_", " ")], ["position", placeOf]]
+          : [["key", (n) => keyOf(n.id)], ["name", (n) => n.name], ["kind", (n) => n.kind], ["path", hopsOf], ["origin", (n) => n.origin.replace("_", " ")], ["position", placeOf]];
+        box.className = "table";
         box.replaceChildren(
           el(
             "table",
             {},
-            el("thead", {}, el("tr", {}, ...columns.map((c) => el("th", { textContent: c.replaceAll("_", " ") })))),
-            el("tbody", {}, ...nodes.map((n) => el("tr", {}, ...columns.map((c) => el("td", { textContent: shown(n[c]) }))))),
+            el("thead", {}, el("tr", {}, el("th"), ...columns.map(([label]) => el("th", { textContent: label })))),
+            el(
+              "tbody",
+              {},
+              ...nodes.map((n) =>
+                el(
+                  "tr",
+                  {},
+                  el("td", {}, nodeActions(n)),
+                  ...columns.map(([label, value]) => el("td", { textContent: shown(value(n)), title: label === "key" ? n.id : "", className: label === "id" || label === "key" ? "mono" : "" })),
+                ),
+              ),
+            ),
           ),
         );
       }
+      narrow.addEventListener("change", () => {
+        if (!$("nodes-tab").hidden) drawNodes();
+      });
+
+      async function loadNodes() {
+        nodeList = await api("/nodes");
+        drawNodes();
+      }
+
+      // A node's form, to make one or change it.
+      async function nodeForm(node) {
+        nodeSchema ??= await api("/nodes/schema");
+        const controls = nodeSchema.fields.map((f) => control(f, node?.[f.key]));
+        const status = el("span", { className: "said" });
+        const form = $("seen-form");
+        $("seen-title").textContent = node ? `Change ${node.long_name || node.name || node.id}` : "Add a node";
+        form.replaceChildren(
+          el("div", { className: "fields" }, ...controls.map((c) => c.node)),
+          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: node ? "Save" : "Add" }), status),
+        );
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          const given = Object.fromEntries(controls.map((c) => [c.field.key, c.read()]).filter(([, v]) => v !== undefined && v !== ""));
+          try {
+            if (node) {
+              await api(`/nodes/${encodeURIComponent(node.id)}`, { method: "PUT", body: JSON.stringify(given) });
+            } else {
+              await api("/nodes", { method: "POST", body: JSON.stringify(given) });
+            }
+            $("seen-dialog").close();
+            loadNodes().catch(() => {});
+          } catch (error) {
+            said(status, false, error.message);
+          }
+        };
+        $("seen-dialog").showModal();
+      }
+      $("add-node").addEventListener("click", () => nodeForm(null).catch(() => {}));
+      $("close-seen").addEventListener("click", () => $("seen-dialog").close());
+      $("node-filter").addEventListener("input", drawNodes);
+      $("node-origin").addEventListener("change", drawNodes);
 
       // Events, newest on top, as they come.
       let paused = false;
@@ -466,6 +631,7 @@
             $("unseen").textContent = unseen;
           }
           if (/^client|action: (crowd|drop|fill)|node changed/.test(said.text)) loadState().catch(() => {});
+          if (!$("nodes-tab").hidden && /^node |action: (crowd|advert|dms)|forgotten|contact/.test(said.text)) loadNodes().catch(() => {});
         };
       }
       $("pause").addEventListener("click", () => {
@@ -739,6 +905,7 @@
 
       tabs($("tabs"), (name) => {
         if (name === "state") loadState().catch(() => {});
+        if (name === "nodes-tab") loadNodes().catch(() => {});
         if (name === "events") {
           unseen = 0;
           $("unseen").hidden = true;

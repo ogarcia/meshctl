@@ -41,8 +41,8 @@ curl -X POST http://127.0.0.1:4404/actions/hear -d '{"slot": 0, "text": "hello"}
 
 Both radios answer the same API; `/docs` has its reference, built from the
 same calls, and `/openapi.json` the document behind it. At `/`, a panel
-uses it by hand: each action as a form, how the radio is and the nodes it
-knows, what it says as it goes, and, under *Node*, the node it is: a form
+uses it by hand: each action as a form, the nodes it sees, to make, change
+or forget, how the radio is, what it says as it goes, and, under *Node*, the node it is: a form
 for each section of its settings, its channels (and, on Meshtastic, their
 link), and its file as JSON for what the forms do not hold.
 
@@ -70,9 +70,18 @@ link), and its file as JSON for what the forms do not hold.
   and field by field (its label, type, values, range, unit, whether a
   secret), for a form to be made of it: a Meshtastic radio's from the
   protobufs, so that it follows them.
-- **`/radio`** is how it is besides what it is set to (its clients, the
-  nodes it knows, how its neighbours answer, its battery), and **`/nodes`**
-  the nodes it knows.
+- **`/radio`** is how it is besides what it is set to: its clients, how
+  many nodes it knows, how its neighbours answer, its battery.
+- **`/nodes`** are the nodes it sees, each with its `origin`: `built_in`
+  (the neighbour and the repeater; Ana, the room, the repeaters and the
+  sensor), which its behaviour and scenarios use and are not to be
+  changed; `crowd`; `made`, through the API; on Meshtastic, `contact`, a
+  client's. `POST /nodes` makes one and `PUT` and `DELETE` on
+  `/nodes/{id}` change and forget one, as `/nodes/schema` says a node. Made
+  or changed, a node is heard at once: on Meshtastic saying who it is and
+  where, on MeshCore advertising. Forgotten, a MeshCore radio's clients are
+  told, as the firmware tells them; a Meshtastic radio's learn of it only
+  when they read its nodes again, as there (`drop`).
 
 ## fake-meshtastic
 
@@ -215,12 +224,13 @@ Each radio is a binary in `src/bin`, in modules:
 
 - **fake-meshtastic**: `radio` (what it is set to, and what it hands its
   clients), `file` (the node's file), `actions` (what can be done to it),
-  `api` (it, as the API reaches it), `neighbour` (who it is and how it
-  answers), `crowd` (many nodes), `link` (its clients), `control` (the
-  actions done).
+  `api` (it, as the API reaches it), `schema` (its file, field by field),
+  `nodes` (the nodes it sees, made and changed), `neighbour` (who it is
+  and how it answers), `crowd` (many nodes), `link` (its clients),
+  `control` (the actions done).
 - **fake-meshcore**: `radio` (what it has and is set to), `file` (the
   node's file), `actions` (what can be done to it), `api` (it, as the API
-  reaches it), `commands` (what it answers each command), `frames` (the
+  reaches it), `made` (its contacts, made and changed), `commands` (what it answers each command), `frames` (the
   frames it sends, made, and what is read from those it gets), `nodes`
   (Ana, the room, the repeaters and the sensor), `crowd` (many contacts),
   `link` (its clients), `control` (the actions done).

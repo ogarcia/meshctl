@@ -20,6 +20,7 @@ mod crowd;
 mod file;
 mod link;
 mod neighbour;
+mod nodes;
 mod radio;
 mod schema;
 

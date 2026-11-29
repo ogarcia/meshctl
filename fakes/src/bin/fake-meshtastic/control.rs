@@ -331,8 +331,14 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
                 return format!("usage: crowd <nodes, up to {}>", crate::crowd::MOST);
             };
             let mut radio = radio.lock().unwrap();
-            radio.crowd = crate::crowd::crowd(count);
-            let told = radio.crowd.len();
+            // In place of the crowd before; the nodes made through the API
+            // stay.
+            radio
+                .crowd
+                .retain(|node| !crate::crowd::generated(node.num));
+            let crowd = crate::crowd::crowd(count);
+            let told = crowd.len();
+            radio.crowd.extend(crowd);
             drop(radio);
             let _ = events.send(Event::Drop);
             format!("a crowd of {told}; dropped to have them read")
