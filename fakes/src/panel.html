@@ -758,7 +758,6 @@
           <span class="gap"></span>
           <button type="button" id="drawer-pause">pause</button>
           <button type="button" id="drawer-clear">clear</button>
-          <button type="button" id="drawer-hide" aria-label="Hide the events">hide ▸</button>
         </div>
         <div class="log" id="drawer-log"><p class="empty">Nothing said yet.</p></div>
       </aside>
@@ -1983,7 +1982,6 @@
       $("clear").addEventListener("click", clearLogs);
       $("drawer-clear").addEventListener("click", clearLogs);
       $("toggle-drawer").addEventListener("click", () => setDrawer(!drawerOpen()));
-      $("drawer-hide").addEventListener("click", () => setDrawer(false));
 
       // The node, in its modal: its settings as forms made from its schema,
       // its channels by slot, and, for the rest, its file as JSON.
