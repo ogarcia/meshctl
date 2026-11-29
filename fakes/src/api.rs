@@ -909,4 +909,18 @@ pub fn router(fake: Shared) -> Router {
                 move || async move { ([(header::CONTENT_TYPE, "image/svg+xml")], icon) },
             ),
         )
+        // Leaflet, meshctl's own copy, for the panel's map of where it is.
+        .route(
+            "/leaflet.js",
+            axum::routing::get(|| async {
+                ([(header::CONTENT_TYPE, "text/javascript")], LEAFLET_JS)
+            }),
+        )
+        .route(
+            "/leaflet.css",
+            axum::routing::get(|| async { ([(header::CONTENT_TYPE, "text/css")], LEAFLET_CSS) }),
+        )
 }
+
+const LEAFLET_JS: &str = include_str!("../../web/vendor/leaflet-1.9.4/dist/leaflet.js");
+const LEAFLET_CSS: &str = include_str!("../../web/vendor/leaflet-1.9.4/dist/leaflet.css");

@@ -7,385 +7,643 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       :root {
-        color-scheme: light dark;
-        --bg: #f4f5f7;
-        --card: #ffffff;
-        --soft: #eef0f3;
-        --border: #d8dde3;
-        --text: #161b22;
-        --muted: #57606a;
-        --accent: #9a5b00;
-        --accent-soft: #9a5b0018;
-        --ok: #1a7f37;
-        --bad: #cf222e;
-        --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        color-scheme: dark light;
+        --bg: #0b0e12;
+        --panel: #0f1318;
+        --raise: #12171e;
+        --sunk: #0d1116;
+        --soft: #161c24;
+        --line: #1f262f;
+        --line2: #2c3540;
+        --text: #d3d9e0;
+        --dim: #a9b2bc;
+        --muted: #8a94a0;
+        --faint: #737d89;
+        --accent: #f0a63a;
+        --on-accent: #1a1206;
+        --accent-soft: #f0a63a1c;
+        --accent-line: #5a4318;
+        --ok: #7fd49a;
+        --bad: #ff8a80;
+        --warn: #f6d06e;
+        --rx: #7cc4e8;
+        --run: #d7a6f5;
+        --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
       }
-      @media (prefers-color-scheme: dark) {
+      @media (prefers-color-scheme: light) {
         :root {
-          --bg: #12161c;
-          --card: #1b222b;
-          --soft: #232c37;
-          --border: #2a3340;
-          --text: #e6edf3;
-          --muted: #9aa7b4;
-          --accent: #f0a63a;
-          --accent-soft: #f0a63a1f;
-          --ok: #3fb950;
-          --bad: #f85149;
+          --bg: #f6f7f9;
+          --panel: #ffffff;
+          --raise: #ffffff;
+          --sunk: #eef0f3;
+          --soft: #e9ecf0;
+          --line: #dfe3e8;
+          --line2: #c9cfd6;
+          --text: #161b22;
+          --dim: #3b444e;
+          --muted: #57606a;
+          --faint: #646c75;
+          --accent: #9a5b00;
+          --on-accent: #ffffff;
+          --accent-soft: #9a5b0016;
+          --accent-line: #d9b780;
+          --ok: #1a7f37;
+          --bad: #cf222e;
+          --warn: #7d5800;
+          --rx: #0b6e99;
+          --run: #8250df;
         }
       }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
+      html, body { height: 100%; }
       body {
         margin: 0;
         background: var(--bg);
         color: var(--text);
-        font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+        font: 13px/1.5 var(--mono);
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr);
+        height: 100dvh;
       }
       button, input, select, textarea { font: inherit; color: inherit; }
-      button {
+      button, a.button {
         cursor: pointer;
-        border: 1px solid var(--border);
-        background: var(--card);
-        border-radius: 8px;
-        padding: 6px 12px;
-      }
-      button:hover, a.button:hover { background: var(--soft); }
-      a.button {
-        border: 1px solid var(--border);
-        background: var(--card);
-        border-radius: 8px;
-        padding: 6px 12px;
-        color: inherit;
+        border: 1px solid var(--line2);
+        background: transparent;
+        border-radius: 4px;
+        padding: 5px 10px;
+        color: var(--text);
         text-decoration: none;
       }
-      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-      button.primary:hover { filter: brightness(1.08); }
+      button:hover, a.button:hover { background: var(--soft); }
+      button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+      button.primary:hover { filter: brightness(1.08); background: var(--accent); }
       button.danger { color: var(--bad); }
+      button:disabled { opacity: 0.4; cursor: default; }
       input, select, textarea {
         width: 100%;
-        border: 1px solid var(--border);
+        border: 1px solid var(--line2);
         background: var(--bg);
-        border-radius: 8px;
-        padding: 6px 8px;
+        border-radius: 4px;
+        padding: 5px 8px;
         min-width: 0;
       }
-      input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-      code, .mono { font-family: var(--mono); font-size: 13px; }
+      input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      kbd { font: inherit; color: var(--faint); }
+      .said { font-size: 12px; overflow-wrap: anywhere; color: var(--muted); }
+      .said.ok { color: var(--ok); }
+      .said.bad { color: var(--bad); }
+      .empty { color: var(--faint); padding: 16px; text-align: center; margin: 0; }
+      .hint { color: var(--faint); font-size: 12px; margin: 8px 2px 0; }
 
+      /* The header. */
       header {
-        position: sticky;
-        top: 0;
-        z-index: 10;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        padding: 8px 14px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+      }
+      header .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      header .icon { display: flex; color: var(--accent); }
+      header .icon svg { width: 22px; height: 22px; }
+      header .fake { font-weight: 700; color: var(--accent); }
+      header .sep { color: var(--faint); }
+      header #name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      header #node { color: var(--muted); }
+      .tag { padding: 1px 8px; border: 1px solid var(--line2); border-radius: 4px; color: var(--muted); white-space: nowrap; }
+      .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+      header .tools { margin-left: auto; display: flex; gap: 8px; }
+      #toggle-drawer[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+      #unseen { color: var(--accent); }
+
+      /* The frame: sections, the content, the drawer. */
+      .frame { display: flex; min-height: 0; }
+      nav.rail {
+        flex: 0 0 200px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 12px 8px;
+        border-right: 1px solid var(--line);
+        overflow-y: auto;
+      }
+      nav.rail [data-tab] {
         display: flex;
         align-items: center;
-        gap: 12px;
-        padding: 10px 16px;
-        background: var(--card);
-        border-bottom: 1px solid var(--border);
-      }
-      header .icon { display: flex; color: var(--accent); }
-      header .icon svg { width: 30px; height: 30px; }
-      header .who { min-width: 0; flex: 1; }
-      header .who b { display: block; font-size: 16px; }
-      header .who span { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      header .gap { flex: 1; }
-      .chip {
-        padding: 3px 8px;
-        border-radius: 999px;
-        background: var(--accent-soft);
-        color: var(--accent);
-        font-size: 12px;
-        font-weight: 600;
-        white-space: nowrap;
-      }
-      header a { color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 8px; }
-      header a:hover { background: var(--soft); color: var(--text); }
-
-      nav.tabs { display: flex; gap: 4px; padding: 12px 16px 0; border-bottom: 1px solid var(--border); }
-      nav.tabs button {
+        gap: 8px;
         border: 0;
-        border-bottom: 2px solid transparent;
-        border-radius: 0;
-        background: none;
-        padding: 8px 12px;
-        color: var(--muted);
-        font-weight: 600;
+        border-radius: 4px;
+        min-height: 36px;
+        padding: 6px 10px;
+        text-align: left;
+        color: var(--dim);
       }
-      nav.tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
-      nav.tabs .count { margin-left: 6px; }
-      main { padding: 16px; max-width: 1200px; margin: 0 auto; }
-      section[hidden] { display: none; }
+      nav.rail [data-tab] .key { color: var(--faint); }
+      nav.rail [data-tab] .label { flex: 1; }
+      nav.rail [data-tab] .short { display: none; }
+      nav.rail [data-tab] .count { color: var(--faint); font-size: 12px; }
+      nav.rail [data-tab][aria-selected="true"] { color: var(--accent); background: var(--soft); }
+      nav.rail [data-tab][aria-selected="true"] .key { color: var(--accent); }
+      .rail-runs { margin-top: 16px; padding: 10px 6px 0; border-top: 1px dashed var(--line2); display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+      .rail-runs .under { color: var(--faint); letter-spacing: 0.08em; font-size: 11px; }
+      .rail-runs .r { display: flex; gap: 6px; align-items: baseline; }
+      .rail-runs .r b { color: var(--accent); font-weight: 500; }
+      .rail-runs .r span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rail-runs .r button { border: 0; padding: 0 4px; color: var(--accent); font-size: 11px; }
+      #fold { margin-top: auto; border-style: dashed; color: var(--muted); }
+      body.folded nav.rail { flex-basis: 56px; padding: 10px 6px; }
+      body.folded nav.rail [data-tab] { flex-direction: column; gap: 0; justify-content: center; min-height: 48px; padding: 4px; }
+      body.folded nav.rail [data-tab] .key { font-weight: 700; color: inherit; }
+      body.folded nav.rail [data-tab] .label, body.folded nav.rail [data-tab] .count, body.folded .rail-runs { display: none; }
+      body.folded nav.rail [data-tab] .short { display: block; font-size: 9px; letter-spacing: 0.06em; color: var(--faint); }
 
-      .filter { max-width: 320px; margin-bottom: 12px; }
-      .bar .filter { margin-bottom: 0; }
+      main { flex: 1 1 auto; min-width: 0; overflow: auto; }
+      main > section { padding: 14px 16px; min-height: 100%; }
+      main > section#chats-tab { padding: 0; height: 100%; }
+
+      aside.drawer {
+        flex: 0 0 380px;
+        display: none;
+        flex-direction: column;
+        min-height: 0;
+        border-left: 1px solid var(--line);
+        background: var(--sunk);
+      }
+      body.drawer aside.drawer { display: flex; }
+      .drawer .head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+      .drawer .head .gap { flex: 1; }
+      .drawer .head button { padding: 2px 8px; font-size: 12px; }
+      .dot { color: var(--ok); }
+      .dot.bad { color: var(--bad); }
+
+      /* Logs: the drawer's, the Events section's. */
+      .log { display: flex; flex-direction: column; font-size: 12px; overflow-y: auto; min-height: 0; padding: 8px 12px; }
+      .drawer .log { flex: 1; }
+      .log > div { display: flex; gap: 10px; padding: 1px 0; }
+      .log time { color: var(--faint); flex: none; }
+      .log .text { overflow-wrap: anywhere; color: var(--text); }
+      .k-client { color: var(--rx) !important; }
+      .k-scenario, .k-start, .k-undo { color: var(--run) !important; }
+      .k-chat { color: var(--accent) !important; }
+      .k-node, .k-radio, .k-contact { color: var(--ok) !important; }
+      main > section#events { display: flex; flex-direction: column; height: 100%; padding-bottom: 0; }
+      #events .bar { margin-bottom: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+      #events .log { flex: 1; padding: 8px 0; font-size: 13px; }
+
+      /* The command line. */
+      .cmd { position: relative; border-top: 1px solid var(--line); background: var(--panel); }
+      .cmd form { display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
+      .cmd .prompt { color: var(--accent); font-weight: 700; }
+      .cmd input { border: 0; background: transparent; padding: 4px 0; flex: 1; }
+      .cmd input:focus { outline: none; }
+      .cmd .said { max-width: 45%; text-align: right; }
+      .cmd .keys { color: var(--faint); font-size: 12px; white-space: nowrap; }
+      #suggest {
+        position: absolute;
+        left: 14px;
+        bottom: calc(100% + 6px);
+        width: min(640px, calc(100% - 28px));
+        max-height: 50vh;
+        overflow-y: auto;
+        margin: 0;
+        padding: 4px 0;
+        list-style: none;
+        background: var(--raise);
+        border: 1px solid var(--line2);
+        border-radius: 6px;
+        box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+        z-index: 20;
+      }
+      #suggest li { display: flex; gap: 12px; padding: 5px 12px; cursor: pointer; }
+      #suggest li.on, #suggest li:hover { background: var(--soft); }
+      #suggest .use { color: var(--accent); flex: 0 0 auto; min-width: 170px; }
+      #suggest .what { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #suggest .undo { color: var(--ok); }
+      #suggest .undo.no { color: var(--faint); }
+
+      /* Bits shared by sections. */
+      .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+      .bar .gap { flex: 1; }
+      .find { display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 4px; background: var(--panel); }
+      .find::before { content: "/"; color: var(--accent); }
+      .find input { border: 0; background: transparent; padding: 5px 0; }
+      .find input:focus { outline: none; }
+      .find:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .bar .find { flex: 1 1 240px; max-width: 420px; }
       .bar select { width: auto; }
-      #seen-dialog { width: min(560px, calc(100vw - 32px)); }
+      .under { color: var(--faint); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
       .selbar {
         position: sticky;
-        top: var(--below-header, 58px);
+        top: 0;
         z-index: 5;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
-        margin-bottom: 10px;
-        padding: 8px 10px;
-        border: 1px solid var(--accent);
-        border-radius: 10px;
-        background: var(--card);
+        gap: 6px 10px;
+        margin: 0 -16px 0;
+        padding: 6px 16px;
+        background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+        border-block: 1px solid var(--accent-line);
       }
-      .selbar.idle { border-color: var(--border); color: var(--muted); }
-      .hint { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+      .selbar button { border: 0; padding: 3px 6px; }
+      .selbar .gap { flex: 1; }
+      .selbar.idle { background: var(--bg); border-color: var(--line); color: var(--muted); }
       [data-pick] { cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
       [data-pick].fixed { cursor: default; opacity: 0.6; }
-      tr.picked td { background: var(--accent-soft); }
-      tr.focused td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-      .node-card.picked { border-color: var(--accent); background: var(--accent-soft); }
-      .node-card.focused { box-shadow: inset 3px 0 0 var(--accent); }
-      #nodes:focus { outline: none; }
-      #nodes:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
-      .fields.bulk { grid-template-columns: auto minmax(0, 1fr); align-items: end; }
-      .fields.bulk > label.check { flex-direction: row; align-items: center; gap: 6px; align-self: center; color: var(--muted); font-size: 12px; }
-      .chats { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
-      .chat-list .bar { margin-bottom: 8px; }
-      .chat-items { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow-y: auto; padding: 2px; }
-      .chat-items:focus { outline: none; }
-      .chat-item { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; }
-      .chat-item .top { display: flex; gap: 8px; align-items: baseline; }
-      .chat-item .top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .chat-item small { color: var(--muted); font-size: 12px; }
-      .chat-item .last { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .chat-item.picked { border-color: var(--accent); background: var(--accent-soft); }
-      .chat-item.focused { box-shadow: inset 3px 0 0 var(--accent); }
-      .chat-pane { background: var(--card); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; min-height: 60vh; max-height: 75vh; }
-      .chat-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-      .chat-head h3 { margin: 0; flex: 1; font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
-      .chat-head small { color: var(--muted); }
-      .chat-head .back { display: none; }
-      .messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-      .bubble { max-width: 75%; align-self: flex-start; background: var(--soft); border-radius: 12px; padding: 6px 10px; }
-      .bubble.out { align-self: flex-end; background: var(--accent-soft); }
-      .bubble .who { font-size: 12px; font-weight: 600; color: var(--accent); }
-      .bubble .text { white-space: pre-wrap; overflow-wrap: anywhere; }
-      .bubble .meta { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 11px; margin-top: 2px; }
-      .bubble .meta button { padding: 0 6px; font-size: 11px; border-radius: 6px; }
-      .bubble .quote { border-left: 3px solid var(--border); padding-left: 6px; color: var(--muted); font-size: 12px; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .reaction { align-self: flex-start; font-size: 12px; color: var(--muted); }
-      .reaction.out { align-self: flex-end; }
-      .composer { border-top: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
-      .composer .row { display: flex; gap: 8px; align-items: center; }
-      .composer .row select, .composer .row input.sender-name { width: auto; max-width: 50%; }
-      .composer .replying { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-      .composer .replying button { padding: 0 6px; font-size: 11px; }
-      h2.section { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 4px 2px 8px; }
-      h2.section:not(:first-child) { margin-top: 20px; }
-      .runs { display: flex; flex-direction: column; gap: 6px; }
-      .run { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
-      .run .what { flex: 1; min-width: 0; }
-      .run .what code { color: var(--accent); }
-      .run .what small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-      .action .undo { font-size: 12px; color: var(--muted); }
-      .action .undo b { color: var(--text); font-weight: 600; }
-      .radio-form { max-height: none; margin-top: 4px; padding: 12px; }
-      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-      .node-card { display: flex; flex-direction: column; gap: 6px; }
-      .node-card .top { display: flex; align-items: baseline; gap: 8px; }
-      .node-card .top b { overflow-wrap: anywhere; }
-      .node-card .short { color: var(--muted); font: 12px var(--mono); }
-      .node-card .id, .node-card .place { color: var(--muted); font-size: 12px; }
-      .node-card .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-      .node-card .chip { background: var(--soft); color: var(--text); font-weight: 500; }
-      #nodes-tab .bar { flex-wrap: wrap; }
-      @media (max-width: 640px) {
-        #nodes-tab .bar .filter { max-width: none; flex: 1 1 100%; }
-        #nodes-tab .bar .gap { display: none; }
+
+      /* Scenarios: a list, the one picked, those set up. */
+      .scenarios { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+      .scn-list { flex: 1 1 280px; max-width: 340px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+      .scn-items { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+      .scn-items button {
+        display: flex;
+        width: 100%;
+        gap: 10px;
+        align-items: center;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+        min-height: 40px;
+        padding: 6px 12px;
+        text-align: left;
       }
-      .actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-      .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
-      .action { display: flex; flex-direction: column; gap: 8px; }
-      .action h3 { margin: 0; font: 600 14px var(--mono); color: var(--accent); }
-      .action p { margin: 0; color: var(--muted); font-size: 13px; }
-      .action .args { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-      .action label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
-      .action label.wide { grid-column: 1 / -1; }
-      .action .foot { display: flex; align-items: center; gap: 8px; margin-top: auto; }
-      .action .said { font-size: 12px; overflow-wrap: anywhere; }
-      .said.ok { color: var(--ok); }
-      .said.bad { color: var(--bad); }
+      .scn-items button:last-child { border-bottom: 0; }
+      .scn-items .name { min-width: 104px; }
+      .scn-items .what { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .scn-items .u { color: var(--ok); }
+      .scn-items .u.no { color: var(--faint); }
+      .scn-items button[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+      .scn-items button[aria-current="true"] .name { color: var(--accent); }
+      .scn-main { flex: 999 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+      .scn-form { padding: 16px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); display: flex; flex-direction: column; gap: 12px; }
+      .scn-form .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+      .scn-form h2 { margin: 0; font-size: 20px; color: var(--accent); }
+      .scn-form .usage { color: var(--muted); }
+      .scn-form p { margin: 0; color: var(--dim); max-width: 78ch; }
+      .scn-form .args { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+      .scn-form .args label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; flex: 0 1 180px; }
+      .scn-form .args label.wide { flex: 1 1 100%; }
+      .scn-form .args input, .scn-form .args select { min-height: 36px; font-size: 14px; color: var(--text); }
+      .scn-form .go { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      .scn-form .go button.primary { min-height: 40px; padding: 0 18px; }
+      .scn-form .undo { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 8px 10px; border: 1px dashed var(--line2); border-radius: 4px; font-size: 12px; color: var(--muted); }
+      .scn-form .undo b { color: var(--ok); font-weight: 500; }
+      .scn-form .undo b.no { color: var(--faint); }
+      .scn-form .undo code { margin-left: auto; color: var(--faint); font: inherit; overflow-wrap: anywhere; }
+      .runs { display: flex; flex-direction: column; gap: 6px; }
+      .run { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; }
+      .run time { color: var(--faint); }
+      .run .line { color: var(--accent); min-width: 130px; }
+      .run .said-it { flex: 1; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+      .run button { padding: 2px 10px; }
 
-      .state { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-bottom: 16px; }
-      .state div { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
-      .state dt { color: var(--muted); font-size: 12px; }
-      .state dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-      .table { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
-      table { border-collapse: collapse; width: 100%; font-size: 13px; }
-      th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-      th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
-      tr:last-child td { border-bottom: 0; }
+      /* Nodes. */
+      .table { overflow-x: auto; }
+      table { border-collapse: collapse; width: 100%; }
+      th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      th { color: var(--faint); font-weight: 400; position: sticky; top: 0; background: var(--bg); }
+      td.dim { color: var(--muted); }
+      tr.picked td { background: var(--accent-soft); }
+      tr.focused td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+      tr:hover td { background: var(--soft); }
+      tr.picked:hover td { background: var(--accent-soft); }
+      #nodes:focus { outline: none; }
+      #nodes:focus-visible { outline: 1px dashed var(--line2); outline-offset: 2px; }
+      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; padding-top: 10px; }
+      .node-card { display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+      .node-card .top { display: flex; align-items: baseline; gap: 8px; }
+      .node-card .top b { overflow-wrap: anywhere; font-weight: 500; }
+      .node-card .short, .node-card .id, .node-card .place { color: var(--muted); font-size: 12px; }
+      .node-card .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+      .node-card.picked { border-color: var(--accent); background: var(--accent-soft); }
+      .node-card.focused { box-shadow: inset 2px 0 0 var(--accent); }
 
-      .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
-      .bar .gap { flex: 1; }
-      .log { background: var(--card); border: 1px solid var(--border); border-radius: 12px; max-height: 70vh; overflow-y: auto; }
-      .log div { display: flex; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--border); }
-      .log div:last-child { border-bottom: 0; }
-      .log time { color: var(--muted); font: 12px var(--mono); flex: none; }
-      .log span { font: 13px var(--mono); overflow-wrap: anywhere; }
-      .empty { color: var(--muted); padding: 16px; text-align: center; }
+      /* Chats: the conversations where the sections were, then one open. */
+      .chats { display: grid; grid-template-columns: 236px minmax(0, 1fr); height: 100%; min-height: 0; }
+      .chat-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--sunk); }
+      .chat-list .top { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+      .chat-list .top .row { display: flex; gap: 6px; align-items: center; }
+      .chat-list .top .row .gap { flex: 1; }
+      .chat-list .selbar { margin: 0; padding: 4px 10px; font-size: 12px; }
+      .chat-items { flex: 1; overflow-y: auto; padding: 4px 0 10px; }
+      .chat-items:focus { outline: none; }
+      .chat-items .under { padding: 10px 14px 4px; }
+      .chat-item { display: flex; flex-direction: column; padding: 6px 14px; }
+      .chat-item .t { display: flex; gap: 8px; align-items: baseline; }
+      .chat-item .t b { flex: 1; min-width: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+      .chat-item .t small { color: var(--faint); font-size: 11px; }
+      .chat-item .last { color: var(--faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .chat-item:hover { background: var(--soft); }
+      .chat-item.picked { background: var(--accent-soft); }
+      .chat-item.picked .t b { color: var(--text); }
+      .chat-item.open { box-shadow: inset 2px 0 0 var(--accent); }
+      .chat-item.open .t b { color: var(--text); }
+      .chat-item.focused { outline: 1px dashed var(--line2); outline-offset: -1px; }
+      .chat-pane { display: flex; flex-direction: column; min-height: 0; }
+      .chat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+      .chat-head h3 { margin: 0; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+      .chat-head small { color: var(--faint); flex: 1; }
+      .chat-head .back { display: none; }
+      .messages { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; }
+      .line { display: flex; gap: 10px; padding: 2px 6px; margin: 0 -6px; border-radius: 3px; align-items: baseline; }
+      .line:hover { background: var(--soft); }
+      .line time { color: var(--faint); flex: none; }
+      .line .st { width: 1.2em; text-align: center; flex: none; color: var(--faint); }
+      .line .st.delivered { color: var(--ok); }
+      .line .st.failed { color: var(--bad); }
+      .line .nick { flex: 0 0 140px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .line .bar-v { color: var(--line2); flex: none; }
+      .line .text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .line .text .q { color: var(--faint); }
+      .line.reaction .text { color: var(--muted); }
+      .line .acts { display: flex; gap: 2px; visibility: hidden; flex: none; }
+      .line:hover .acts, .line:focus-within .acts { visibility: visible; }
+      .line .acts button { border: 0; padding: 0 5px; font-size: 12px; }
+      .composer { border-top: 1px solid var(--line); background: var(--panel); padding: 6px 16px 10px; display: flex; flex-direction: column; gap: 4px; }
+      .composer .replying { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+      .composer .replying button { border: 0; padding: 0 6px; }
+      .composer .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .composer .as { display: flex; align-items: center; gap: 6px; padding: 0 0 0 8px; border: 1px solid var(--accent-line); border-radius: 4px; background: var(--accent-soft); color: var(--muted); }
+      .composer .as select { width: auto; max-width: 220px; border: 0; background: transparent; color: var(--accent); }
+      .composer input.sender-name { width: 160px; }
+      .composer .prompt { color: var(--accent); font-weight: 700; }
+      .composer input.text { flex: 1 1 240px; min-height: 34px; border: 0; background: transparent; }
+      .composer input.text:focus { outline: none; }
 
+      /* State. */
+      .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+      .tile { padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); display: flex; flex-direction: column; gap: 2px; }
+      .tile .k { color: var(--faint); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+      .tile .v { font-size: 26px; font-weight: 700; line-height: 1.2; color: var(--text); }
+      .tile .v small { font-size: 13px; font-weight: 400; color: var(--muted); }
+      .tile .meter { height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; margin-top: 4px; }
+      .tile .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+      .tile.ok .v { color: var(--ok); }
+      .state-grid { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
+      .state-grid > form { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+      .state-grid > form.where { flex: 2 1 460px; }
+      .state-grid h3 { margin: 0; font-size: 13px; color: var(--accent); }
+      .state-grid .id { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+      #map { height: 300px; border: 1px solid var(--line); border-radius: 4px; background: var(--sunk); }
+      .leaflet-container { font: 12px var(--mono); background: var(--sunk); }
+      .leaflet-control-attribution { font-size: 10px; }
+      .here-mark { width: 18px !important; height: 18px !important; margin: -9px 0 0 -9px !important; border-radius: 50%; background: var(--accent); border: 3px solid var(--panel); box-shadow: 0 0 0 2px var(--accent); cursor: grab; }
+      @media (prefers-color-scheme: dark) {
+        .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6); }
+      }
+      .fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      details.all > summary { cursor: pointer; color: var(--muted); margin-bottom: 10px; }
+      .state { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+      .state div { padding: 8px 12px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 0 -1px -1px 0; }
+      .state dt { color: var(--faint); font-size: 11px; }
+      .state dd { margin: 0; overflow-wrap: anywhere; }
+      .card { background: var(--panel); border: 1px solid var(--line2); border-radius: 6px; padding: 14px; }
+
+      /* Dialogs and forms. */
       dialog {
         width: min(860px, calc(100vw - 32px));
         max-height: calc(100vh - 32px);
         padding: 0;
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        background: var(--card);
+        border: 1px solid var(--line2);
+        border-radius: 6px;
+        background: var(--panel);
         color: var(--text);
       }
-      dialog::backdrop { background: rgb(0 0 0 / 0.45); }
-      dialog .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
-      dialog .head h2 { margin: 0; font-size: 16px; flex: 1; }
-      dialog nav.tabs { padding-top: 4px; }
+      dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+      dialog .head { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+      dialog .head h2 { margin: 0; font-size: 14px; flex: 1; color: var(--accent); }
+      dialog nav.tabs { display: flex; gap: 0; padding: 0 12px; border-bottom: 1px solid var(--line); }
+      dialog nav.tabs button { border: 0; border-radius: 0; padding: 8px 12px; color: var(--muted); }
+      dialog nav.tabs button[aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
       dialog .body { padding: 16px; }
-      dialog textarea { height: 50vh; font: 13px/1.4 var(--mono); resize: vertical; }
-      dialog .foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-      dialog .foot .gap { flex: 1; }
-      dialog .check { display: flex; align-items: center; gap: 6px; width: auto; }
-      dialog .check input { width: auto; }
+      dialog textarea { height: 50vh; font: 12px/1.4 var(--mono); resize: vertical; }
+      .foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+      .foot .gap { flex: 1; }
+      .check { display: flex; align-items: center; gap: 6px; width: auto; }
+      .check input { width: auto; }
+      #seen-dialog { width: min(560px, calc(100vw - 32px)); }
       .slots { display: flex; flex-direction: column; gap: 8px; }
-      .slot { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+      .slot { border: 1px solid var(--line); border-radius: 4px; padding: 10px; }
       .slot summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
       .slot summary::-webkit-details-marker { display: none; }
-      .slot summary .n { font: 600 13px var(--mono); color: var(--muted); width: 1.5em; }
+      .slot summary .n { font-weight: 700; color: var(--accent); width: 1.5em; }
       .slot summary .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-      .slot summary small, .what small { color: var(--muted); }
+      .slot summary small, .what small { color: var(--faint); }
       .slot[open] summary { margin-bottom: 10px; }
-      .link { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+      .link { border: 1px solid var(--line); border-radius: 4px; padding: 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
       .link .row { display: flex; gap: 8px; }
-      .link h3, .form h3 { margin: 0; font-size: 14px; }
+      .link h3, .form h3 { margin: 0; font-size: 13px; color: var(--accent); }
       .link p, .form p.help { margin: 0; color: var(--muted); font-size: 12px; }
       .split { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
-      .sections { display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow-y: auto; }
-      .sections button { text-align: left; border: 0; background: none; padding: 6px 10px; color: var(--muted); }
-      .sections button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-      .sections .under { margin: 8px 10px 2px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+      .sections { display: flex; flex-direction: column; gap: 1px; max-height: 60vh; overflow-y: auto; }
+      .sections button { text-align: left; border: 0; padding: 5px 10px; color: var(--muted); }
+      .sections button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); }
+      .sections .under { margin: 8px 10px 2px; }
       /* Room for the focus ring, which the scrolling box would cut. */
       .form { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; padding: 4px 6px 4px 4px; }
+      .radio-form { max-height: none; padding: 14px; }
       .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
       .fields label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
       .fields label.wide, .fields fieldset { grid-column: 1 / -1; }
-      .fields label.toggle { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
-      .fields label.toggle input { width: auto; }
-      .fields fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 10px; margin: 0; }
+      .fields label.toggle { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; grid-column: 1 / -1; }
+      .fields label.toggle input { width: auto; flex: none; }
+      .fields fieldset { border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px 10px; margin: 0; }
       .fields legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
-      .fields textarea { height: 5em; font: 13px/1.4 var(--mono); }
+      .fields textarea { height: 5em; font: 12px/1.4 var(--mono); }
+      .fields.bulk { grid-template-columns: auto minmax(0, 1fr); align-items: end; }
+      .fields.bulk > label.check { flex-direction: row; align-items: center; gap: 6px; align-self: center; color: var(--muted); font-size: 12px; }
       #section-pick { display: none; }
       #node-json { height: 50vh; }
 
-      button:disabled { opacity: 0.45; cursor: default; }
-      @media (max-width: 640px) {
-        header { gap: 8px; padding: 10px 12px; }
-        header #clients { display: none; }
-        main { padding: 12px; }
-        .action .args { grid-template-columns: minmax(0, 1fr); }
-        .split { grid-template-columns: minmax(0, 1fr); }
+      /* A small screen: sections across the top, the drawer over all. */
+      @media (max-width: 900px) {
+        header { padding: 8px 12px; gap: 6px 10px; }
+        header { flex-wrap: nowrap; }
+        header .tags, header .fake, header .sep, header kbd, header #node { display: none; }
+        header .who { flex: 1; }
+        header .tools { gap: 6px; }
+        header .tools > * { padding: 4px 8px; }
+        .frame { flex-direction: column; position: relative; }
+        nav.rail, body.folded nav.rail { flex: none; flex-direction: row; overflow-x: auto; padding: 4px 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+        nav.rail [data-tab], body.folded nav.rail [data-tab] { flex-direction: row; gap: 6px; min-height: 40px; padding: 4px 10px; white-space: nowrap; }
+        body.folded nav.rail [data-tab] .label { display: inline; }
+        body.folded nav.rail [data-tab] .short, nav.rail [data-tab] .key, nav.rail [data-tab] .count, .rail-runs, #fold { display: none !important; }
+        main { flex: 1; min-height: 0; }
+        main > section { padding: 12px; }
+        .selbar { margin: 0 -12px; padding: 6px 12px; }
+        aside.drawer { position: absolute; inset: 0; z-index: 15; border-left: 0; }
+        .cmd .keys { display: none; }
+        .scn-list { max-width: none; }
         .chats { grid-template-columns: minmax(0, 1fr); }
         .chats.open .chat-list { display: none; }
         .chats:not(.open) .chat-pane { display: none; }
+        .chat-list { border-right: 0; }
         .chat-head .back { display: inline-block; }
-        .chat-pane { max-height: none; min-height: 70vh; }
-        .bubble { max-width: 88%; }
-        .composer .row { flex-wrap: wrap; }
-        .composer .row select, .composer .row input.sender-name { flex: 1 1 40%; max-width: none; }
-        .composer .row input.text { flex: 1 1 60%; }
+        .line { flex-wrap: wrap; gap: 2px 8px; }
+        .line .nick { flex: 0 1 auto; text-align: left; }
+        .line .bar-v { display: none; }
+        .line .text { flex: 1 1 100%; }
+        .line .acts { display: none; flex-basis: 100%; }
+        .line:focus-within .acts { display: flex; }
+        .line:focus { outline: none; background: var(--soft); }
+        .split { grid-template-columns: minmax(0, 1fr); }
         .sections { display: none; }
         #section-pick { display: block; }
         .fields { grid-template-columns: minmax(0, 1fr); }
+        .fields.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
     </style>
   </head>
   <body>
     <header>
-      <span class="icon" aria-hidden="true">$icon</span>
-      <div class="who"><b id="name">$name</b><span id="node">…</span></div>
-      <span class="chip" id="clients">…</span>
-      <button type="button" id="open-node">Node</button>
-      <a href="/docs">API</a>
+      <div class="who">
+        <span class="icon" aria-hidden="true">$icon</span>
+        <span class="fake">$name</span>
+        <span class="sep">/</span>
+        <span id="name">…</span>
+        <span id="node"></span>
+      </div>
+      <div class="tags">
+        <span class="tag ok" id="clients">…</span>
+      </div>
+      <div class="tools">
+        <button type="button" id="open-node">node <kbd>[n]</kbd></button>
+        <a class="button" href="/docs">/docs ↗</a>
+        <button type="button" id="toggle-drawer" aria-pressed="false" aria-controls="drawer">events <span id="unseen" hidden></span> <kbd>[`]</kbd></button>
+      </div>
     </header>
-    <nav class="tabs" role="tablist" id="tabs">
-      <button role="tab" data-tab="actions" aria-selected="true">Scenarios</button>
-      <button role="tab" data-tab="nodes-tab" aria-selected="false">Nodes</button>
-      <button role="tab" data-tab="chats-tab" aria-selected="false">Chats</button>
-      <button role="tab" data-tab="state" aria-selected="false">State</button>
-      <button role="tab" data-tab="events" aria-selected="false">Events<span class="chip count" id="unseen" hidden></span></button>
-    </nav>
-    <main>
-      <section id="actions">
-        <h2 class="section">Set up</h2>
-        <p class="said" id="runs-said"></p>
-        <div class="runs" id="runs"><p class="empty">None set up.</p></div>
-        <h2 class="section">Scenarios</h2>
-        <p class="hint">Each brings what it needs, nodes of its own among it, and counts on nothing the radio has.</p>
-        <input class="filter" id="filter" type="search" placeholder="Filter scenarios" aria-label="Filter scenarios" />
-        <div class="actions" id="action-list"></div>
-      </section>
-      <section id="nodes-tab" hidden>
-        <div class="bar">
-          <input class="filter" id="node-filter" type="search" placeholder="Filter nodes" aria-label="Filter nodes" />
-          <select id="node-origin" aria-label="Where they come from">
-            <option value="">Every node</option>
-            <option value="made">Made here</option>
-            <option value="crowd">The crowd's</option>
-            <option value="contact">A client's contacts</option>
-          </select>
-          <span class="gap"></span>
-          <span class="said" id="nodes-said"></span>
-          <button type="button" class="primary" id="add-node">Add node</button>
-        </div>
-        <div class="selbar" id="node-selbar">
-          <b id="node-picked"></b>
-          <button type="button" id="node-edit">Edit</button>
-          <button type="button" class="danger" id="node-forget">Forget</button>
-          <button type="button" id="node-clear">Clear</button>
-          <span class="said" id="node-progress"></span>
-        </div>
-        <div class="table" id="nodes"></div>
-        <p class="hint" id="node-hint"></p>
-      </section>
-      <section id="chats-tab" hidden>
-        <div class="chats">
-          <div class="chat-list">
-            <div class="bar">
-              <button type="button" class="primary" id="new-chat">New chat</button>
-              <span class="gap"></span>
-              <span class="said" id="chats-said"></span>
+
+    <div class="frame">
+      <nav class="rail" role="tablist" id="tabs" aria-label="Sections">
+        <button role="tab" data-tab="actions" aria-selected="true"><span class="key">1</span><span class="label">scenarios</span><span class="short">SCN</span><span class="count" id="count-scenarios"></span></button>
+        <button role="tab" data-tab="nodes-tab" aria-selected="false"><span class="key">2</span><span class="label">nodes</span><span class="short">NOD</span><span class="count" id="count-nodes"></span></button>
+        <button role="tab" data-tab="chats-tab" aria-selected="false"><span class="key">3</span><span class="label">chats</span><span class="short">CHT</span><span class="count" id="count-chats"></span></button>
+        <button role="tab" data-tab="state" aria-selected="false"><span class="key">4</span><span class="label">state</span><span class="short">STA</span><span class="count"></span></button>
+        <button role="tab" data-tab="events" aria-selected="false"><span class="key">5</span><span class="label">events</span><span class="short">EVT</span><span class="count" id="count-events"></span></button>
+        <div class="rail-runs" id="rail-runs" hidden></div>
+        <button type="button" id="fold" aria-label="Fold the sections" title="Fold the sections">«</button>
+      </nav>
+
+      <main>
+        <section id="actions">
+          <div class="scenarios">
+            <div class="scn-list">
+              <label class="find"><input id="filter" type="search" placeholder="filter scenarios" aria-label="Filter scenarios" /></label>
+              <div class="scn-items" id="action-list"></div>
+              <p class="hint">Each brings what it needs, nodes of its own among it, and counts on nothing the radio has.</p>
             </div>
-            <div class="selbar idle" id="chat-selbar">
-              <b id="chat-picked">Nothing picked</b>
-              <button type="button" class="danger" id="chat-forget" disabled>Forget</button>
-              <button type="button" id="chat-clear" disabled>Clear</button>
+            <div class="scn-main">
+              <form class="scn-form" id="scenario" novalidate></form>
+              <div class="runs-box">
+                <div class="bar"><span class="under" id="runs-title">set up</span><span class="gap"></span><span class="said" id="runs-said"></span></div>
+                <div class="runs" id="runs"><p class="empty">None set up.</p></div>
+              </div>
             </div>
-            <div class="chat-items" id="chat-items"></div>
           </div>
-          <div class="chat-pane" id="chat-pane">
-            <p class="empty">Pick a conversation, or start one.</p>
+        </section>
+        <section id="nodes-tab" hidden>
+          <div class="bar">
+            <label class="find"><input id="node-filter" type="search" placeholder="filter nodes" aria-label="Filter nodes" /></label>
+            <select id="node-origin" aria-label="Where they come from">
+              <option value="">every node</option>
+              <option value="made">made here</option>
+              <option value="crowd">the crowd's</option>
+              <option value="contact">a client's contacts</option>
+            </select>
+            <span class="said" id="nodes-said"></span>
+            <span class="gap"></span>
+            <button type="button" class="primary" id="add-node">+ add</button>
           </div>
-        </div>
-      </section>
-      <section id="state" hidden>
-        <dl class="state" id="radio"></dl>
-        <form class="card form radio-form" id="radio-form" novalidate hidden></form>
-      </section>
-      <section id="events" hidden>
-        <div class="bar">
-          <button type="button" id="pause">Pause</button>
-          <button type="button" id="clear">Clear</button>
+          <div class="selbar" id="node-selbar">
+            <b id="node-picked"></b>
+            <button type="button" id="node-edit">[e] edit</button>
+            <button type="button" class="danger" id="node-forget">[del] forget</button>
+            <button type="button" id="node-clear">[esc] clear</button>
+            <span class="said" id="node-progress"></span>
+          </div>
+          <div class="table" id="nodes"></div>
+          <p class="hint" id="node-hint"></p>
+        </section>
+        <section id="chats-tab" hidden>
+          <div class="chats">
+            <div class="chat-list">
+              <div class="top">
+                <label class="find"><input id="chat-find" type="search" placeholder="find chat  ctrl+k" aria-label="Find a conversation" /></label>
+                <div class="row">
+                  <button type="button" id="new-chat">+ new chat</button>
+                  <span class="gap"></span>
+                  <span class="said" id="chats-said"></span>
+                </div>
+              </div>
+              <div class="selbar idle" id="chat-selbar">
+                <b id="chat-picked">nothing picked</b>
+                <span class="gap"></span>
+                <button type="button" class="danger" id="chat-forget" disabled>forget</button>
+                <button type="button" id="chat-clear" disabled>clear</button>
+              </div>
+              <div class="chat-items" id="chat-items"></div>
+            </div>
+            <div class="chat-pane" id="chat-pane">
+              <p class="empty">Pick a conversation, or start one.</p>
+            </div>
+          </div>
+        </section>
+        <section id="state" hidden>
+          <div class="tiles" id="tiles"></div>
+          <div class="state-grid">
+            <form class="card who" id="who-form" novalidate></form>
+            <form class="card where" id="where-form" novalidate>
+              <h3>where it is</h3>
+              <div id="map" aria-label="Where it is, on a map; click to move it"></div>
+              <div class="fields three" id="where-fields"></div>
+              <p class="hint">Click the map, or drag the mark, to move it; then save.</p>
+              <div class="foot"><button type="submit" class="primary">save</button><span class="said" id="where-said"></span></div>
+            </form>
+            <form class="card form radio-form" id="radio-form" novalidate hidden></form>
+          </div>
+          <details class="all">
+            <summary>everything it says</summary>
+            <dl class="state" id="radio"></dl>
+          </details>
+        </section>
+        <section id="events" hidden>
+          <div class="bar">
+            <button type="button" id="pause">pause</button>
+            <button type="button" id="clear">clear</button>
+            <span class="gap"></span>
+            <span class="said" id="stream"></span>
+          </div>
+          <div class="log" id="log"><p class="empty">Nothing said yet.</p></div>
+        </section>
+      </main>
+
+      <aside class="drawer" id="drawer" aria-label="Events">
+        <div class="head">
+          <span class="dot" id="drawer-dot">●</span>
+          <span>events</span>
           <span class="gap"></span>
-          <span class="said" id="stream"></span>
+          <button type="button" id="drawer-pause">pause</button>
+          <button type="button" id="drawer-clear">clear</button>
+          <button type="button" id="drawer-hide" aria-label="Hide the events">hide ▸</button>
         </div>
-        <div class="log" id="log"><p class="empty">Nothing said yet.</p></div>
-      </section>
-    </main>
+        <div class="log" id="drawer-log"><p class="empty">Nothing said yet.</p></div>
+      </aside>
+    </div>
+
+    <div class="cmd">
+      <ul id="suggest" role="listbox" aria-label="Commands" hidden></ul>
+      <form id="cmd" autocomplete="off">
+        <label class="prompt" for="cmd-line">fake&gt;</label>
+        <input id="cmd-line" type="text" spellcheck="false" placeholder="a scenario and what it takes, undo <run>, help" aria-describedby="cmd-said" />
+        <span class="said" id="cmd-said" aria-live="polite"></span>
+        <span class="keys">tab complete · ↑ history · : here</span>
+      </form>
+    </div>
 
     <dialog id="seen-dialog" aria-labelledby="seen-title">
       <div class="head">
@@ -399,13 +657,13 @@
 
     <dialog id="node-dialog" aria-labelledby="node-title">
       <div class="head">
-        <h2 id="node-title">The node</h2>
+        <h2 id="node-title">the node</h2>
         <button type="button" id="close-node" aria-label="Close">✕</button>
       </div>
       <nav class="tabs" role="tablist" id="node-tabs">
-        <button role="tab" data-tab="settings" aria-selected="true">Settings</button>
-        <button role="tab" data-tab="channels" aria-selected="false">Channels</button>
-        <button role="tab" data-tab="advanced" aria-selected="false">Advanced</button>
+        <button role="tab" data-tab="settings" aria-selected="true">settings</button>
+        <button role="tab" data-tab="channels" aria-selected="false">channels</button>
+        <button role="tab" data-tab="advanced" aria-selected="false">advanced</button>
       </nav>
       <div class="body">
         <section id="settings">
@@ -421,11 +679,11 @@
             <p>Every channel on, in order, and the LoRa settings, as the apps share them. It carries the keys.</p>
             <div class="row">
               <input id="link-url" readonly aria-label="The link" />
-              <button type="button" id="link-copy">Copy</button>
+              <button type="button" id="link-copy">copy</button>
             </div>
             <div class="row">
               <input id="link-new" placeholder="https://meshtastic.org/e/#…" aria-label="A link to set" />
-              <button type="button" class="primary" id="link-set">Set</button>
+              <button type="button" class="primary" id="link-set">set</button>
             </div>
             <span class="said" id="link-said"></span>
           </div>
@@ -434,12 +692,12 @@
         <section id="advanced" hidden>
           <textarea id="node-json" spellcheck="false" aria-label="The node, in its file's shape"></textarea>
           <div class="foot">
-            <label class="check"><input type="checkbox" id="secrets" /> Show secrets</label>
+            <label class="check"><input type="checkbox" id="secrets" /> show secrets</label>
             <span class="said" id="node-said"></span>
             <span class="gap"></span>
-            <a class="button" href="/node.toml" download>Download TOML</a>
-            <button type="button" id="reload-node">Reload</button>
-            <button type="button" class="primary" id="apply-node">Apply</button>
+            <a class="button" href="/node.toml" download>download TOML</a>
+            <button type="button" id="reload-node">reload</button>
+            <button type="button" class="primary" id="apply-node">apply</button>
           </div>
         </section>
       </div>
@@ -453,6 +711,11 @@
         node.append(...children);
         return node;
       };
+      const said = (box, ok, text) => {
+        box.className = `said ${ok ? "ok" : "bad"}`;
+        box.textContent = text;
+      };
+      const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
       // What the API says, or the error it gives, as an Error.
       async function api(path, options = {}) {
@@ -482,7 +745,17 @@
         return show;
       }
 
-      // Actions: a card each, its fields by its arguments' kinds.
+      // A viewer's own conveniences, kept in the browser if it lets.
+      const kept = {
+        get(key) { try { return localStorage.getItem(`fake.${key}`); } catch { return null; } },
+        set(key, value) { try { localStorage.setItem(`fake.${key}`, value); } catch {} },
+      };
+
+      // Scenarios: a list, the one picked as a form, those set up to undo.
+      let scenarios = [];
+      let pickedScenario = null;
+      let runs = [];
+
       function field(arg) {
         let input;
         if (arg.type === "slot" || arg.type === "choice") {
@@ -511,122 +784,176 @@
       function value({ arg, input }) {
         const raw = input.value.trim();
         if (raw === "") return undefined;
+        return typed(arg, arg.type === "text" ? input.value : raw);
+      }
+      function typed(arg, raw) {
         if (arg.type === "slot" || arg.type === "integer") return parseInt(raw, 10);
         if (arg.type === "decimal") return parseFloat(raw);
-        return arg.type === "text" ? input.value : raw;
+        return raw;
       }
 
-      // Scenarios: each a card to set it up; those set up, to undo.
+      async function setUp(name, given) {
+        const done = await api(`/scenarios/${name}`, { method: "POST", body: JSON.stringify(given) });
+        loadRuns().catch(() => {});
+        return done;
+      }
+      async function undoRun(id) {
+        const run = runs.find((r) => r.id === id);
+        const done = await api(`/scenarios/runs/${id}`, { method: "DELETE" });
+        loadRuns().catch(() => {});
+        if (!$("nodes-tab").hidden) loadNodes().catch(() => {});
+        return `${run ? run.line : `#${id}`}: ${done.said}`;
+      }
+
       async function loadRuns() {
-        const runs = await api("/scenarios/runs");
-        const box = $("runs");
-        if (!runs.length) {
-          box.replaceChildren(el("p", { className: "empty", textContent: "None set up." }));
-          return;
-        }
-        box.replaceChildren(
-          ...runs
-            .slice()
-            .reverse()
-            .map((run) => {
-              const undo = el("button", { type: "button", textContent: "Undo" });
-              // What undoing did, where it stays as the list changes.
-              undo.addEventListener("click", async () => {
-                undo.disabled = true;
-                try {
-                  const done = await api(`/scenarios/runs/${run.id}`, { method: "DELETE" });
-                  said($("runs-said"), true, `${run.line}: ${done.said}`);
-                  loadRuns().catch(() => {});
-                  loadNodes().catch(() => {});
-                } catch (error) {
-                  said($("runs-said"), false, error.message);
-                  undo.disabled = false;
-                }
-              });
-              return el(
-                "div",
-                { className: "card run" },
+        runs = await api("/scenarios/runs");
+        const latest = runs.slice().reverse();
+        $("runs-title").textContent = runs.length ? `set up · ${runs.length} to undo` : "set up";
+        const undoButton = (run, text) => {
+          const undo = el("button", { type: "button", textContent: text, title: `Undo #${run.id} ${run.line}` });
+          undo.addEventListener("click", async () => {
+            undo.disabled = true;
+            try {
+              said($("runs-said"), true, await undoRun(run.id));
+            } catch (error) {
+              said($("runs-said"), false, error.message);
+              undo.disabled = false;
+            }
+          });
+          return undo;
+        };
+        $("runs").replaceChildren(
+          ...(latest.length
+            ? latest.map((run) =>
                 el(
                   "div",
-                  { className: "what" },
-                  el("code", { textContent: run.line }),
-                  el("small", { textContent: `${new Date(run.at * 1000).toLocaleTimeString()} · ${run.said}` }),
+                  { className: "run" },
+                  el("time", { textContent: new Date(run.at * 1000).toLocaleTimeString() }),
+                  el("span", { className: "line", textContent: `#${run.id} ${run.line}` }),
+                  el("span", { className: "said-it", textContent: run.said }),
+                  undoButton(run, "undo"),
                 ),
-                undo,
-              );
-            }),
+              )
+            : [el("p", { className: "empty", textContent: "None set up." })]),
+        );
+        const rail = $("rail-runs");
+        rail.hidden = !latest.length;
+        rail.replaceChildren(
+          el("span", { className: "under", textContent: "running" }),
+          ...latest.map((run) =>
+            el("div", { className: "r" }, el("b", { textContent: `#${run.id}` }), el("span", { textContent: run.line, title: run.said }), undoButton(run, "undo")),
+          ),
         );
       }
 
+      function showScenario(scenario) {
+        pickedScenario = scenario;
+        for (const button of $("action-list").children) button.setAttribute("aria-current", String(button.dataset.name === scenario.name));
+        const fields = scenario.args.map(field);
+        const status = el("span", { className: "said" });
+        const go = el("button", { type: "submit", className: "primary", textContent: "set up ⏎" });
+        const call = el("code");
+        const given = () => {
+          const out = {};
+          for (const f of fields) {
+            const v = value(f);
+            if (v !== undefined) out[f.arg.name] = v;
+          }
+          return out;
+        };
+        const showCall = () => {
+          const body = given();
+          call.textContent = `POST /scenarios/${scenario.name}${Object.keys(body).length ? ` ${JSON.stringify(body)}` : ""}`;
+        };
+        const yes = scenario.undo.can === "yes";
+        const form = $("scenario");
+        form.replaceChildren(
+          el("div", { className: "title" }, el("h2", { textContent: scenario.name }), el("span", { className: "usage", textContent: scenario.usage })),
+          el("p", { textContent: scenario.help }),
+        );
+        if (fields.length) form.append(el("div", { className: "args" }, ...fields.map((f) => f.label)));
+        form.append(
+          el("div", { className: "go" }, go, status),
+          el(
+            "div",
+            { className: "undo" },
+            el("b", { className: yes ? "" : "no", textContent: yes ? "↺ undo" : "no undo" }),
+            el("span", { textContent: yes ? `takes away ${scenario.undo.what}` : scenario.undo.what }),
+            call,
+          ),
+        );
+        showCall();
+        form.oninput = showCall;
+        form.onchange = showCall;
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          go.disabled = true;
+          try {
+            said(status, true, (await setUp(scenario.name, given())).said);
+          } catch (error) {
+            said(status, false, error.message);
+          } finally {
+            go.disabled = false;
+          }
+        };
+      }
+
       async function loadActions() {
+        scenarios = await api("/scenarios");
+        $("count-scenarios").textContent = scenarios.length;
         const list = $("action-list");
-        const scenarios = await api("/scenarios");
-        for (const scenario of scenarios) {
-          const fields = scenario.args.map(field);
-          const status = el("span", { className: "said" });
-          const go = el("button", { type: "submit", className: "primary", textContent: "Set up" });
-          const undo =
-            scenario.undo.can === "yes"
-              ? el("p", { className: "undo" }, el("b", { textContent: "Undo: " }), `takes away ${scenario.undo.what}.`)
-              : el("p", { className: "undo" }, el("b", { textContent: "No undo: " }), `${scenario.undo.what}.`);
-          const card = el(
-            "form",
-            { className: "card action" },
-            el("h3", { textContent: scenario.name }),
-            el("p", { textContent: scenario.help }),
-            undo,
-          );
-          if (fields.length) card.append(el("div", { className: "args" }, ...fields.map((f) => f.label)));
-          card.append(el("div", { className: "foot" }, go, status));
-          card.dataset.search = `${scenario.name} ${scenario.help}`.toLowerCase();
-          card.addEventListener("submit", async (event) => {
-            event.preventDefault();
-            const given = {};
-            for (const f of fields) {
-              const v = value(f);
-              if (v !== undefined) given[f.arg.name] = v;
-            }
-            go.disabled = true;
-            try {
-              const done = await api(`/scenarios/${scenario.name}`, { method: "POST", body: JSON.stringify(given) });
-              said(status, true, done.said);
-              loadRuns().catch(() => {});
-            } catch (error) {
-              said(status, false, error.message);
-            } finally {
-              go.disabled = false;
-            }
-          });
-          list.append(card);
-        }
+        list.replaceChildren(
+          ...scenarios.map((scenario) => {
+            const yes = scenario.undo.can === "yes";
+            const button = el(
+              "button",
+              { type: "button", title: scenario.help },
+              el("span", { className: "name", textContent: scenario.name }),
+              el("span", { className: "what", textContent: scenario.help }),
+              el("span", { className: `u${yes ? "" : " no"}`, textContent: yes ? "↺" : "—", title: yes ? "Can be undone" : "No undo" }),
+            );
+            button.dataset.name = scenario.name;
+            button.dataset.search = `${scenario.name} ${scenario.help}`.toLowerCase();
+            button.addEventListener("click", () => {
+              showScenario(scenario);
+              // On a small screen the form is below the list.
+              if (narrow.matches) $("scenario").scrollIntoView({ block: "start", behavior: "smooth" });
+            });
+            return button;
+          }),
+        );
         $("filter").addEventListener("input", () => {
           const wanted = $("filter").value.trim().toLowerCase();
-          for (const card of list.children) card.hidden = !card.dataset.search.includes(wanted);
+          for (const button of list.children) button.hidden = !button.dataset.search.includes(wanted);
         });
+        if (scenarios.length) showScenario(scenarios[0]);
         await loadRuns();
       }
 
-      // State: the radio's, then its nodes, as a table of what they have.
+      // State: the radio's, as a grid, and what of how it goes can change.
       const shown = (v) => (v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
 
-      // Nested objects as keys of their own, as "neighbour answers".
+      // Nested objects as keys of their own, as "position lat".
       function flat(object, prefix = "") {
         return Object.entries(object).flatMap(([k, v]) =>
           v && typeof v === "object" && !Array.isArray(v) ? flat(v, `${prefix}${k} `) : [[`${prefix}${k}`, v]],
         );
       }
-      const FIRST = ["id", "key", "name", "long_name", "short_name", "kind", "role", "hops_away", "path_len", "origin", "favorite"];
 
       async function loadState() {
         const radio = await api("/radio");
-        $("clients").textContent = `${radio.clients} client${radio.clients === 1 ? "" : "s"}`;
-        $("node").textContent = [radio.name, radio.node].filter(Boolean).join(" · ");
+        $("clients").textContent = `● ${plural(radio.clients, "client")}`;
+        $("name").textContent = radio.name || "…";
+        $("node").textContent = radio.node || (radio.key ? `${radio.key.slice(0, 12)}…` : "");
+        if (radio.key) $("node").title = radio.key;
+        $("count-nodes").textContent = radio.nodes ?? radio.contacts ?? "";
         if ($("state").hidden) return;
+        drawTiles(radio);
         const dl = $("radio");
         dl.replaceChildren(
           ...flat(radio).map(([k, v]) => el("div", {}, el("dt", { textContent: k.replaceAll("_", " ") }), el("dd", { textContent: shown(v) }))),
         );
-        // What of how it is can be changed, as a form, once.
+        // What of how it goes can be changed, as a form, once.
         const form = $("radio-form");
         if (!form.dataset.made) {
           form.dataset.made = "yes";
@@ -635,9 +962,9 @@
           const controls = schema.fields.map((f) => control(f, radio[f.key === "battery" ? "battery_mv" : f.key]));
           const status = el("span", { className: "said" });
           form.replaceChildren(
-            el("h3", { textContent: "How it goes" }),
+            el("h3", { textContent: "how it goes" }),
             el("div", { className: "fields" }, ...controls.map((c) => c.node)),
-            el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "Change" }), status),
+            el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "change" }), status),
           );
           form.hidden = false;
           form.onsubmit = async (event) => {
@@ -654,7 +981,147 @@
         }
       }
 
-      // Nodes: every one the radio sees, those not built in to change.
+      // How it is, at a glance: what it counts, and its battery and how busy
+      // it hears the channel, as meters.
+      function drawTiles(radio) {
+        const tile = (k, v, extra = {}) => {
+          const box = el("div", { className: `tile${extra.ok ? " ok" : ""}` }, el("span", { className: "k", textContent: k }), el("span", { className: "v" }, String(v), extra.unit ? el("small", { textContent: ` ${extra.unit}` }) : ""));
+          if (extra.meter !== undefined) {
+            const bar = el("i");
+            bar.style.width = `${Math.max(0, Math.min(100, extra.meter))}%`;
+            box.append(el("div", { className: "meter", role: "meter", ariaLabel: k, ariaValueNow: Math.round(extra.meter) }, bar));
+          }
+          return box;
+        };
+        const tiles = [tile("clients", radio.clients, { ok: radio.clients > 0 })];
+        for (const key of ["nodes", "contacts", "favorites", "queued"]) {
+          if (typeof radio[key] === "number") tiles.push(tile(key, radio[key]));
+        }
+        if (typeof radio.battery_mv === "number") {
+          const mv = radio.battery_mv;
+          const usb = mv >= 4200;
+          tiles.push(tile("battery", usb ? "USB" : (mv / 1000).toFixed(2), { unit: usb ? "" : "V", meter: usb ? 100 : ((mv - 3000) / 1200) * 100 }));
+        }
+        if (typeof radio.busy === "number") tiles.push(tile("busy", radio.busy, { unit: "%", meter: radio.busy }));
+        $("tiles").replaceChildren(...tiles);
+      }
+
+      // Who it is and where, to change by hand: its names, and its place on
+      // a map, as its file has them.
+      let map = null;
+      let mark = null;
+      function leaflet() {
+        if (window.L) return Promise.resolve(window.L);
+        document.head.append(el("link", { rel: "stylesheet", href: "/leaflet.css" }));
+        return new Promise((done, failed) => {
+          const script = el("script", { src: "/leaflet.js" });
+          script.onload = () => done(window.L);
+          script.onerror = failed;
+          document.head.append(script);
+        });
+      }
+      async function placeForms() {
+        const node = await api("/node");
+        const meshtastic = "owner" in node;
+
+        // Its names.
+        const who = $("who-form");
+        const names = meshtastic
+          ? [control({ key: "owner", label: "Long name", type: "string", default: "" }, node.owner), control({ key: "owner_short", label: "Short name, up to 4", type: "string", default: "" }, node.owner_short)]
+          : [control({ key: "name", label: "Name", type: "string", default: "" }, node.name)];
+        const whoSaid = el("span", { className: "said" });
+        const radio = await api("/radio");
+        who.replaceChildren(
+          el("h3", { textContent: "who it is" }),
+          el("div", { className: "id", textContent: radio.node || radio.key || "" }),
+          el("div", { className: "fields" }, ...names.map((c) => c.node)),
+          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "save" }), whoSaid),
+        );
+        who.onsubmit = async (event) => {
+          event.preventDefault();
+          try {
+            await api("/node", { method: "PATCH", body: JSON.stringify(Object.fromEntries(names.map((c) => [c.field.key, c.read()]))) });
+            said(whoSaid, true, "Saved");
+            loadState().catch(() => {});
+          } catch (error) {
+            said(whoSaid, false, error.message);
+          }
+        };
+
+        // Its place: a map, and the numbers.
+        const place = meshtastic ? node.location || {} : { lat: node.lat, lon: node.lon };
+        const has = typeof place.lat === "number" && typeof place.lon === "number" && (place.lat !== 0 || place.lon !== 0);
+        const number = (key, label, v, step) => {
+          const input = el("input", { type: "number", step, value: v ?? "", name: key });
+          return { key, input, node: el("label", {}, label, input) };
+        };
+        const coords = [number("lat", "Latitude", has ? place.lat : "", "any"), number("lon", "Longitude", has ? place.lon : "", "any")];
+        if (meshtastic) coords.push(number("alt", "Altitude (m)", place.alt, 1));
+        $("where-fields").replaceChildren(...coords.map((c) => c.node));
+        const [lat, lon] = coords.map((c) => c.input);
+        const L = await leaflet();
+        if (!map) {
+          map = L.map("map", { zoomControl: true, attributionControl: true });
+          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+          }).addTo(map);
+        }
+        const icon = L.divIcon({ className: "here-mark" });
+        const put = (at) => {
+          if (mark) mark.setLatLng(at);
+          else {
+            mark = L.marker(at, { icon, draggable: true, keyboard: false }).addTo(map);
+            mark.on("dragend", () => {
+              const to = mark.getLatLng();
+              lat.value = to.lat.toFixed(5);
+              lon.value = to.lng.toFixed(5);
+            });
+          }
+        };
+        if (mark) {
+          mark.remove();
+          mark = null;
+        }
+        if (has) {
+          put([place.lat, place.lon]);
+          map.setView([place.lat, place.lon], 13);
+        } else {
+          map.setView([40.4168, -3.7038], 5);
+        }
+        map.off("click");
+        map.on("click", (event) => {
+          put(event.latlng);
+          lat.value = event.latlng.lat.toFixed(5);
+          lon.value = event.latlng.lng.toFixed(5);
+        });
+        const typed = () => {
+          const at = [parseFloat(lat.value), parseFloat(lon.value)];
+          if (at.every(Number.isFinite)) put(at);
+        };
+        lat.oninput = lon.oninput = typed;
+        // Its box may have just been shown: Leaflet measures it again.
+        setTimeout(() => map.invalidateSize(), 0);
+        $("where-form").onsubmit = async (event) => {
+          event.preventDefault();
+          const given = Object.fromEntries(coords.map((c) => [c.key, c.input.value === "" ? null : Number(c.input.value)]));
+          if (!Number.isFinite(given.lat) || !Number.isFinite(given.lon)) {
+            said($("where-said"), false, "Latitude and longitude, both");
+            return;
+          }
+          try {
+            await api("/node", { method: "PATCH", body: JSON.stringify(meshtastic ? { location: given } : given) });
+            said($("where-said"), true, "Saved");
+            loadState().catch(() => {});
+          } catch (error) {
+            said($("where-said"), false, error.message);
+          }
+        };
+      }
+      // As the drawer or the window changes its width.
+      new ResizeObserver(() => map?.invalidateSize()).observe($("map"));
+
+      // Nodes: every one the radio sees.
       let nodeSchema = null;
       let nodeList = [];
 
@@ -674,7 +1141,6 @@
       // picking on the way, with Ctrl only moving; Space picks or lets go
       // the one there; Ctrl+A, every one shown; Escape, none; Enter or a
       // double click opens one. On a small screen, a tap picks or lets go.
-      // For any list to come.
       function picker({ box, idOf, canPick, onChange, onOpen, tapOpens = false }) {
         let items = [];
         let picked = new Set();
@@ -740,6 +1206,7 @@
             picked = new Set(items.filter(canPick).map(idOf));
             paint();
           } else if (event.key === "Escape") {
+            event.stopPropagation();
             picked.clear();
             paint();
           } else if (event.key === "Enter" && focus !== null && canPick(items[focus])) {
@@ -784,10 +1251,16 @@
         // Always there, so that the list does not move as the first is picked.
         onChange: (ids) => {
           $("node-selbar").classList.toggle("idle", !ids.length);
-          $("node-picked").textContent = ids.length ? `${ids.length} picked` : "Nothing picked";
+          $("node-picked").textContent = ids.length ? `${ids.length} picked` : "nothing picked";
           for (const id of ["node-edit", "node-forget", "node-clear"]) $(id).disabled = !ids.length;
         },
         onOpen: (n) => nodeForm(n).catch(() => {}),
+      });
+      // Keys of their own for what is picked, in the list.
+      $("nodes").addEventListener("keydown", (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.key === "e") $("node-edit").click();
+        else if (event.key === "Delete") $("node-forget").click();
       });
 
       function drawNodes() {
@@ -798,10 +1271,11 @@
           (n) => (!origin || n.origin === origin) && (!wanted || JSON.stringify(n).toLowerCase().includes(wanted)),
         );
         $("nodes-said").className = "said";
-        $("nodes-said").textContent = `${nodes.length} of ${nodeList.length}`;
+        $("nodes-said").textContent = nodes.length === nodeList.length ? plural(nodeList.length, "node") : `${nodeList.length} → ${nodes.length}`;
+        $("count-nodes").textContent = nodeList.length;
         $("node-hint").textContent = narrow.matches
           ? "Tap a node to pick it, again to let it go."
-          : "Click to pick, Ctrl or Shift and a click for more; arrows, Space, Ctrl+A and Escape too. Double click or Enter to edit one.";
+          : "Click to pick, Ctrl or Shift and a click for more; arrows, Space, Ctrl+A and Escape too. Double click or Enter to edit one; e edits those picked, Delete forgets them.";
         nodePicker.show(nodes);
         if (!nodes.length) {
           box.className = "table";
@@ -816,12 +1290,12 @@
             ...nodes.map((n, at) => {
               const chips = [n.role || n.kind, hopsOf(n), n.origin.replace("_", " ")]
                 .filter(Boolean)
-                .map((text) => el("span", { className: "chip", textContent: text }));
+                .map((text) => el("span", { className: "tag", textContent: text }));
               const card = el(
                 "div",
-                { className: "card node-card" },
+                { className: "node-card" },
                 el("div", { className: "top" }, el("b", { textContent: nameOf(n) }), n.short_name ? el("span", { className: "short", textContent: n.short_name }) : ""),
-                el("div", { className: "mono id", textContent: keyOf(n.id), title: n.id }),
+                el("div", { className: "id", textContent: keyOf(n.id), title: n.id }),
                 el("div", { className: "chips" }, ...chips),
                 n.lat === null || n.lat === undefined ? "" : el("div", { className: "place", textContent: placeOf(n) }),
               );
@@ -834,8 +1308,8 @@
         }
         const meshtastic = nodes.some((n) => "long_name" in n);
         const columns = meshtastic
-          ? [["id", (n) => n.id], ["long name", (n) => n.long_name], ["short", (n) => n.short_name], ["role", (n) => n.role], ["hops", hopsOf], ["origin", (n) => n.origin.replace("_", " ")], ["position", placeOf]]
-          : [["key", (n) => keyOf(n.id)], ["name", (n) => n.name], ["kind", (n) => n.kind], ["path", hopsOf], ["origin", (n) => n.origin.replace("_", " ")], ["position", placeOf]];
+          ? [["id", (n) => n.id, "dim"], ["long name", (n) => n.long_name], ["short", (n) => n.short_name], ["role", (n) => n.role, "dim"], ["hops", hopsOf], ["origin", (n) => n.origin.replace("_", " "), "dim"], ["position", placeOf, "dim"]]
+          : [["key", (n) => keyOf(n.id), "dim"], ["name", (n) => n.name], ["kind", (n) => n.kind, "dim"], ["path", hopsOf], ["origin", (n) => n.origin.replace("_", " "), "dim"], ["position", placeOf, "dim"]];
         box.className = "table";
         box.replaceChildren(
           el(
@@ -849,7 +1323,7 @@
                 const row = el(
                   "tr",
                   {},
-                  ...columns.map(([label, value]) => el("td", { textContent: shown(value(n)), title: label === "key" ? n.id : "", className: label === "id" || label === "key" ? "mono" : "" })),
+                  ...columns.map(([label, value, look]) => el("td", { textContent: shown(value(n)), title: label === "key" ? n.id : "", className: look || "" })),
                 );
                 nodePicker.wire(row, n, at);
                 return row;
@@ -885,7 +1359,7 @@
       $("node-clear").addEventListener("click", () => nodePicker.clear());
       $("node-forget").addEventListener("click", async () => {
         const ids = nodePicker.picked();
-        if (!ids.length || !confirm(`Forget ${ids.length} node${ids.length === 1 ? "" : "s"}?`)) return;
+        if (!ids.length || !confirm(`Forget ${plural(ids.length, "node")}?`)) return;
         await eachPicked(ids, "Forgetting", (id) => api(`/nodes/${encodeURIComponent(id)}`, { method: "DELETE" }));
       });
       $("node-edit").addEventListener("click", () => {
@@ -909,11 +1383,11 @@
         });
         const status = el("span", { className: "said" });
         const form = $("seen-form");
-        $("seen-title").textContent = `Change ${ids.length} nodes`;
+        $("seen-title").textContent = `change ${ids.length} nodes`;
         form.replaceChildren(
           el("p", { className: "help", textContent: "Only the fields ticked change; names and places stay each node's own." }),
           el("div", { className: "fields bulk" }, ...rows.flatMap((r) => [r.check, r.c.node])),
-          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "Apply" }), status),
+          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "apply" }), status),
         );
         form.onsubmit = async (event) => {
           event.preventDefault();
@@ -947,10 +1421,10 @@
         }
         const status = el("span", { className: "said" });
         const form = $("seen-form");
-        $("seen-title").textContent = node ? `Change ${node.long_name || node.name || node.id}` : "Add a node";
+        $("seen-title").textContent = node ? `change ${node.long_name || node.name || node.id}` : "add a node";
         form.replaceChildren(
           el("div", { className: "fields" }, ...controls.map((c) => c.node)),
-          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: node ? "Save" : "Add" }), status),
+          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: node ? "save" : "add" }), status),
         );
         form.onsubmit = async (event) => {
           event.preventDefault();
@@ -974,46 +1448,87 @@
       $("node-filter").addEventListener("input", drawNodes);
       $("node-origin").addEventListener("change", drawNodes);
 
-      // Events, newest on top, as they come.
+      // Events, newest on top, as they come: in the drawer and in their
+      // section alike.
       let paused = false;
       let unseen = 0;
+      let heard = 0;
+      const LOGS = ["log", "drawer-log"];
+      const KINDS = ["client", "scenario", "start", "undo", "chat", "node", "radio", "contact"];
+      function drawerOpen() {
+        return document.body.classList.contains("drawer");
+      }
+      function setDrawer(open) {
+        document.body.classList.toggle("drawer", open);
+        $("toggle-drawer").setAttribute("aria-pressed", String(open));
+        kept.set("drawer", open ? "open" : "shut");
+        if (open) {
+          unseen = 0;
+          $("unseen").hidden = true;
+        }
+      }
+      function setPaused(on) {
+        paused = on;
+        $("pause").textContent = $("drawer-pause").textContent = paused ? "resume" : "pause";
+      }
+      function clearLogs() {
+        for (const id of LOGS) $(id).replaceChildren(el("p", { className: "empty", textContent: "Nothing said yet." }));
+      }
       function follow() {
-        const log = $("log");
         const stream = new EventSource("/events");
-        stream.onopen = () => { $("stream").className = "said ok"; $("stream").textContent = "Following"; };
-        stream.onerror = () => { $("stream").className = "said bad"; $("stream").textContent = "Lost, trying again…"; };
+        stream.onopen = () => {
+          said($("stream"), true, "following");
+          $("drawer-dot").className = "dot";
+          $("drawer-dot").title = "Following";
+        };
+        stream.onerror = () => {
+          said($("stream"), false, "lost, trying again…");
+          $("drawer-dot").className = "dot bad";
+          $("drawer-dot").title = "Lost, trying again";
+        };
         stream.onmessage = (message) => {
-          if (paused) return;
-          const said = JSON.parse(message.data);
-          log.querySelector(".empty")?.remove();
-          const at = new Date(said.at * 1000).toLocaleTimeString();
-          log.prepend(el("div", {}, el("time", { textContent: at }), el("span", { textContent: said.text })));
-          while (log.children.length > 500) log.lastChild.remove();
-          if ($("events").hidden) {
-            unseen += 1;
-            $("unseen").hidden = false;
-            $("unseen").textContent = unseen;
+          const event = JSON.parse(message.data);
+          const text = event.text;
+          heard += 1;
+          $("count-events").textContent = heard > 999 ? `${(heard / 1000).toFixed(1)}k` : heard;
+          if (!paused) {
+            const at = new Date(event.at * 1000).toLocaleTimeString();
+            // Its first word coloured, when it says what kind of thing it is.
+            const first = text.split(/\s/, 1)[0];
+            const kind = first.replace(/#.*/, "").replace(/[^a-z]/gi, "").toLowerCase();
+            const known = KINDS.includes(kind);
+            for (const id of LOGS) {
+              const log = $(id);
+              log.querySelector(".empty")?.remove();
+              const said = el("span", { className: "text" });
+              if (known) said.append(el("span", { className: `k-${kind}`, textContent: first }), text.slice(first.length));
+              else said.textContent = text;
+              log.prepend(el("div", {}, el("time", { textContent: at }), said));
+              while (log.children.length > 500) log.lastChild.remove();
+            }
+            if (!drawerOpen() && $("events").hidden) {
+              unseen += 1;
+              $("unseen").hidden = false;
+              $("unseen").textContent = `•${unseen}`;
+            }
           }
-          if (/^client|scenario|node changed|radio changed/.test(said.text)) loadState().catch(() => {});
-          if (!$("chats-tab").hidden && /^chat /.test(said.text)) loadChats().catch(() => {});
-          if (!$("actions").hidden && /^(scenario|start)/.test(said.text)) loadRuns().catch(() => {});
-          if (!$("nodes-tab").hidden && /^node |scenario|start|forgotten|contact/.test(said.text)) loadNodes().catch(() => {});
+          if (/^client|scenario|node changed|radio changed/.test(text)) loadState().catch(() => {});
+          if (!$("chats-tab").hidden && /^chat /.test(text)) loadChats().catch(() => {});
+          if (/^(scenario|start)/.test(text)) loadRuns().catch(() => {});
+          if (!$("nodes-tab").hidden && /^node |scenario|start|forgotten|contact/.test(text)) loadNodes().catch(() => {});
         };
       }
-      $("pause").addEventListener("click", () => {
-        paused = !paused;
-        $("pause").textContent = paused ? "Resume" : "Pause";
-      });
-      $("clear").addEventListener("click", () => $("log").replaceChildren(el("p", { className: "empty", textContent: "Nothing said yet." })));
+      $("pause").addEventListener("click", () => setPaused(!paused));
+      $("drawer-pause").addEventListener("click", () => setPaused(!paused));
+      $("clear").addEventListener("click", clearLogs);
+      $("drawer-clear").addEventListener("click", clearLogs);
+      $("toggle-drawer").addEventListener("click", () => setDrawer(!drawerOpen()));
+      $("drawer-hide").addEventListener("click", () => setDrawer(false));
 
       // The node, in its modal: its settings as forms made from its schema,
       // its channels by slot, and, for the rest, its file as JSON.
       let schema = null;
       let shownSection = 0;
-      const said = (box, ok, text) => {
-        box.className = `said ${ok ? "ok" : "bad"}`;
-        box.textContent = text;
-      };
       const under = (object, path) => path.reduce((o, key) => (o && typeof o === "object" ? o[key] : undefined), object);
       const nest = (path, value) => path.reduceRight((inner, key) => ({ [key]: inner }), value);
       const bare = (v) => (typeof v === "string" && v.startsWith("base64:") ? v.slice(7) : v);
@@ -1102,10 +1617,10 @@
         const controls = section.fields.map((f) => control(f, current[f.key]));
         const form = $("section-form");
         const status = el("span", { className: "said" });
-        const save = el("button", { type: "submit", className: "primary", textContent: "Save" });
+        const save = el("button", { type: "submit", className: "primary", textContent: "save" });
         const foot = el("div", { className: "foot" }, save, status);
         if (section.removable) {
-          const remove = el("button", { type: "button", className: "danger", textContent: "Remove", disabled: !under(node, section.path) });
+          const remove = el("button", { type: "button", className: "danger", textContent: "remove", disabled: !under(node, section.path) });
           remove.addEventListener("click", async () => {
             try {
               await api("/node", { method: "PATCH", body: JSON.stringify(nest(section.path, null)) });
@@ -1176,8 +1691,8 @@
             return out;
           };
         }
-        const save = el("button", { type: "submit", className: "primary", textContent: "Save" });
-        const free = el("button", { type: "button", className: "danger", textContent: "Free" });
+        const save = el("button", { type: "submit", className: "primary", textContent: "save" });
+        const free = el("button", { type: "button", className: "danger", textContent: "free" });
         const form = el("form", { noValidate: true }, el("div", { className: "fields" }, ...fields), el("div", { className: "foot" }, save, off ? "" : free, status));
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
@@ -1196,11 +1711,11 @@
             said(status, false, error.message);
           }
         });
-        const what = off ? el("small", { textContent: "Free" }) : el("span", { textContent: name || "(default name)" });
+        const what = off ? el("small", { textContent: "free" }) : el("span", { textContent: name || "(default name)" });
         return el(
           "details",
           { className: "slot" },
-          el("summary", {}, el("span", { className: "n", textContent: slot }), el("span", { className: "what" }, what), el("small", { textContent: off ? "Set" : "Edit" })),
+          el("summary", {}, el("span", { className: "n", textContent: slot }), el("span", { className: "what" }, what), el("small", { textContent: off ? "set" : "edit" })),
           form,
         );
       }
@@ -1246,38 +1761,39 @@
       const showNodeTab = tabs($("node-tabs"), (name) =>
         (name === "channels" ? loadChannels() : name === "advanced" ? loadNode() : loadSettings()).catch(() => {}),
       );
-      $("open-node").addEventListener("click", () => {
+      function openNode() {
         $("node-dialog").showModal();
         showNodeTab("settings");
-      });
+      }
+      $("open-node").addEventListener("click", openNode);
       $("close-node").addEventListener("click", () => $("node-dialog").close());
       $("secrets").addEventListener("change", () => loadNode().catch(() => {}));
       $("reload-node").addEventListener("click", () => loadNode().catch(() => {}));
       $("apply-node").addEventListener("click", async () => {
-        const said = $("node-said");
         try {
           const file = JSON.parse($("node-json").value);
-          // What it shows, not what it took at start: done through actions.
+          // What it shows, not what it took at start: done through scenarios.
           if (file.fake) delete file.fake.start;
           await api("/node", { method: "PATCH", body: JSON.stringify(file) });
-          said.className = "said ok";
-          said.textContent = "Applied";
+          said($("node-said"), true, "Applied");
           loadState().catch(() => {});
         } catch (error) {
-          said.className = "said bad";
-          said.textContent = error.message;
+          said($("node-said"), false, error.message);
         }
       });
 
-
       // Chats: the radio's conversations, one open at a time, written in as
-      // its nodes.
+      // its nodes, as lines of a log.
       let chatList = [];
       let openChat = null;
       let chatSchema = null;
       let replying = null;
-      const REACTIONS = ["👍", "❤️", "😂", "😮", "🙏", "👋"];
-      const timeOf = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const REACTIONS = ["👍", "❤️", "😂"];
+      const timeOf = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const STATUS = { sent: "·", delivered: "✓", failed: "✗" };
+      // A colour for each who, the same each time.
+      const NICKS = ["var(--rx)", "var(--run)", "var(--ok)", "var(--warn)", "#f58f8f", "#8fb8f5"];
+      const nickColour = (who) => NICKS[[...who].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7) % NICKS.length];
 
       const chatPicker = picker({
         box: $("chat-items"),
@@ -1286,7 +1802,7 @@
         tapOpens: true,
         onChange: (ids) => {
           $("chat-selbar").classList.toggle("idle", !ids.length);
-          $("chat-picked").textContent = ids.length ? `${ids.length} picked` : "Nothing picked";
+          $("chat-picked").textContent = ids.length ? `${ids.length} picked` : "nothing picked";
           $("chat-forget").disabled = $("chat-clear").disabled = !ids.length;
           // One picked, on a wide screen: open.
           if (ids.length === 1 && !narrow.matches && ids[0] !== openChat?.id) {
@@ -1297,33 +1813,61 @@
         onOpen: (c) => showChat(c.id, c.title, c.kind).catch(() => {}),
       });
 
+      function drawChats() {
+        const box = $("chat-items");
+        const wanted = $("chat-find").value.trim().toLowerCase();
+        const shownChats = chatList
+          .filter((c) => !wanted || c.title.toLowerCase().includes(wanted))
+          .sort((a, b) => (a.kind === "channel") === (b.kind === "channel") ? 0 : a.kind === "channel" ? -1 : 1);
+        chatPicker.show(shownChats);
+        if (!shownChats.length) {
+          box.replaceChildren(el("p", { className: "empty", textContent: chatList.length ? "None by that name." : "No conversations yet." }));
+          chatPicker.paint();
+          return;
+        }
+        const nodes = [];
+        let group = null;
+        shownChats.forEach((c, at) => {
+          const kind = c.kind === "channel" ? "channels" : "direct";
+          if (kind !== group) {
+            group = kind;
+            nodes.push(el("div", { className: "under", textContent: kind }));
+          }
+          const last = c.last ? `${c.last.outgoing ? "you" : c.last.name}: ${c.last.text}` : "";
+          const item = el(
+            "div",
+            { className: `chat-item${openChat?.id === c.id ? " open" : ""}` },
+            el("div", { className: "t" }, el("b", { textContent: c.kind === "channel" ? c.title : `@${c.title}` }), el("small", { textContent: c.count })),
+            el("div", { className: "last", textContent: last }),
+          );
+          chatPicker.wire(item, c, at);
+          nodes.push(item);
+        });
+        box.replaceChildren(...nodes);
+        chatPicker.paint();
+      }
+
       async function loadChats() {
         chatList = await api("/chats");
-        const box = $("chat-items");
         $("chats-said").className = "said";
-        $("chats-said").textContent = `${chatList.length} conversation${chatList.length === 1 ? "" : "s"}`;
-        chatPicker.show(chatList);
-        if (!chatList.length) {
-          box.replaceChildren(el("p", { className: "empty", textContent: "No conversations yet." }));
-        } else {
-          box.replaceChildren(
-            ...chatList.map((c, at) => {
-              const last = c.last ? `${c.last.outgoing ? "You" : c.last.name}: ${c.last.text}` : "";
-              const item = el(
-                "div",
-                { className: "card chat-item" },
-                el("div", { className: "top" }, el("b", { textContent: c.title }), el("small", { textContent: c.last ? timeOf(c.last.at) : "" })),
-                el("small", { textContent: `${c.kind === "channel" ? "Channel" : "Direct"} · ${c.count}` }),
-                el("div", { className: "last", textContent: last }),
-              );
-              chatPicker.wire(item, c, at);
-              return item;
-            }),
-          );
-        }
-        chatPicker.paint();
+        $("chats-said").textContent = plural(chatList.length, "chat");
+        $("count-chats").textContent = chatList.length || "";
+        drawChats();
         if (openChat) await showChat(openChat.id, openChat.title, openChat.kind, true);
       }
+      $("chat-find").addEventListener("input", drawChats);
+      $("chat-find").addEventListener("keydown", (event) => {
+        // Enter opens the first one found; the arrows go to the list.
+        if (event.key === "Enter") {
+          event.preventDefault();
+          const first = $("chat-items").querySelector("[data-pick]");
+          const chat = first && chatList.find((c) => c.id === first.dataset.pick);
+          if (chat) showChat(chat.id, chat.title, chat.kind).catch(() => {});
+        } else if (event.key === "ArrowDown") {
+          event.preventDefault();
+          $("chat-items").focus();
+        }
+      });
 
       // Who can write in a conversation: in a direct one, its node; on a
       // channel, any node the radio sees, or, on MeshCore, any name.
@@ -1343,73 +1887,96 @@
         } catch {
           // A conversation not had yet: it begins with what is said.
         }
-        const wasAtEnd = keep && pane.querySelector(".messages") ? pane.querySelector(".messages").scrollTop + pane.querySelector(".messages").clientHeight >= pane.querySelector(".messages").scrollHeight - 20 : true;
-        const keptText = keep ? pane.querySelector(".composer textarea, .composer input.text")?.value ?? "" : "";
+        const old = pane.querySelector(".messages");
+        const wasAtEnd = keep && old ? old.scrollTop + old.clientHeight >= old.scrollHeight - 20 : true;
+        const keptText = keep ? pane.querySelector(".composer input.text")?.value ?? "" : "";
         const keptSender = keep ? pane.querySelector(".composer select")?.value : undefined;
         const keptName = keep ? pane.querySelector(".composer input.sender-name")?.value ?? "" : "";
+        const hadFocus = keep && pane.contains(document.activeElement) ? document.activeElement.className : null;
         if (!keep || openChat?.id !== id) replying = null;
         openChat = { id, title, kind };
+        for (const item of $("chat-items").querySelectorAll("[data-pick]")) item.classList.toggle("open", item.dataset.pick === id);
         $("chats-tab").querySelector(".chats").classList.add("open");
         const byId = new Map(messages.map((m) => [m.id, m]));
-        const list = el("div", { className: "messages" });
+        const list = el("div", { className: "messages", tabIndex: 0, ariaLabel: "Messages" });
         for (const m of messages) {
-          const side = m.outgoing ? " out" : "";
-          if (m.emoji) {
-            const to = byId.get(m.reply_to);
-            list.append(el("div", { className: `reaction${side}`, textContent: `${m.outgoing ? "You" : m.name} reacted ${m.text}${to ? ` to “${to.text.slice(0, 40)}”` : ""}` }));
-            continue;
-          }
-          const bubble = el("div", { className: `bubble${side}` });
-          if (!m.outgoing && kind === "channel") bubble.append(el("div", { className: "who", textContent: m.name }));
+          const who = m.outgoing ? "you" : m.name;
+          const nick = el("span", { className: "nick", textContent: who, title: m.from });
+          nick.style.color = m.outgoing ? "var(--accent)" : nickColour(m.from || m.name);
+          const line = el(
+            "div",
+            // Focusable, so that a tap on a small screen shows what it takes.
+            { className: `line${m.emoji ? " reaction" : ""}`, tabIndex: m.emoji ? -1 : 0 },
+            el("time", { textContent: timeOf(m.at) }),
+            el("span", { className: `st ${m.status || ""}`, textContent: STATUS[m.status] || "", title: m.status || "" }),
+            nick,
+            el("span", { className: "bar-v", textContent: "│" }),
+          );
+          const text = el("span", { className: "text" });
           const quoted = m.reply_to ? byId.get(m.reply_to) : null;
-          if (quoted) bubble.append(el("div", { className: "quote", textContent: `${quoted.outgoing ? "You" : quoted.name}: ${quoted.text}` }));
-          bubble.append(el("div", { className: "text", textContent: m.text }));
-          const meta = el("div", { className: "meta" }, el("span", { textContent: timeOf(m.at) }));
-          if (m.status) meta.append(el("span", { textContent: m.status }));
-          const reply = el("button", { type: "button", textContent: "Reply" });
-          reply.addEventListener("click", () => {
-            replying = m;
-            showChat(id, title, kind, true).catch(() => {});
-          });
-          meta.append(reply);
-          for (const emoji of REACTIONS.slice(0, 3)) {
-            const react = el("button", { type: "button", textContent: emoji, title: `React ${emoji}` });
-            react.addEventListener("click", () => send({ text: emoji, emoji: true, reply_to: m.id }));
-            meta.append(react);
+          if (m.emoji) {
+            text.textContent = `${m.text} on “${quoted ? quoted.text.slice(0, 50) : "…"}”`;
+          } else {
+            if (quoted) text.append(el("span", { className: "q", textContent: `↳ ${quoted.outgoing ? "you" : quoted.name}: ${quoted.text.slice(0, 50)} · ` }));
+            text.append(m.text);
           }
-          bubble.append(meta);
-          list.append(bubble);
+          line.append(text);
+          if (!m.emoji) {
+            const acts = el("span", { className: "acts" });
+            const reply = el("button", { type: "button", textContent: "reply", title: `Reply to ${who}` });
+            reply.addEventListener("click", () => {
+              replying = m;
+              showChat(id, title, kind, true).then(() => pane.querySelector(".composer input.text")?.focus()).catch(() => {});
+            });
+            acts.append(reply);
+            for (const emoji of REACTIONS) {
+              const react = el("button", { type: "button", textContent: emoji, title: `React ${emoji}` });
+              react.addEventListener("click", () => send({ text: emoji, emoji: true, reply_to: m.id }));
+              acts.append(react);
+            }
+            line.append(acts);
+          }
+          list.append(line);
         }
         if (!messages.length) list.append(el("p", { className: "empty", textContent: "Nothing said yet: write the first." }));
 
-        // The composer.
+        // The composer: who says it, then what.
         const status = el("span", { className: "said" });
-        const text = el("input", { type: "text", className: "text", placeholder: "Write…", value: keptText });
-        const sendButton = el("button", { type: "submit", className: "primary", textContent: "Send" });
+        const text = el("input", { type: "text", className: "text", placeholder: "write…", value: keptText, ariaLabel: "Message" });
+        const sendButton = el("button", { type: "submit", className: "primary", textContent: "say ⏎" });
         const row = el("div", { className: "row" });
         let who = null;
         let name = null;
         const people = await senders(kind);
         if (people) {
-          who = el("select", { title: "Who says it" });
+          who = el("select", { title: "Who says it", ariaLabel: "Who says it" });
           for (const p of people) who.append(el("option", { value: p.id, textContent: p.name }));
-          if (meshcore) who.append(el("option", { value: "", textContent: "Another name…" }));
+          if (meshcore) who.append(el("option", { value: "", textContent: "another name…" }));
           if (keptSender !== undefined) who.value = keptSender;
-          name = el("input", { type: "text", className: "sender-name", placeholder: "Their name", value: keptName, hidden: who.value !== "" || !meshcore });
+          name = el("input", { type: "text", className: "sender-name", placeholder: "their name", value: keptName, hidden: who.value !== "" || !meshcore, ariaLabel: "Their name" });
           who.addEventListener("change", () => (name.hidden = who.value !== ""));
-          row.append(who, name);
+          row.append(el("label", { className: "as" }, "as", who), name);
+        } else {
+          row.append(el("span", { className: "as" }, "as ", el("b", { textContent: title, style: "color: var(--accent); font-weight: 400; padding-right: 8px" })));
         }
-        row.append(text, sendButton);
+        row.append(el("span", { className: "prompt", textContent: ">" }), text, sendButton);
         const form = el("form", { className: "composer" });
         if (replying) {
-          const cancel = el("button", { type: "button", textContent: "✕" });
+          const cancel = el("button", { type: "button", textContent: "✕", title: "Not replying" });
           cancel.addEventListener("click", () => {
             replying = null;
             showChat(id, title, kind, true).catch(() => {});
           });
-          form.append(el("div", { className: "replying" }, `Replying to ${replying.outgoing ? "you" : replying.name}: ${replying.text.slice(0, 60)}`, cancel));
+          form.append(el("div", { className: "replying" }, `↳ replying to ${replying.outgoing ? "you" : replying.name}: “${replying.text.slice(0, 60)}”`, cancel));
         }
         form.append(row, status);
+        text.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && replying) {
+            event.stopPropagation();
+            replying = null;
+            showChat(id, title, kind, true).then(() => pane.querySelector(".composer input.text")?.focus()).catch(() => {});
+          }
+        });
 
         async function send(saying) {
           if (who) {
@@ -1422,6 +1989,7 @@
             replying = null;
             await loadChats();
             await showChat(id, title, kind, true);
+            pane.querySelector(".composer input.text")?.focus();
           } catch (error) {
             said(status, false, error.message);
           }
@@ -1434,12 +2002,13 @@
           send(saying);
         });
 
-        const back = el("button", { type: "button", className: "back", textContent: "←", title: "Back" });
+        const back = el("button", { type: "button", className: "back", textContent: "‹", title: "Back" });
         back.addEventListener("click", () => {
           openChat = null;
           $("chats-tab").querySelector(".chats").classList.remove("open");
+          drawChats();
         });
-        const forget = el("button", { type: "button", className: "danger", textContent: "Forget" });
+        const forget = el("button", { type: "button", className: "danger", textContent: "forget" });
         forget.hidden = !messages.length;
         forget.addEventListener("click", async () => {
           if (!confirm(`Forget the conversation with ${title}?`)) return;
@@ -1450,12 +2019,20 @@
           loadChats().catch(() => {});
         });
         pane.replaceChildren(
-          el("div", { className: "chat-head" }, back, el("h3", { textContent: title }), el("small", { textContent: kind === "channel" ? "Channel" : "Direct" }), forget),
+          el(
+            "div",
+            { className: "chat-head" },
+            back,
+            el("h3", { textContent: kind === "channel" ? title : `@${title}` }),
+            el("small", { textContent: `${kind === "channel" ? "channel" : "direct"} · ${plural(messages.length, "message")} · kept in memory` }),
+            forget,
+          ),
           list,
           form,
         );
         if (wasAtEnd) list.scrollTop = list.scrollHeight;
         if (!keep) text.focus({ preventScroll: true });
+        else if (hadFocus) pane.querySelector(`.composer .${hadFocus.split(" ")[0]}`)?.focus({ preventScroll: true });
       }
 
       // A conversation to begin: a channel, or a node.
@@ -1464,8 +2041,8 @@
         const [channels, nodes] = await Promise.all([api("/node/channels"), api("/nodes")]);
         const on = channels.filter((c) => (c.role ? c.role !== "DISABLED" : !!c.name));
         const form = $("seen-form");
-        $("seen-title").textContent = "Start a conversation";
-        const pick = el("select", { "aria-label": "With" });
+        $("seen-title").textContent = "start a conversation";
+        const pick = el("select", { ariaLabel: "With" });
         const channelGroup = el("optgroup", { label: "Channels" });
         for (const c of on) {
           const label = c.settings?.name || c.name || (c.index === 0 ? "Primary" : `Channel ${c.index}`);
@@ -1478,8 +2055,8 @@
         }
         pick.append(channelGroup, nodeGroup);
         form.replaceChildren(
-          el("div", { className: "fields" }, el("label", { className: "wide" }, "With", pick)),
-          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "Open" })),
+          el("div", { className: "fields" }, el("label", { className: "wide" }, "with", pick)),
+          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "open" })),
         );
         form.onsubmit = (event) => {
           event.preventDefault();
@@ -1493,7 +2070,7 @@
       $("chat-clear").addEventListener("click", () => chatPicker.clear());
       $("chat-forget").addEventListener("click", async () => {
         const ids = chatPicker.picked();
-        if (!ids.length || !confirm(`Forget ${ids.length} conversation${ids.length === 1 ? "" : "s"}?`)) return;
+        if (!ids.length || !confirm(`Forget ${plural(ids.length, "conversation")}?`)) return;
         for (const id of ids) await api(`/chats/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
         if (openChat && ids.includes(openChat.id)) {
           openChat = null;
@@ -1502,14 +2079,23 @@
         loadChats().catch(() => {});
       });
 
-      // What sticks under the header, right under it, whatever it measures.
-      const header = document.querySelector("header");
-      new ResizeObserver(() =>
-        document.documentElement.style.setProperty("--below-header", `${header.offsetHeight}px`),
-      ).observe(header);
-
-      tabs($("tabs"), (name) => {
-        if (name === "state") loadState().catch(() => {});
+      // The sections, folded to their keys or not, everywhere alike, as the
+      // viewer leaves them.
+      const SECTIONS = ["actions", "nodes-tab", "chats-tab", "state", "events"];
+      const NAMES = { scenarios: "actions", nodes: "nodes-tab", chats: "chats-tab", state: "state", events: "events" };
+      let section = "actions";
+      function setFolded(on) {
+        document.body.classList.toggle("folded", on);
+        kept.set("folded", on ? "yes" : "no");
+        $("fold").textContent = on ? "»" : "«";
+        $("fold").title = $("fold").ariaLabel = on ? "Unfold the sections" : "Fold the sections";
+      }
+      $("fold").addEventListener("click", () => setFolded(!document.body.classList.contains("folded")));
+      setFolded(kept.get("folded") === "yes");
+      const showSection = tabs($("tabs"), (name) => {
+        section = name;
+        kept.set("section", name);
+        if (name === "state") loadState().then(placeForms).catch(() => {});
         if (name === "nodes-tab") loadNodes().catch(() => {});
         if (name === "chats-tab") loadChats().catch(() => {});
         if (name === "events") {
@@ -1517,6 +2103,194 @@
           $("unseen").hidden = true;
         }
       });
+
+      // The command line: a scenario and what it takes, in order, or one of
+      // a few words of its own.
+      const WORDS = [
+        { use: "undo <run>", what: "undo one set up, by its number", name: "undo" },
+        { use: "go <section>", what: "scenarios, nodes, chats, state or events", name: "go" },
+        { use: "node", what: "the node's settings", name: "node" },
+        { use: "drawer", what: "show or hide the events beside", name: "drawer" },
+        { use: "clear", what: "clear the events", name: "clear" },
+        { use: "help", what: "all of this", name: "help" },
+      ];
+      const entered = [];
+      let back = 0;
+      let suggestions = [];
+      let suggested = 0;
+      function commands() {
+        return [
+          ...scenarios.map((s) => ({ use: s.usage, what: s.help, name: s.name, undo: s.undo.can === "yes" })),
+          ...WORDS,
+          ...runs.slice().reverse().map((r) => ({ use: `undo ${r.id}`, what: `#${r.id} ${r.line}: ${r.said}`, name: `undo ${r.id}` })),
+        ];
+      }
+      function suggest() {
+        const line = $("cmd-line").value.trimStart();
+        const box = $("suggest");
+        const wanted = line.toLowerCase();
+        const all = commands();
+        suggestions = wanted === "help" || wanted === "?"
+          ? all
+          : wanted
+            ? all.filter((c) => c.name.startsWith(wanted.split(/\s+/)[0]) && (wanted.includes(" ") ? c.name.startsWith(wanted.trim()) || c.name === wanted.split(/\s+/)[0] : true))
+            : [];
+        suggested = Math.min(suggested, Math.max(0, suggestions.length - 1));
+        box.hidden = !suggestions.length || document.activeElement !== $("cmd-line");
+        box.replaceChildren(
+          ...suggestions.map((c, at) => {
+            const item = el(
+              "li",
+              { className: at === suggested ? "on" : "" },
+              el("span", { className: "use", textContent: c.use }),
+              el("span", { className: "what", textContent: c.what }),
+              c.undo === undefined ? "" : el("span", { className: `undo${c.undo ? "" : " no"}`, textContent: c.undo ? "↺ undo" : "no undo" }),
+            );
+            item.setAttribute("role", "option");
+            item.addEventListener("mousedown", (event) => {
+              event.preventDefault();
+              complete(c);
+            });
+            return item;
+          }),
+        );
+      }
+      function complete(c) {
+        const input = $("cmd-line");
+        input.value = c.use.replace(/\s*[<[].*$/, "") + (/[<[]/.test(c.use) ? " " : "");
+        input.focus();
+        suggest();
+      }
+      // Words split as a shell would, with quotes for what has spaces.
+      function words(line) {
+        return [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+      }
+      async function run(line) {
+        const [word, ...rest] = words(line);
+        if (!word) return null;
+        const name = word.toLowerCase();
+        if (name === "help" || name === "?") {
+          $("cmd-line").value = "help";
+          suggest();
+          return null;
+        }
+        if (name === "undo") {
+          const id = parseInt((rest[0] || "").replace("#", ""), 10);
+          const which = Number.isNaN(id) ? runs.at(-1)?.id : id;
+          if (which === undefined) throw new Error("Nothing set up to undo");
+          return undoRun(which);
+        }
+        if (name === "go" || NAMES[name] || /^[1-5]$/.test(name)) {
+          const to = name === "go" ? rest[0] : name;
+          const target = NAMES[to] || SECTIONS[parseInt(to, 10) - 1];
+          if (!target) throw new Error(`No section ${to}`);
+          showSection(target);
+          return `→ ${to}`;
+        }
+        if (name === "node") {
+          openNode();
+          return null;
+        }
+        if (name === "drawer") {
+          setDrawer(!drawerOpen());
+          return null;
+        }
+        if (name === "clear") {
+          clearLogs();
+          return "cleared";
+        }
+        const scenario = scenarios.find((s) => s.name === name);
+        if (!scenario) throw new Error(`No scenario or command ${word}; try help`);
+        const given = {};
+        scenario.args.forEach((arg, at) => {
+          const raw = arg.type === "text" ? rest.slice(at).join(" ") : rest[at];
+          if (raw !== undefined && raw !== "") given[arg.name] = typed(arg, raw);
+        });
+        return (await setUp(scenario.name, given)).said;
+      }
+      $("cmd").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const input = $("cmd-line");
+        const line = input.value.trim();
+        if (!line) return;
+        if (entered.at(-1) !== line) entered.push(line);
+        back = 0;
+        input.value = "";
+        $("suggest").hidden = true;
+        try {
+          const done = await run(line);
+          if (done) said($("cmd-said"), true, done);
+          else $("cmd-said").textContent = "";
+        } catch (error) {
+          said($("cmd-said"), false, error.message);
+        }
+      });
+      $("cmd-line").addEventListener("input", () => {
+        suggested = 0;
+        suggest();
+      });
+      $("cmd-line").addEventListener("focus", suggest);
+      $("cmd-line").addEventListener("blur", () => ($("suggest").hidden = true));
+      $("cmd-line").addEventListener("keydown", (event) => {
+        const input = $("cmd-line");
+        if (event.key === "Tab" && suggestions.length) {
+          event.preventDefault();
+          if (event.shiftKey) suggested = (suggested - 1 + suggestions.length) % suggestions.length;
+          else if (input.value.trim() && suggestions[suggested].use.startsWith(input.value.trim()) && input.value.endsWith(" ")) suggested = (suggested + 1) % suggestions.length;
+          complete(suggestions[suggested]);
+        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          if (!entered.length) return;
+          event.preventDefault();
+          back = event.key === "ArrowUp" ? Math.min(back + 1, entered.length) : Math.max(back - 1, 0);
+          input.value = back ? entered[entered.length - back] : "";
+          suggest();
+        } else if (event.key === "Escape") {
+          event.stopPropagation();
+          if (input.value) {
+            input.value = "";
+            suggest();
+          } else {
+            input.blur();
+          }
+        }
+      });
+
+      // Keys for the whole page, unless one is writing or a dialog is open.
+      document.addEventListener("keydown", (event) => {
+        if (document.querySelector("dialog[open]")) return;
+        const ctrl = event.ctrlKey || event.metaKey;
+        if (ctrl && event.key.toLowerCase() === "k") {
+          event.preventDefault();
+          showSection("chats-tab");
+          $("chat-find").focus();
+          $("chat-find").select();
+          return;
+        }
+        const target = event.target;
+        if (ctrl || event.altKey || target.closest?.("input, textarea, select, [contenteditable]")) return;
+        if (/^[1-5]$/.test(event.key)) {
+          showSection(SECTIONS[Number(event.key) - 1]);
+        } else if (event.key === "`") {
+          setDrawer(!drawerOpen());
+        } else if (event.key === "n") {
+          openNode();
+        } else if (event.key === ":") {
+          event.preventDefault();
+          $("cmd-line").focus();
+        } else if (event.key === "/") {
+          const find = { actions: "filter", "nodes-tab": "node-filter", "chats-tab": "chat-find" }[section];
+          if (!find) return;
+          event.preventDefault();
+          $(find).focus();
+          $(find).select();
+        } else {
+          return;
+        }
+      });
+
+      setDrawer(kept.get("drawer") === "open" && !narrow.matches);
+      const start = kept.get("section");
+      showSection(SECTIONS.includes(start) ? start : "actions");
       loadActions().catch((error) => $("action-list").append(el("p", { className: "said bad", textContent: error.message })));
       loadState().catch(() => {});
       setInterval(() => loadState().catch(() => {}), 5000);

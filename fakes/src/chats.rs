@@ -85,6 +85,34 @@ pub fn shown(chat: &str, title: &str, messages: &[ChatMessage], whole: bool) -> 
     out
 }
 
+/// The conversations to list: those had, newest first, then every channel
+/// the radio has set and nothing said on yet, as a radio's apps list them.
+pub fn listed(
+    chats: &Chats,
+    set: &[u32],
+    title: impl Fn(&str) -> String,
+) -> Vec<serde_json::Value> {
+    let had = chats.all();
+    let mut out: Vec<_> = had
+        .iter()
+        .map(|(chat, messages)| shown(chat, &title(chat), messages, false))
+        .collect();
+    for slot in set {
+        let chat = channel(*slot);
+        if !had.iter().any(|(id, _)| **id == chat) {
+            out.push(shown(&chat, &title(&chat), &[], false));
+        }
+    }
+    out
+}
+
+/// A conversation's messages: those had, or none on a channel set.
+pub fn of<'a>(chats: &'a Chats, set: &[u32], chat: &str) -> Option<&'a [ChatMessage]> {
+    chats.get(chat).map(Vec::as_slice).or_else(|| {
+        matches!(named(chat), Some(Named::Channel(slot)) if set.contains(&slot)).then_some(&[][..])
+    })
+}
+
 /// What is said in a conversation, as the API is given it.
 #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]

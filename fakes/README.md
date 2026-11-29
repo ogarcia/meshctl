@@ -41,11 +41,19 @@ curl -X POST http://127.0.0.1:4404/scenarios/chat -d '{"slot": 0}'
 
 Both radios answer the same API; `/docs` has its reference, built from the
 same calls, and `/openapi.json` the document behind it. At `/`, a panel
-uses it by hand: each scenario as a form, those set up to undo, the nodes it sees, to make, change
-or forget, many at once, picked as in a file manager (a tap each on a
-phone), its conversations, to write in as its nodes, reply and react, how the radio is, what it says as it goes, and, under *Node*, the node it is: a form
-for each section of its settings, its channels (and, on Meshtastic, their
-link), and its file as JSON for what the forms do not hold.
+uses it by hand, by mouse or keys, as a terminal would: a command line
+that sets scenarios up as `name` and what they take (`crowd 60`, `undo 3`,
+`help`), with Tab to complete them; its sections on keys 1 to 5, folded to
+their keys or not as one leaves them; and what it says as it goes in a
+drawer beside, on its key (`` ` ``). In them: each scenario as a form,
+those set up to undo; the nodes it sees, to make, change or forget, many
+at once, picked as in a file manager (a tap each on a phone); its
+conversations, as lines of a log, to write in as its nodes, reply and
+react (Ctrl+K finds one); how the radio is, who it is and where, on a map,
+to change; and, under *node*, the node it is: a form for each section of
+its settings, its channels (and, on Meshtastic, their link), and its file
+as JSON for what the forms do not hold. The map is meshctl's Leaflet, its
+tiles OpenStreetMap's.
 
 - **`/scenarios`** lists what the radio can have set up, each scenario with
   what it takes, by name, in order, what it sets up and whether it can be
@@ -75,8 +83,9 @@ link), and its file as JSON for what the forms do not hold.
   and field by field (its label, type, values, range, unit, whether a
   secret), for a form to be made of it: a Meshtastic radio's from the
   protobufs, so that it follows them.
-- **`/chats`** are its conversations as it goes: one for each channel,
-  `channel-` and its slot, and one for each node it has written to or heard
+- **`/chats`** are its conversations as it goes: one for each channel
+  set, said anything on or not, as a radio's apps list them, `channel-` and
+  its slot, and one for each node it has written to or heard
   from directly, `node-` and its id; what its nodes say and what its
   clients send, each with what became of it (`sent`, `delivered`,
   `failed`). `POST /chats/{chat}/messages` has a node say something there,

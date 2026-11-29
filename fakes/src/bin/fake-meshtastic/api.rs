@@ -205,17 +205,12 @@ impl Fake for Api {
 
     fn chats(&self) -> Vec<Value> {
         let radio = self.radio();
-        radio
-            .chats
-            .all()
-            .into_iter()
-            .map(|(chat, messages)| chats::shown(chat, &title(&radio, chat), messages, false))
-            .collect()
+        chats::listed(&radio.chats, &set(&radio), |chat| title(&radio, chat))
     }
 
     fn chat(&self, chat: &str) -> Option<Value> {
         let radio = self.radio();
-        let messages = radio.chats.get(chat)?;
+        let messages = chats::of(&radio.chats, &set(&radio), chat)?;
         Some(chats::shown(chat, &title(&radio, chat), messages, true))
     }
 
@@ -291,6 +286,16 @@ impl Fake for Api {
 
 /// What a conversation is called: a channel's name, or its slot's; a node's
 /// long name, or its id.
+/// The channels set, by slot: those not disabled.
+fn set(radio: &Radio) -> Vec<u32> {
+    radio
+        .channels
+        .iter()
+        .filter(|(_, c)| c.role != channel::Role::Disabled as i32)
+        .filter_map(|(slot, _)| u32::try_from(*slot).ok())
+        .collect()
+}
+
 fn title(radio: &Radio, chat: &str) -> String {
     match chats::named(chat) {
         Some(Named::Channel(slot)) => radio
