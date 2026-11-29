@@ -320,29 +320,38 @@
       .scenarios > .scn-list, .scenarios > .scn-main { overflow-y: auto; }
       #do-pick { display: none; }
       .scenarios > * { border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
-      .scn-list { flex: 1 1 280px; max-width: 340px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 0; }
+      .scn-list { flex: 0 0 210px; max-width: 210px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 0; }
       .scn-list .find, .scn-list .hint { margin: 0 16px; }
       .scn-items { border-block: 1px solid var(--line); }
       .scn-items button {
-        display: flex;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
         width: 100%;
         gap: 10px;
         align-items: center;
         border: 0;
         border-bottom: 1px solid var(--line);
         border-radius: 0;
-        min-height: 40px;
-        padding: 6px 16px;
+        min-height: 34px;
+        padding: 4px 16px;
         text-align: left;
       }
       .scn-items button:last-child { border-bottom: 0; }
-      .scn-items .name { min-width: 104px; }
-      .scn-items .under { display: block; padding: 10px 16px 4px; border-bottom: 1px solid var(--line); }
+      .scn-items .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      /* Each group folds, kept as it was left. */
+      .scn-items details { border-bottom: 1px solid var(--line); }
+      .scn-items details:last-child { border-bottom: 0; }
+      .scn-items details[open] > summary { border-bottom: 1px solid var(--line); }
+      .scn-items summary.under { display: flex; align-items: center; gap: 8px; padding: 10px 16px 6px; cursor: pointer; list-style: none; user-select: none; }
+      .scn-items summary.under::-webkit-details-marker { display: none; }
+      .scn-items summary.under::before { content: "▸"; color: var(--faint); transition: transform 0.15s; }
+      .scn-items details[open] > summary.under::before { transform: rotate(90deg); }
+      .scn-items summary.under .count { margin-left: auto; color: var(--faint); }
+      .scn-items summary.under:hover { color: var(--text); }
       .scn-form .lines { display: flex; flex-direction: column; gap: 4px; }
       .scn-form .lines button { text-align: left; border: 0; border-left: 2px solid var(--line2); border-radius: 0; padding: 3px 10px; color: var(--accent); font-size: 12px; }
       .scn-form .lines button:hover { border-left-color: var(--accent); }
       .scn-form pre { margin: 0; white-space: pre-wrap; color: var(--muted); font: inherit; }
-      .scn-items .what { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .scn-items .u { color: var(--ok); }
       .scn-items .u.no { color: var(--faint); }
       .scn-items button[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
@@ -1171,7 +1180,7 @@
         ["Alt+↑ Alt+↓", "in the chats, the one before or after"],
         ["Tab", "in the command line, complete; again, the next way"],
         ["↑ ↓", "in the command line, through the ways shown, or what was typed before"],
-        ["Enter", "do the line, or the way gone to with the arrows"],
+        ["Enter", "take the way picked into the line (the first, or one gone to with the arrows), and do it once it has all it must be given"],
         ["Esc", "clear the line, close what is open"],
       ];
       async function openHelp(wanted = "") {
@@ -1259,16 +1268,12 @@
         [scenarios, commands] = await Promise.all([api("/scenarios"), api("/commands")]);
         $("count-scenarios").textContent = scenarios.length + commands.radio.length + commands.common.length;
         const list = $("action-list");
-        const item = (key, name, what, mark, title, open) => {
-          const button = el(
-            "button",
-            { type: "button", title },
-            el("span", { className: "name", textContent: name }),
-            el("span", { className: "what", textContent: what }),
-            mark,
-          );
+        // Only its name: what it takes and what it does are beside it, once
+        // picked, and on hover.
+        const item = (key, name, usage, mark, help, open) => {
+          const button = el("button", { type: "button", title: `${usage}\n\n${help}` }, el("span", { className: "name", textContent: name }), mark);
           button.dataset.key = key;
-          button.dataset.search = `${name} ${title}`.toLowerCase();
+          button.dataset.search = `${usage} ${help}`.toLowerCase();
           button.addEventListener("click", () => {
             open();
             // On a small screen the form is below the list.
@@ -1276,31 +1281,52 @@
           });
           return button;
         };
-        const args = (usage, name) => usage.slice(name.length).trim();
+        // A group each, folded or not as it was left.
+        const folded = keptJson("folded-groups") || {};
+        const group = (id, label, items) => {
+          const box = el("details", { open: !folded[id] }, el("summary", { className: "under" }, el("span", { textContent: label }), el("span", { className: "count", textContent: items.length })), ...items);
+          box.dataset.group = id;
+          box.addEventListener("toggle", () => {
+            // While filtering, all are open for what is found: not kept.
+            if ($("filter").value.trim()) return;
+            folded[id] = !box.open;
+            kept.set("folded-groups", JSON.stringify(folded));
+          });
+          return box;
+        };
         list.replaceChildren(
-          el("span", { className: "under", textContent: "scenarios" }),
-          ...scenarios.map((scenario) => {
-            const yes = scenario.undo.can === "yes";
-            const mark = el("span", { className: `u${yes ? "" : " no"}`, textContent: yes ? "↺" : "—", title: yes ? "Can be undone" : "No undo" });
-            return item(`scenario:${scenario.name}`, scenario.name, args(scenario.usage, scenario.name), mark, scenario.help, () => showScenario(scenario));
-          }),
-          el("span", { className: "under", textContent: "the radio's commands" }),
-          ...commands.radio.map((command) =>
-            item(`radio:${command.name}`, command.name, args(command.usage, command.name), el("span", { className: "u no", textContent: "⏎" }), command.help, () => showCommand(command)),
+          group(
+            "scenarios",
+            "scenarios",
+            scenarios.map((scenario) => {
+              const yes = scenario.undo.can === "yes";
+              const mark = el("span", { className: `u${yes ? "" : " no"}`, textContent: yes ? "↺" : "—", title: yes ? "Can be undone" : "No undo" });
+              return item(`scenario:${scenario.name}`, scenario.name, scenario.usage, mark, scenario.help, () => showScenario(scenario));
+            }),
           ),
-          el("span", { className: "under", textContent: "commands" }),
-          ...commands.common.map((command) =>
-            item(`common:${command.name}`, command.name, command.usage.split(" | ")[0].slice(command.name.length).trim(), el("span", { className: "u no", textContent: ">" }), command.help, () => showCommon(command)),
+          group(
+            "radio",
+            "radio commands",
+            commands.radio.map((command) =>
+              item(`radio:${command.name}`, command.name, command.usage, el("span", { className: "u no", textContent: "⏎" }), command.help, () => showCommand(command)),
+            ),
+          ),
+          group(
+            "common",
+            "commands",
+            commands.common.map((command) =>
+              item(`common:${command.name}`, command.name, command.usage, el("span", { className: "u no", textContent: ">" }), command.help, () => showCommon(command)),
+            ),
           ),
         );
         // The same, as a list that opens, for a phone.
         const opens = new Map();
         const pick = $("do-pick");
-        const group = (label, items) => el("optgroup", { label }, ...items.map(([key, text]) => el("option", { value: key, textContent: text })));
+        const options = (label, items) => el("optgroup", { label }, ...items.map(([key, text]) => el("option", { value: key, textContent: text })));
         pick.replaceChildren(
-          group("scenarios", scenarios.map((s) => [`scenario:${s.name}`, s.usage])),
-          group("the radio's commands", commands.radio.map((c) => [`radio:${c.name}`, c.usage])),
-          group("commands", commands.common.map((c) => [`common:${c.name}`, c.name])),
+          options("scenarios", scenarios.map((s) => [`scenario:${s.name}`, s.name])),
+          options("radio commands", commands.radio.map((c) => [`radio:${c.name}`, c.name])),
+          options("commands", commands.common.map((c) => [`common:${c.name}`, c.name])),
         );
         for (const s of scenarios) opens.set(`scenario:${s.name}`, () => showScenario(s));
         for (const c of commands.radio) opens.set(`radio:${c.name}`, () => showCommand(c));
@@ -1309,6 +1335,12 @@
         $("filter").addEventListener("input", () => {
           const wanted = $("filter").value.trim().toLowerCase();
           for (const button of list.querySelectorAll("button")) button.hidden = !button.dataset.search.includes(wanted);
+          // Found where it is, folded or not; and as it was left after.
+          for (const box of list.querySelectorAll("details")) {
+            const found = [...box.querySelectorAll("button")].some((b) => !b.hidden);
+            box.hidden = wanted !== "" && !found;
+            box.open = wanted !== "" || !folded[box.dataset.group];
+          }
         });
         if (scenarios.length) showScenario(scenarios[0]);
         else if (commands.radio.length) showCommand(commands.radio[0]);
@@ -3019,10 +3051,10 @@
       // (a command, or run and a scenario), and how a line may go
       // on, as /command/complete says; a few words of the panel's own.
       const OWN = [
-        { word: "go", shown: "go <section>", what: "scenarios, nodes, chats, state or events (or 1 to 5)" },
-        { word: "drawer", shown: "drawer", what: "show or hide the events beside" },
-        { word: "cls", shown: "cls", what: "clear the events shown" },
-        { word: "node", shown: "node", what: "alone, the node's settings" },
+        { word: "go", shown: "go <section>", what: "scenarios, nodes, chats, state or events (or 1 to 5)", ready: false },
+        { word: "drawer", shown: "drawer", what: "show or hide the events beside", ready: true },
+        { word: "cls", shown: "cls", what: "clear the events shown", ready: true },
+        { word: "node", shown: "node", what: "alone, the node's settings", ready: true },
       ];
       // What was typed, kept for the next time the page is loaded too.
       const entered = keptJson("typed") || [];
@@ -3045,7 +3077,7 @@
           // The panel's own words, while the first is written.
           if (!/\s/.test(line.trimStart())) {
             const wanted = line.trim().toLowerCase();
-            found.push(...OWN.filter((o) => o.word.startsWith(wanted)).map((o) => ({ line: `${o.word} `, shown: o.shown, what: `${o.what} (the panel)` })));
+            found.push(...OWN.filter((o) => o.word.startsWith(wanted)).map((o) => ({ line: `${o.word} `, shown: o.shown, what: `${o.what} (the panel)`, ready: o.ready })));
           }
         }
         // A newer line asked meanwhile: its answer wins.
@@ -3126,10 +3158,20 @@
       $("cmd").addEventListener("submit", async (event) => {
         event.preventDefault();
         const input = $("cmd-line");
-        // A way gone to with the arrows: taken, then done.
-        const picked = chosen && !$("suggest").hidden ? suggestions[suggested] : null;
-        if (picked && picked.line !== input.value) input.value = picked.line;
+        // The way shown picked, the first or one gone to with the arrows, is
+        // taken into the line; and done only if then it has all it must be
+        // given. One that only says what comes leaves the line as it is.
+        const picked = !$("suggest").hidden ? suggestions[suggested] : null;
         chosen = false;
+        if (picked && picked.line !== input.value) {
+          input.value = picked.line;
+          if (!picked.ready) {
+            cycling = null;
+            suggested = 0;
+            suggest();
+            return;
+          }
+        }
         const line = input.value.trim();
         if (!line) return;
         if (entered.at(-1) !== line) entered.push(line);

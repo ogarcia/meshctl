@@ -118,6 +118,56 @@ pub struct Suggestion {
     pub shown: String,
     /// What it does.
     pub what: String,
+    /// Whether the line, gone on so, can be done as it is: nothing more it
+    /// must be given. Not so for one that only says what comes.
+    pub ready: bool,
+}
+
+/// Whether a line has all it must be given to be done, by how each command
+/// is written; not whether what it is given is right.
+pub fn ready(fake: &dyn Fake, line: &str) -> bool {
+    let all = words(line);
+    let Some((first, rest)) = all.split_first() else {
+        return false;
+    };
+    // Its words that are not `as <node>` nor `key=value`.
+    let plain = |rest: &[String]| {
+        let mut out = 0;
+        let mut skip = false;
+        for word in rest {
+            if skip {
+                skip = false;
+            } else if word == "as" {
+                skip = true;
+            } else if !word.contains('=') {
+                out += 1;
+            }
+        }
+        out
+    };
+    let set = |rest: &[String]| rest.iter().any(|w| w.contains('='));
+    let wanted = |scenario: &Scenario| scenario.args.iter().filter(|a| !a.optional).count();
+    match (first.as_str(), rest) {
+        ("help" | "?" | "undo", _) => true,
+        ("say" | "reply" | "react", _) => plain(rest) >= 2,
+        ("clear", _) => !rest.is_empty(),
+        ("node", []) => true,
+        ("node", [what, more @ ..]) => match what.as_str() {
+            "add" => set(more),
+            "forget" => !more.is_empty(),
+            "list" => true,
+            _ => set(more),
+        },
+        ("radio", [what, more @ ..]) if what == "name" => !more.is_empty(),
+        ("radio", [what, more @ ..]) if what == "pos" => more.len() >= 2,
+        ("radio", _) => set(rest),
+        ("run", [name, more @ ..]) => {
+            scenarios::find(fake.scenarios(), name).is_some_and(|s| more.len() >= wanted(s))
+        }
+        (name, _) => {
+            scenarios::find(fake.commands(), name).is_some_and(|c| rest.len() >= wanted(c))
+        }
+    }
 }
 
 /// Words split as a shell would, quotes keeping what has spaces.
@@ -965,16 +1015,23 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
                     .starts_with(&partial)
         })
         .take(40)
-        .map(|(word, shown, what)| Suggestion {
-            line: if word.is_empty() {
+        .map(|(word, shown, what)| {
+            let gone_on = if word.is_empty() {
                 line.to_owned()
             } else if word.ends_with(['=', '#', '@', ':']) {
                 format!("{before}{word}")
             } else {
                 format!("{before}{word} ")
-            },
-            shown,
-            what,
+            };
+            // A word half written, as `key=` or `#`, is not done.
+            let ready =
+                !word.is_empty() && !word.ends_with(['=', '#', '@', ':']) && ready(fake, &gone_on);
+            Suggestion {
+                line: gone_on,
+                shown,
+                what,
+                ready,
+            }
         })
         .collect()
 }
