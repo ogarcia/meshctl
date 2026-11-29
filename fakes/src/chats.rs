@@ -187,7 +187,10 @@ impl Chats {
             });
         }
         let messages = self.kept.entry(chat.to_owned()).or_default();
-        messages.push(message);
+        // In the order they were heard in, as a radio's apps list them: one
+        // heard long ago (`at=-3d`) goes among those of its time, not last.
+        let place = messages.partition_point(|m| m.at <= message.at);
+        messages.insert(place, message);
         if messages.len() > MOST {
             messages.remove(0);
         }
