@@ -292,6 +292,11 @@ impl Fake for Api {
                 "name: only on a MeshCore channel; from, a node's id".into(),
             ));
         }
+        if saying.via.is_some() {
+            return Err(Refusal::Invalid(
+                "via: only on a MeshCore channel, the repeaters it passes".into(),
+            ));
+        }
         // On a channel, whoever is given; directly, the node.
         let from = match (chats::named(chat), saying.from.as_deref()) {
             (Some(Named::Channel(_)), Some(from)) => from.to_owned(),

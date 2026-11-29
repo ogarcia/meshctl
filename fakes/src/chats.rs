@@ -148,6 +148,9 @@ pub struct Saying {
     /// When it was heard, in seconds since the epoch, as one heard before;
     /// now, if not given.
     pub at: Option<u32>,
+    /// On a MeshCore channel, the repeaters it is heard passing through, by
+    /// their keys, in order; twice through Monte and Torre, if not given.
+    pub via: Option<Vec<String>>,
 }
 
 /// Every conversation a radio has had since it started.

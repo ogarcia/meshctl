@@ -33,6 +33,9 @@ pub struct Said<'a> {
     pub emoji: bool,
     /// When it was heard; now, if not said.
     pub at: Option<u32>,
+    /// On a channel, the repeaters it is heard passing through, in order;
+    /// twice through Monte and Torre, if none.
+    pub via: Option<Vec<[u8; 32]>>,
     /// The scenario's run that has it said, if one does.
     pub run: Option<u32>,
 }
@@ -122,9 +125,15 @@ pub fn say(
             radio
                 .queued
                 .push_back(channel_message(slot, at, &name, &words));
-            // Heard passing through repeaters, twice; on Galicia, in its
-            // region.
-            if radio.echoes {
+            // Heard passing through the repeaters given, once; or, if none,
+            // twice through Monte and Torre, if echoes are heard. On
+            // Galicia, in its region.
+            if let Some(via) = &said.via {
+                let payload = raw::seal_channel_text(&secret, at, &format!("{name}: {words}"));
+                let region = (channel == "Galicia").then(|| region_key("galicia"));
+                let heard = flooded(raw::PAYLOAD_GRP_TXT, via, region.as_ref(), &payload);
+                let _ = events.send(Event::Push(rx_log(6, -92, &heard)));
+            } else if radio.echoes {
                 let payload = raw::seal_channel_text(&secret, at, &format!("{name}: {words}"));
                 let region = (channel == "Galicia").then(|| region_key("galicia"));
                 let first = flooded(

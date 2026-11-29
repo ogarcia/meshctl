@@ -28,7 +28,7 @@ struct Command {
 const COMMANDS: &[Command] = &[
     Command {
         name: "say",
-        usage: "say <chat> [as <node>] [at=-3d] <text>",
+        usage: "say <chat> [as <node>] [at=-3d] [via=<repeaters>] <text>",
         what: "a node says something in a conversation: #slot, #channel or @node",
     },
     Command {
@@ -475,6 +475,7 @@ fn say(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, Str
         reply_to: None,
         emoji: false,
         at: None,
+        via: None,
     };
     let text = match rest {
         [r#as, node, text @ ..] if r#as == "as" => {
@@ -483,14 +484,30 @@ fn say(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, Str
         }
         text => text,
     };
-    // When, if said: at= and a time back (-3d) or since the epoch.
-    let text = match text {
-        [when, text @ ..] if when.starts_with("at=") => {
-            saying.at = Some(when_said(&when[3..])?);
-            text
+    // When, if said: at= and a time back (-3d) or since the epoch; on a
+    // MeshCore channel, via= and the repeaters it passes, by commas.
+    let mut text = text;
+    loop {
+        match text {
+            [when, rest @ ..] if when.starts_with("at=") => {
+                saying.at = Some(when_said(&when[3..])?);
+                text = rest;
+            }
+            [via, rest @ ..] if via.starts_with("via=") => {
+                let ids = via[4..]
+                    .split(',')
+                    .filter(|name| !name.is_empty())
+                    .map(|name| {
+                        one(fake, name)
+                            .map(|node| node["id"].as_str().unwrap_or_default().to_owned())
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                saying.via = Some(ids);
+                text = rest;
+            }
+            _ => break,
         }
-        text => text,
-    };
+    }
     saying.text = text.join(" ");
     if id.starts_with("channel-") && saying.from.is_none() && saying.name.is_none() {
         return Err(format!(
@@ -531,6 +548,7 @@ fn reply(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, S
         reply_to: Some(to),
         emoji: false,
         at: None,
+        via: None,
     };
     let text = match rest {
         [r#as, node, text @ ..] if r#as == "as" => {
@@ -565,6 +583,7 @@ fn react(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, S
         reply_to: Some(last),
         emoji: true,
         at: None,
+        via: None,
     };
     match rest {
         [] => {}

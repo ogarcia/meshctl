@@ -31,8 +31,15 @@ use meshctl_fakes::scenarios::Start;
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
+/// Where its API is when nothing else says, for its command line.
+const DEFAULT_API: u16 = 5001;
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // A client of one running, if so started.
+    if let Some(code) = meshctl_fakes::command_line(DEFAULT_API) {
+        std::process::exit(code);
+    }
     let started = meshctl_fakes::started()?;
     let file: NodeFile = match &started.config {
         Some(path) => meshctl_fakes::read(path)?,

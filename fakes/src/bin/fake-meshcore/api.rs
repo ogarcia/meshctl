@@ -202,6 +202,18 @@ impl Fake for Api {
             reply_to: saying.reply_to,
             emoji: saying.emoji,
             at: saying.at,
+            via: match &saying.via {
+                None => None,
+                Some(keys) => Some(
+                    keys.iter()
+                        .map(|id| {
+                            crate::made::key_of(id).ok_or_else(|| {
+                                Refusal::Invalid(format!("via: {id}, not a contact's key"))
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?,
+                ),
+            },
             run,
         };
         crate::talk::say(&mut self.radio(), &self.events, chat, &said)

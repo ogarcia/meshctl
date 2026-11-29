@@ -89,12 +89,22 @@ pub struct Step {
     pub lines: Lines,
 }
 
-/// Commands done when a client writes in a conversation.
+/// Commands done when something happens: a client writes in a
+/// conversation (`heard`), with words in it if `contains` is given, or a
+/// client connects (`connected`); `after` so long, if said.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct On {
     /// The conversation, as a command names it: `#{slot}`, `@{ana}`.
-    pub heard: String,
+    pub heard: Option<String>,
+    /// Words what is written has to have, any case.
+    pub contains: Option<String>,
+    /// When a client connects.
+    #[serde(default)]
+    pub connected: bool,
+    /// How long after, as `3s`: a client connecting has its configuration
+    /// to read first.
+    pub after: Option<String>,
     #[serde(rename = "do")]
     pub lines: Lines,
 }
@@ -210,6 +220,19 @@ impl Story {
         for step in &self.step {
             for time in [&step.at, &step.every].into_iter().flatten() {
                 duration(time).map_err(&wrong)?;
+            }
+        }
+        for on in &self.on {
+            if on.heard.is_some() == on.connected {
+                return Err(wrong(
+                    "each [[on]], heard = a conversation or connected = true".into(),
+                ));
+            }
+            if on.contains.is_some() && on.heard.is_none() {
+                return Err(wrong("contains goes with heard".into()));
+            }
+            if let Some(after) = &on.after {
+                duration(after).map_err(&wrong)?;
             }
         }
         Ok(Scenario {
@@ -445,31 +468,61 @@ fn start(
         let (fake, names) = (Arc::clone(fake), Arc::clone(&names));
         let name = story.name.clone();
         let mut written = crate::chats::written();
+        let mut connecting = crate::connecting();
         tokio::spawn(async move {
             loop {
-                let Ok(one) = written.recv().await else {
-                    if going(run) {
-                        continue;
-                    }
-                    break;
+                // What happened: a client wrote, its conversation and what it
+                // wrote; or one connected, from where.
+                let happened = tokio::select! {
+                    one = written.recv() => one.ok().map(|one| (Some((one.chat, one.text)), None)),
+                    from = connecting.recv() => from.ok().map(|from| (None, Some(from))),
                 };
                 if !going(run) {
                     break;
                 }
+                let Some((wrote, connected)) = happened else {
+                    continue;
+                };
                 for on in &story.on {
-                    let heard = filled(&on.heard, &names);
-                    if crate::commands::chat_of(fake.as_ref(), &heard)
-                        .ok()
-                        .as_deref()
-                        != Some(&one.chat)
-                    {
-                        continue;
-                    }
                     let mut names = (*names).clone();
-                    names.insert("text".into(), one.text.clone());
-                    for line in on.lines.all() {
-                        done(&fake, &name, &filled(line, &names), run);
+                    match (&on.heard, &wrote, &connected) {
+                        (Some(heard), Some((chat, text)), _) => {
+                            let heard = filled(heard, &names);
+                            if crate::commands::chat_of(fake.as_ref(), &heard)
+                                .ok()
+                                .as_deref()
+                                != Some(chat)
+                            {
+                                continue;
+                            }
+                            if on.contains.as_ref().is_some_and(|words| {
+                                !text.to_lowercase().contains(&words.to_lowercase())
+                            }) {
+                                continue;
+                            }
+                            names.insert("text".into(), text.clone());
+                        }
+                        (None, _, Some(from)) if on.connected => {
+                            names.insert("client".into(), from.clone());
+                        }
+                        _ => continue,
                     }
+                    let lines: Vec<String> =
+                        on.lines.all().iter().map(|l| filled(l, &names)).collect();
+                    let after = on
+                        .after
+                        .as_deref()
+                        .map_or(Ok(Duration::ZERO), duration)
+                        .unwrap_or_default();
+                    let (fake, name) = (Arc::clone(&fake), name.clone());
+                    tokio::spawn(async move {
+                        tokio::time::sleep(after).await;
+                        if going(run) {
+                            for line in &lines {
+                                done(&fake, &name, line, run);
+                            }
+                        }
+                    });
                 }
             }
         });
@@ -532,5 +585,18 @@ do = ["reply #{slot} as {ana} ¿{text}?"]
             toml::from_str("name = \"x\"\nhelp = \"\"\n[[step]]\nat = \"soon\"\ndo = \"drop\"")
                 .unwrap();
         assert!(bad.declared().is_err());
+        // Each [[on]], heard or connected; contains, only with heard.
+        let on = |what: &str| {
+            toml::from_str::<Story>(&format!(
+                "name = \"x\"\nhelp = \"\"\n[[on]]\n{what}\ndo = \"drop\""
+            ))
+            .unwrap()
+            .declared()
+        };
+        assert!(on("heard = \"#1\"\ncontains = \"hola\"").is_ok());
+        assert!(on("connected = true\nafter = \"3s\"").is_ok());
+        assert!(on("heard = \"#1\"\nconnected = true").is_err());
+        assert!(on("connected = true\ncontains = \"hola\"").is_err());
+        assert!(on("connected = false").is_err());
     }
 }

@@ -95,6 +95,12 @@ macro_rules! say {
 }
 
 static CLIENTS: AtomicUsize = AtomicUsize::new(0);
+static CONNECTED: LazyLock<broadcast::Sender<String>> = LazyLock::new(|| broadcast::channel(16).0);
+
+/// The clients that connect from now on, by their address.
+pub fn connecting() -> broadcast::Receiver<String> {
+    CONNECTED.subscribe()
+}
 
 /// How many clients the radio has now.
 pub fn clients() -> usize {
@@ -144,6 +150,94 @@ pub struct Started {
     pub port: Option<u16>,
     /// The port its API listens on.
     pub api: Option<u16>,
+}
+
+/// The radio's command line, as a client of one running: `do [--api
+/// host:port] <line>`, a command, said to its API, what it did printed; or,
+/// with no line, each line read in, as a script, `#` for what is not said.
+/// Its API on this machine, its default port, if none is given. Whether it
+/// was so started, and what it ends with: 0 if all was done, 1 if not.
+pub fn command_line(default_api: u16) -> Option<i32> {
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().map(String::as_str) != Some("do") {
+        return None;
+    }
+    args.next();
+    let mut api = format!("127.0.0.1:{default_api}");
+    let mut words = Vec::new();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--api" => match args.next() {
+                Some(address) => api = address,
+                None => {
+                    eprintln!("--api needs host:port");
+                    return Some(1);
+                }
+            },
+            _ => words.push(arg),
+        }
+    }
+    let lines: Vec<String> = if words.is_empty() {
+        std::io::stdin().lines().map_while(Result::ok).collect()
+    } else {
+        // As a shell left them: what had spaces, quoted again, but what
+        // brings its own quotes.
+        vec![
+            words
+                .iter()
+                .map(|w| {
+                    if w.contains(' ') && !w.contains('"') {
+                        format!("\"{w}\"")
+                    } else {
+                        w.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
+        ]
+    };
+    let mut code = 0;
+    for line in lines
+        .iter()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
+        match command(&api, line) {
+            Ok(said) => println!("{said}"),
+            Err(wrong) => {
+                eprintln!("{line}: {wrong}");
+                code = 1;
+            }
+        }
+    }
+    Some(code)
+}
+
+/// A line said to a radio's API, as `POST /command`: what it did, or why
+/// not.
+fn command(api: &str, line: &str) -> Result<String, String> {
+    use std::io::{Read, Write};
+    let body = serde_json::json!({ "line": line }).to_string();
+    let mut stream = std::net::TcpStream::connect(api)
+        .map_err(|error| format!("no radio's API at {api}: {error}"))?;
+    write!(
+        stream,
+        "POST /command HTTP/1.1\r\nHost: {api}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .map_err(|error| error.to_string())?;
+    let mut answer = String::new();
+    stream
+        .read_to_string(&mut answer)
+        .map_err(|error| error.to_string())?;
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap_or((&answer, ""));
+    let status = head.split_whitespace().nth(1).unwrap_or_default();
+    let body: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    match (status, &body["said"], &body["error"]) {
+        ("200", serde_json::Value::String(said), _) => Ok(said.clone()),
+        (_, _, serde_json::Value::String(error)) => Err(error.clone()),
+        (status, _, _) => Err(format!("the API answered {status}")),
+    }
 }
 
 /// What this radio was started with.
@@ -232,6 +326,7 @@ where
         let (stream, address) = listener.accept().await?;
         say!("client {address}");
         CLIENTS.fetch_add(1, Ordering::Relaxed);
+        let _ = CONNECTED.send(address.to_string());
         let serving = serve(stream);
         tokio::spawn(async move {
             if let Err(error) = serving.await {

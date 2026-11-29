@@ -34,7 +34,19 @@ says otherwise. What another app or the mesh would do to it, the node it
 is, and how it is now. Its reference is at `/docs`:
 
 ```sh
-curl -X POST http://127.0.0.1:4404/scenarios/chat -d '{"slot": 0}'
+curl -X POST http://127.0.0.1:4404/command -d '{"line": "run chat 0"}'
+```
+
+The same binary is a command line for a radio running: `do` and a command,
+as the panel's command line takes it, said to its API on this machine (or
+the one `--api host:port` gives), what it did printed; with no command,
+each line read in, as a script, `#` for what is not said. It ends with 1 if
+any went wrong.
+
+```sh
+fake-meshtastic do run chat 1
+fake-meshtastic do node 'C0*' answers=always
+printf 'crowd 50\nrun dms\n' | fake-meshtastic do
 ```
 
 ## Its API
@@ -72,7 +84,8 @@ tiles OpenStreetMap's.
   radio's own commands (`crowd 60`, in the tables below), or a command:
   `say #1 as HOP1 hola` (a node says something; a conversation is
   `#slot`, `#channel` or `@node`; on a MeshCore channel, `as` takes any
-  name; `at=-3d` before what is said, heard so long ago), `reply #1 as HOP1 te leo` and `react #1 👍 as HOP1` (to the
+  name; `at=-3d` before what is said, heard so long ago; on MeshCore,
+  `via=REP1,REP2`, the repeaters it is heard passing through), `reply #1 as HOP1 te leo` and `react #1 👍 as HOP1` (to the
   last message there); `node` for
   the nodes it sees: `node C0* answers=always` (only the fields given, as
   `PATCH /nodes/{id}`; `route=VEC,MONT` by their names), `node add
@@ -290,11 +303,14 @@ or `nodes`), whether `optional` and its `help`; the nodes it brings, each a
 it by; commands at times from when it is set up, each a `[[step]]` with
 its `at` (as `1.5s`, `2m`, `1h`; at once, if not said), `every` and
 `times` to do them again (until it is undone, if no times are said), and
-`do`, a command or a list of them; and commands done when a client writes
-in a conversation, each an `[[on]]` with the conversation it `heard` and
-its `do`. In what it does, `{name}` is what an argument was given, or a
-node it brought by its `as`, and, when a client wrote, `{text}` what it
-wrote. All it brings, nodes and what they say, is its run's, and goes when
+`do`, a command or a list of them; and commands done when something
+happens, each an `[[on]]` with its `do`: a client writes in the
+conversation it `heard` (with words it `contains`, any case, if given), or
+a client connects (`connected = true`), `after` so long if wished (a client
+connecting has its configuration to read first: `3s` does). In what it
+does, `{name}` is what an argument was given, or a node it brought by its
+`as`; when a client wrote, `{text}` what it wrote; when one connected,
+`{client}` where from. All it brings, nodes and what they say, is its run's, and goes when
 it is undone; a command that goes wrong is said, and the rest goes on.
 
 ```toml
