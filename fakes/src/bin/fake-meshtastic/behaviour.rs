@@ -83,6 +83,10 @@ pub struct Peer {
     pub settings: Option<NodeSettings>,
     /// When it last answered, by port.
     pub answered: BTreeMap<i32, Instant>,
+    /// What it says of itself, its status message, if anything.
+    pub status: Option<String>,
+    /// The scenario's run that brought it, if one did.
+    pub run: Option<u32>,
 }
 
 impl Peer {
@@ -97,6 +101,8 @@ impl Peer {
             old_firmware: false,
             settings: None,
             answered: BTreeMap::new(),
+            status: None,
+            run: None,
         }
     }
 
@@ -496,6 +502,7 @@ impl Radio {
                 emoji: data.emoji != 0,
                 outgoing: true,
                 status: Some("sent".into()),
+                run: None,
             };
             self.chats.keep(&chat, message);
         }
@@ -791,10 +798,10 @@ fn reached(answers: Answers) -> bool {
     }
 }
 
-/// What the default neighbour sent over the last so many hours, as heard then:
+/// What a node sent over the last so many hours, as heard then:
 /// device telemetry every quarter of an hour, its battery running down and
 /// charging by day, and environment telemetry every half hour, warmer by day.
-pub fn history(hours: u32) -> Vec<MeshPacket> {
+pub fn history(from: u32, hours: u32) -> Vec<MeshPacket> {
     static NEXT_ID: AtomicU32 = AtomicU32::new(0x7000_0000);
     let now = now();
     let step = 15 * 60;
@@ -839,7 +846,7 @@ pub fn history(hours: u32) -> Vec<MeshPacket> {
                 0
             };
             packets.push(MeshPacket {
-                from: NEIGHBOUR,
+                from,
                 to: BROADCAST,
                 id: fresh_id(&NEXT_ID),
                 rx_time: Some(at),

@@ -12,7 +12,6 @@
 //! What it does, its contacts, its node's file and its API are in the
 //! crate's README; the API's reference, at `/docs` on its port.
 
-mod actions;
 mod api;
 mod commands;
 mod control;
@@ -23,6 +22,8 @@ mod link;
 mod made;
 mod nodes;
 mod radio;
+mod scenarios;
+mod talk;
 
 use crate::file::NodeFile;
 use crate::radio::Radio;
@@ -39,17 +40,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // What it was started with, over its file, over a real radio's port.
     let port = started.port.or(file.fake.port).unwrap_or(5000);
     let api_port = meshctl_fakes::api_port(started.api, file.fake.api, port);
-    let start = meshctl_fakes::actions::lines(crate::actions::ACTIONS, &file.fake.start)?;
+    let start = meshctl_fakes::scenarios::lines(crate::scenarios::SCENARIOS, &file.fake.start)?;
     let mut radio = Radio::new();
     file.apply(&mut radio)?;
     let radio = Arc::new(Mutex::new(radio));
     let (events, _) = broadcast::channel(64);
     // Done before any client is there: what only tells clients goes nowhere.
     for line in &start {
-        meshctl_fakes::say!(
-            "start: {line} -> {}",
-            control::control(line, &radio, &events)
-        );
+        let (_, said) =
+            meshctl_fakes::scenarios::set_up(crate::scenarios::SCENARIOS, line, |line, run| {
+                control::control(line, &radio, &events, run)
+            });
+        meshctl_fakes::say!("start: {line} -> {said}");
     }
     let serve = {
         let (radio, events) = (Arc::clone(&radio), events.clone());

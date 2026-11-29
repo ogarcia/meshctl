@@ -35,6 +35,9 @@ pub struct ChatMessage {
     /// What became of one sent: `sent`, `delivered`, or `failed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
+    /// The scenario's run that said it, if one did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<u32>,
 }
 
 /// A conversation's id: `channel-2`, or `node-` and the node's id.
@@ -159,6 +162,18 @@ impl Chats {
     pub fn forget(&mut self, chat: &str) -> bool {
         self.kept.remove(chat).is_some()
     }
+
+    /// Forgets what a scenario's run said, wherever; how many it said.
+    pub fn forget_run(&mut self, run: u32) -> usize {
+        let mut gone = 0;
+        for messages in self.kept.values_mut() {
+            let before = messages.len();
+            messages.retain(|m| m.run != Some(run));
+            gone += before - messages.len();
+        }
+        self.kept.retain(|_, messages| !messages.is_empty());
+        gone
+    }
 }
 
 #[cfg(test)]
@@ -176,6 +191,7 @@ mod tests {
             emoji: false,
             outgoing,
             status: outgoing.then(|| "sent".into()),
+            run: None,
         }
     }
 

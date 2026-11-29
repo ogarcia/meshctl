@@ -495,7 +495,7 @@ firmware = "2.7.15"
         let radio = read(text).unwrap();
         let file: NodeFile = toml::from_str(text).unwrap();
         let start =
-            meshctl_fakes::actions::lines(crate::actions::ACTIONS, &file.fake.start).unwrap();
+            meshctl_fakes::scenarios::lines(crate::scenarios::SCENARIOS, &file.fake.start).unwrap();
         assert_eq!(start.len(), 1);
         assert_eq!(radio.owner.short_name, "LAB1");
         assert_eq!(radio.nodes.len(), 2);

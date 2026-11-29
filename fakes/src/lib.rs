@@ -5,9 +5,9 @@
 //! control port served, the time, and chance. Each radio is a binary of its
 //! own, in `src/bin`; see the README.
 
-pub mod actions;
 pub mod api;
 pub mod chats;
+pub mod scenarios;
 
 use serde::de::DeserializeOwned;
 use std::error::Error;

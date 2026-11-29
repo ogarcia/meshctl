@@ -86,6 +86,7 @@ pub fn answer(
                     emoji: false,
                     outgoing: true,
                     status: Some(if taken { "delivered" } else { "sent" }.into()),
+                    run: None,
                 };
                 let chat = meshctl_fakes::chats::node(&crate::file::hex(&to.key));
                 radio.chats.keep(&chat, message);
@@ -471,6 +472,7 @@ pub fn answer(
                     emoji: false,
                     outgoing: true,
                     status: Some("sent".into()),
+                    run: None,
                 };
                 radio
                     .chats

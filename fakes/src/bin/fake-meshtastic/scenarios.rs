@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+//! The scenarios the radio can have set up, as the API and a node's file's
+//! `start` take them: each line `control` does. Each brings what it needs,
+//! its own nodes among it, and counts on nothing the radio has.
+
+use meshctl_fakes::scenarios::{Arg, Kind, Scenario, Undo};
+
+const SLOT: Arg = Arg::new("slot", Kind::Slot, "The channel's slot, 0 to 7.");
+
+pub const SCENARIOS: &[Scenario] = &[
+    Scenario {
+        name: "chat",
+        help: "Five nodes of its own talk on a channel, a message every 1.5 s, as \
+               messages come every way: one heard directly, one through a hop, one three \
+               hops of three, one two of seven, one through MQTT; after a client wrote, \
+               the first answers its last text, and two react to it.",
+        args: &[SLOT],
+        undo: Undo::Yes("its five nodes, and what they said, from the radio's conversations"),
+    },
+    Scenario {
+        name: "past",
+        help: "A node of its own heard on a channel over the last year and more, in its \
+               order, as days for a conversation to show.",
+        args: &[SLOT],
+        undo: Undo::Yes("its node, and what it said"),
+    },
+    Scenario {
+        name: "dms",
+        help: "Nine nodes of their own, some with long names, say who they are and write \
+               to the radio directly.",
+        args: &[],
+        undo: Undo::Yes("its nine nodes, and what they wrote"),
+    },
+    Scenario {
+        name: "waypoints",
+        help: "Two nodes of its own share three waypoints on a channel, as the apps share \
+               them: one open to all, fenced by a circle; one locked to who shared it, \
+               fenced by a box; one that expires in an hour.",
+        args: &[SLOT],
+        undo: Undo::Yes(
+            "its waypoints, deleted for everyone by whoever shared them, and its nodes",
+        ),
+    },
+    Scenario {
+        name: "history",
+        help: "A weather station of its own, its telemetry and signal over the last so \
+               many hours, as heard then, for charts to show.",
+        args: &[Arg::new(
+            "hours",
+            Kind::Integer { min: 1, max: 8760 },
+            "How many hours back.",
+        )],
+        undo: Undo::Yes("its node; what it sent, its clients keep"),
+    },
+    Scenario {
+        name: "storeforward",
+        help: "A Store & Forward router of its own: its heartbeat and its statistics.",
+        args: &[],
+        undo: Undo::Yes("its node"),
+    },
+    Scenario {
+        name: "crowd",
+        help: "Many nodes heard about Madrid, at every distance, role and hop count, none \
+               answering; the same for the same number, in place of a crowd before. The \
+               link drops to have them read; 0, none.",
+        args: &[Arg::new(
+            "nodes",
+            Kind::Integer {
+                min: 0,
+                max: crate::crowd::MOST as i64,
+            },
+            "How many.",
+        )],
+        undo: Undo::Yes("its nodes"),
+    },
+    Scenario {
+        name: "own",
+        help: "The radio tells its clients its own device telemetry and how it hears the \
+               mesh, as it does now and then.",
+        args: &[],
+        undo: Undo::No("what was told is told"),
+    },
+    Scenario {
+        name: "drop",
+        help: "The link to every client drops, which reads it all anew.",
+        args: &[],
+        undo: Undo::No("a link dropped comes back as it does"),
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::control;
+    use crate::radio::Radio;
+    use serde_json::{Map, Value, json};
+    use std::sync::{Arc, Mutex};
+    use tokio::sync::broadcast;
+
+    /// Something an argument of a kind takes.
+    fn sample(kind: Kind) -> Value {
+        match kind {
+            Kind::Slot => json!(1),
+            Kind::Integer { min, .. } => json!(min.max(1)),
+            Kind::Decimal { min, max } => json!((min + max) / 2.0),
+            Kind::Choice { values } => json!(values[0]),
+            Kind::Word => json!("1"),
+            Kind::Text => json!("hola"),
+        }
+    }
+
+    #[tokio::test]
+    async fn every_scenario_is_one_the_radio_sets_up_and_undoes() {
+        let radio = Arc::new(Mutex::new(Radio::new()));
+        let (events, _kept) = broadcast::channel(4096);
+        // With nothing of its own: a scenario counts on nothing.
+        radio.lock().unwrap().nodes.clear();
+        for (run, scenario) in SCENARIOS.iter().enumerate() {
+            let given: Map<String, Value> = scenario
+                .args
+                .iter()
+                .map(|arg| (arg.name.to_owned(), sample(arg.kind)))
+                .collect();
+            let line = scenario.line(&given).unwrap();
+            let run = u32::try_from(run).unwrap() + 1;
+            let said = control(&line, &radio, &events, run);
+            assert!(
+                !said.starts_with("usage") && !said.starts_with("commands"),
+                "{line}: {said}"
+            );
+            if matches!(scenario.undo, Undo::Yes(_)) {
+                let undone = crate::control::undo(&radio, &events, run);
+                assert!(!undone.contains("nothing"), "{line}: {undone}");
+            }
+        }
+    }
+}

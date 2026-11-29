@@ -55,6 +55,8 @@ pub struct Given {
     pub admin: Option<bool>,
     /// `new`, or `old`: from before status messages.
     pub firmware: Option<String>,
+    /// What it says of itself, its status message.
+    pub status: Option<String>,
 }
 
 /// What a node is made of, field by field, as `/node/schema` says a file.
@@ -101,6 +103,7 @@ pub fn schema() -> Value {
         bulk(field("limits", "Keeps from answering too often", "boolean", json!(true))),
         bulk(field("admin", "Takes the radio's key as an admin key", "boolean", json!(false))),
         bulk(choice("firmware", "Firmware", words(&["new", "old"]), "new")),
+        field("status", "Status message, what it says of itself", "string", json!("")),
     ]})
 }
 
@@ -188,11 +191,16 @@ impl Given {
             via_mqtt: self.via_mqtt.unwrap_or(false),
             ..Default::default()
         };
+        let status = self.status.clone().filter(|s| !s.trim().is_empty());
+        if status.as_ref().is_some_and(|s| s.len() > 80) {
+            return Err("status: 80 bytes at most".into());
+        }
         Ok(Peer {
             answers,
             limits: self.limits.unwrap_or(true),
             admin: self.admin.unwrap_or(false),
             old_firmware,
+            status,
             ..Peer::made(info)
         })
     }
@@ -232,6 +240,7 @@ pub fn shown(radio: &Radio, peer: Option<&Peer>, info: &pb::NodeInfo, origin: &s
         out["limits"] = peer.limits.into();
         out["admin"] = peer.admin.into();
         out["firmware"] = if peer.old_firmware { "old" } else { "new" }.into();
+        out["status"] = peer.status.clone().into();
     }
     out
 }
@@ -281,8 +290,10 @@ pub fn all(radio: &Radio) -> Vec<Value> {
     out
 }
 
-/// A node heard saying who it is, and where, as a real one is now and then.
-fn announce(info: &pb::NodeInfo, events: &broadcast::Sender<Event>) {
+/// A node heard saying who it is, where, and what it says of itself, as a
+/// real one is now and then.
+fn announce(peer: &Peer, events: &broadcast::Sender<Event>) {
+    let info = &peer.info;
     static NEXT_ID: AtomicU32 = AtomicU32::new(0x6000_0000);
     let hops = info.hops_away.unwrap_or(3).min(7);
     let heard = |port: PortNum, payload: Vec<u8>| MeshPacket {
@@ -312,6 +323,15 @@ fn announce(info: &pb::NodeInfo, events: &broadcast::Sender<Event>) {
         let _ = events.send(Event::Heard(heard(
             PortNum::PositionApp,
             position.encode_to_vec(),
+        )));
+    }
+    if let Some(status) = &peer.status {
+        let said = pb::StatusMessage {
+            status: status.clone(),
+        };
+        let _ = events.send(Event::Heard(heard(
+            PortNum::NodeStatusApp,
+            said.encode_to_vec(),
         )));
     }
 }
@@ -358,7 +378,7 @@ pub fn add(
 ) -> Result<String, String> {
     let num = number_for(radio, given)?;
     let peer = given.peer(num)?;
-    announce(&peer.info, events);
+    announce(&peer, events);
     radio.nodes.push(peer);
     Ok(format!("!{num:08x}"))
 }
@@ -383,7 +403,7 @@ pub fn change(
         if radio.contacts.remove(&num).is_none() {
             return Err(Refusal::NotFound(format!("no node !{num:08x}")));
         }
-        announce(&peer.info, events);
+        announce(&peer, events);
         radio.nodes.push(peer);
         return Ok(());
     }
@@ -394,7 +414,7 @@ pub fn change(
             settings.owner = peer.info.user.clone().unwrap_or_default();
             settings
         });
-        announce(&peer.info, events);
+        announce(&peer, events);
         *kept = peer;
     }
     Ok(())

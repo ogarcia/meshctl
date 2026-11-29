@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! The control port: lines that play what the mesh would do to the radio.
+//! The scenarios set up, and undone: each line a scenario, as its table
+//! has it. What a scenario brings (its contacts, what is said) is marked
+//! with its run, for undoing it to take that away.
 
-use crate::frames::{
-    channel_message, contact, direct_message, direct_message_at, flooded, key_prefix,
-    reaction_hash, region_key, rx_log,
-};
-use crate::nodes::room_sync;
-use crate::radio::{Contact, Event, MAX_CONTACTS, ME, Radio, Ways, key};
+use crate::frames::{contact, flooded, rx_log};
+use crate::radio::{Contact, Event, MAX_CONTACTS, Radio, Ways, key};
+use crate::talk::{Said, say};
 use meshctl_core::meshcore::raw;
+use meshctl_fakes::chats;
 use meshctl_fakes::{now, random};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
-/// The seconds received on a channel made busy with `busy`, so far.
+/// The seconds received on a channel made busier, so far.
 pub fn busy_secs(radio: &mut Radio) -> u32 {
     let at = now();
     let (percent, since, banked) = radio.busy;
@@ -80,179 +80,86 @@ fn advertised(
     told
 }
 
-/// Does what a line of the control port says; what to answer it.
-pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Event>) -> String {
-    let mut words = line.trim().splitn(3, ' ');
-    let mut radio = radio.lock().unwrap_or_else(|e| e.into_inner());
+/// Sets up the scenario a line says, as the run given; what it did.
+pub fn control(
+    line: &str,
+    shared: &Arc<Mutex<Radio>>,
+    events: &broadcast::Sender<Event>,
+    run: u32,
+) -> String {
+    let mut words = line.split_whitespace();
+    let mut radio = shared.lock().unwrap_or_else(|e| e.into_inner());
     match words.next() {
-        Some("hear") => {
-            let slot = words.next().and_then(|w| w.parse::<u8>().ok());
-            let (Some(slot), Some(said)) = (slot, words.next()) else {
-                return "usage: hear <slot> [<name>|]<text>".into();
+        Some("chat") => {
+            let Some(slot) = words
+                .next()
+                .and_then(|w| w.parse::<u32>().ok())
+                .filter(|s| *s < 8)
+            else {
+                return "usage: chat <slot>".into();
             };
-            if radio
-                .channels
-                .get(usize::from(slot))
-                .is_none_or(|(name, _)| name.is_empty())
-            {
-                return format!("no channel in slot {slot}");
+            let chat = chats::channel(slot);
+            // As people write on a MeshCore channel: names before texts.
+            let mut said: Vec<(&str, String, Option<u32>, bool)> = vec![
+                ("Pepe", "¿Alguien por el puerto?".into(), None, false),
+                ("Uxía", "Aquí, en la playa".into(), None, false),
+                ("Brais 🚲", "Saliendo hacia el faro".into(), None, false),
+                ("EA1XYZ", "Os oigo a todos bien".into(), None, false),
+            ];
+            // After a client wrote there: one answers it.
+            let last = radio
+                .chats
+                .get(&chat)
+                .and_then(|messages| messages.iter().rev().find(|m| m.outgoing))
+                .map(|m| m.id);
+            if let Some(last) = last {
+                said.push(("Uxía", "Te leo, ¿qué tal?".into(), Some(last), false));
             }
-            const SENDERS: [&str; 4] = ["Pepe", "Uxía", "Brais 🚲", "EA1XYZ"];
-            let (sender, text) = match said.split_once('|') {
-                Some((name, text)) => (name.trim(), text.trim()),
-                None => (SENDERS[usize::try_from(random(4)).unwrap_or(0)], said),
-            };
-            let at = now();
-            radio
-                .said
-                .insert(slot, (sender.to_owned(), text.to_owned(), at));
-            let message = channel_message(slot, at, sender, text);
-            radio.queued.push_back(message);
-            // Heard twice: through Monte and Torre, then through the room
-            // and Torre; on Galicia, in its region.
-            let secret = radio.channels[usize::from(slot)].1;
-            let payload = raw::seal_channel_text(&secret, at, &format!("{sender}: {text}"));
-            let region =
-                (radio.channels[usize::from(slot)].0 == "Galicia").then(|| region_key("galicia"));
-            let first = flooded(
-                raw::PAYLOAD_GRP_TXT,
-                &[key(0x52), key(0x55)],
-                region.as_ref(),
-                &payload,
-            );
-            let second = flooded(
-                raw::PAYLOAD_GRP_TXT,
-                &[key(0x53), key(0x55)],
-                region.as_ref(),
-                &payload,
-            );
-            let _ = events.send(Event::Push(rx_log(6, -92, &first)));
-            let _ = events.send(Event::Push(vec![0x83]));
-            let events = events.clone();
+            let count = said.len() + 1;
+            drop(radio);
+            let (radio, events) = (Arc::clone(shared), events.clone());
             tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(900)).await;
-                let _ = events.send(Event::Push(rx_log(3, -101, &second)));
+                let mut first = None;
+                for (name, text, reply_to, emoji) in said {
+                    let words = Said {
+                        from: None,
+                        name: Some(name),
+                        text: &text,
+                        reply_to,
+                        emoji,
+                        run: Some(run),
+                    };
+                    let kept = say(
+                        &mut radio.lock().unwrap_or_else(|e| e.into_inner()),
+                        &events,
+                        &chat,
+                        &words,
+                    );
+                    if let Ok(message) = kept {
+                        first.get_or_insert(message.id);
+                    }
+                    tokio::time::sleep(Duration::from_millis(1_500)).await;
+                }
+                // A reaction to the first, as MeshCore One writes one.
+                if let Some(first) = first {
+                    let words = Said {
+                        from: None,
+                        name: Some("EA1XYZ"),
+                        text: "👍",
+                        reply_to: Some(first),
+                        emoji: true,
+                        run: Some(run),
+                    };
+                    let _ = say(
+                        &mut radio.lock().unwrap_or_else(|e| e.into_inner()),
+                        &events,
+                        &chat,
+                        &words,
+                    );
+                }
             });
-            format!("{sender} writes on slot {slot}")
+            format!("{count} messages on slot {slot}, one every 1.5 s")
         }
-        Some("post") => {
-            let text = words.collect::<Vec<_>>().join(" ");
-            if text.is_empty() {
-                return "usage: post <text>".into();
-            }
-            // In the first room it keeps: by a companion it keeps, or
-            // someone it does not know, by turns.
-            let Some(at) = radio.first_of_kind(3) else {
-                return "no room kept".into();
-            };
-            let companion = radio
-                .first_of_kind(1)
-                .map(|c| key_prefix(&radio.contacts[c].key));
-            let room = &mut radio.contacts[at];
-            let author = match companion {
-                Some(companion) if room.ways.posts.len().is_multiple_of(2) => companion,
-                _ => key_prefix(&key(0x77)),
-            };
-            room.ways.posts.push((author, text, now()));
-            let (key, logged) = (room.key, room.ways.login.is_some());
-            if logged && room_sync(&mut radio, &key) > 0 {
-                let _ = events.send(Event::Push(vec![0x83]));
-                "posted, and sent to the radio".into()
-            } else {
-                "posted, kept until the radio logs in".into()
-            }
-        }
-        Some("busy") => {
-            let Some(percent) = words.next().and_then(|w| w.parse::<u32>().ok()) else {
-                return "usage: busy <percent>".into();
-            };
-            busy_secs(&mut radio);
-            radio.busy.0 = percent.min(95);
-            format!("channel {}% busier", radio.busy.0)
-        }
-        Some("battery") => {
-            let millivolts = match words.next() {
-                Some("random") => None,
-                Some(word) => match word.parse::<u16>() {
-                    Ok(mv) => Some(mv),
-                    Err(_) => return "usage: battery <millivolts>|random".into(),
-                },
-                None => return "usage: battery <millivolts>|random".into(),
-            };
-            radio.battery_mv = millivolts;
-            match millivolts {
-                Some(mv) => format!("the battery at {mv} mV"),
-                None => "the battery as it goes".into(),
-            }
-        }
-        Some("echoes") => {
-            radio.echoes = words.next() != Some("off");
-            format!(
-                "repeaters {}",
-                if radio.echoes { "heard" } else { "silent" }
-            )
-        }
-        Some("react") => {
-            let slot = words.next().and_then(|w| w.parse::<u8>().ok());
-            let (Some(slot), Some(emoji)) = (slot, words.next()) else {
-                return "usage: react <slot> <emoji>".into();
-            };
-            let Some((sender, text, at)) = radio.said.get(&slot).cloned() else {
-                return format!("nothing said on slot {slot}");
-            };
-            // Someone else than who said it, in MeshCore One's form.
-            let reactor = if sender == "Uxía" { "Pepe" } else { "Uxía" };
-            let reaction = format!("@[{sender}]{emoji}\n{}", reaction_hash(&text, at));
-            radio
-                .queued
-                .push_back(channel_message(slot, now(), reactor, &reaction));
-            let _ = events.send(Event::Push(vec![0x83]));
-            format!("{reactor} reacts {emoji} to {sender}")
-        }
-        Some("dmreact") => {
-            let Some(emoji) = words.next() else {
-                return "usage: dmreact <emoji>".into();
-            };
-            // The first companion it keeps, to the latest between them.
-            let companion = radio.first_of_kind(1).map(|c| radio.contacts[c].clone());
-            let Some(companion) = companion else {
-                return "no companion kept".into();
-            };
-            let Some((text, at)) = companion.ways.said.clone() else {
-                return format!("nothing said with {}", companion.name);
-            };
-            let reaction = format!("{emoji}\n{}", reaction_hash(&text, at));
-            radio
-                .queued
-                .push_back(direct_message(&companion, &reaction));
-            let _ = events.send(Event::Push(vec![0x83]));
-            format!("{} reacts {emoji}", companion.name)
-        }
-        Some("dm") => {
-            let text = words.collect::<Vec<_>>().join(" ");
-            if text.is_empty() {
-                return "usage: dm <text>".into();
-            }
-            // The first companion it keeps.
-            let Some(first) = radio.first_of_kind(1) else {
-                return "no companion kept".into();
-            };
-            let at = now();
-            radio.contacts[first].ways.said = Some((text.clone(), at));
-            let ana = radio.contacts[first].clone();
-            radio.queued.push_back(direct_message_at(&ana, at, &text));
-            // Straight from her, sealed to the radio's key: whom it is to and
-            // from, and what cannot be read here.
-            let mut payload = vec![ME[0], ana.key[0]];
-            payload.extend((0..18).map(|_| u8::try_from(random(256)).unwrap_or(0)));
-            let mut packet = vec![(raw::PAYLOAD_TXT_MSG << 2) | raw::ROUTE_DIRECT, 0x40];
-            packet.extend(payload);
-            let _ = events.send(Event::Push(rx_log(9, -70, &packet)));
-            let _ = events.send(Event::Push(vec![0x83]));
-            format!("{} writes", ana.name)
-        }
-        // A node not known before advertises, of the kind asked for, a
-        // companion if none, its advert flooded through Monte.
         Some("advert") => {
             let (kind, called) = match words.next() {
                 None | Some("chat") => (1, "Nodo nuevo"),
@@ -278,10 +185,13 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
                 lat: 43_350_000 + i32::try_from(random(40_000)).unwrap_or(0),
                 lon: -8_420_000 + i32::try_from(random(40_000)).unwrap_or(0),
                 last_modified: at,
-                ways: Ways::of_kind(kind),
+                ways: Ways {
+                    run: Some(run),
+                    ..Ways::of_kind(kind)
+                },
             };
-            // Heard raw, its advert flooded: through Torre and Monte, and
-            // through Monte alone, the copy that came the shortest way.
+            // Heard raw, its advert flooded, twice: through two repeaters,
+            // and through one, the copy that came the shortest way.
             let mut payload = new.key.to_vec();
             payload.extend(at.to_le_bytes());
             payload.extend([0; 64]);
@@ -295,18 +205,19 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
             let _ = events.send(Event::Push(rx_log(5, -95, &packet)));
             advertised(&mut radio, new, 1, events)
         }
-        // Many contacts, about A Coruña, of every kind and heard at every
-        // age, as many as asked for and the radio has room for; the link
-        // dropped to have them read. 0, none.
         Some("crowd") => {
             let Some(count) = words.next().and_then(|w| w.parse::<u32>().ok()) else {
                 return format!("usage: crowd <contacts, up to {MAX_CONTACTS} in all>");
             };
+            // In place of a crowd before.
             radio.contacts.retain(|c| c.key[0] != 0xcc);
             let room = u32::from(MAX_CONTACTS)
                 .saturating_sub(u32::try_from(radio.contacts.len()).unwrap_or(u32::MAX));
             let clock = radio.clock();
-            let crowd = crate::crowd::crowd(count.min(room), clock);
+            let mut crowd = crate::crowd::crowd(count.min(room), clock);
+            for contact in &mut crowd {
+                contact.ways.run = Some(run);
+            }
             let told = crowd.len();
             radio.contacts.extend(crowd);
             let all = radio.contacts.len();
@@ -316,8 +227,8 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
                 "a crowd of {told}, {all} contacts of {MAX_CONTACTS}; dropped to have them read"
             )
         }
-        // Someone else's trace heard, raw: along Monte, Torre and Monte
-        // again, by two bytes of each, two of its hops gone; then the last.
+        // Someone else's trace heard, raw: along three hops, by two bytes
+        // of each, two of its hops gone; then the last.
         Some("trace") => {
             let tag = u32::try_from(random(u64::from(u32::MAX))).unwrap_or(7);
             let mut payload = tag.to_le_bytes().to_vec();
@@ -346,6 +257,33 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
             let _ = events.send(Event::Drop);
             "dropped".into()
         }
-        _ => meshctl_fakes::actions::usage(crate::actions::ACTIONS),
+        _ => meshctl_fakes::scenarios::usage(crate::scenarios::SCENARIOS),
     }
+}
+
+/// Undoes what a scenario's run brought, as far as it is still there: what
+/// was said, from the radio's conversations; its contacts, its clients told
+/// as the firmware tells them. What it did, in words.
+pub fn undo(shared: &Arc<Mutex<Radio>>, events: &broadcast::Sender<Event>, run: u32) -> String {
+    let mut radio = shared.lock().unwrap_or_else(|e| e.into_inner());
+    let said = radio.chats.forget_run(run);
+    let gone: Vec<[u8; 32]> = radio
+        .contacts
+        .iter()
+        .filter(|c| c.ways.run == Some(run))
+        .map(|c| c.key)
+        .collect();
+    radio.contacts.retain(|c| c.ways.run != Some(run));
+    for key in &gone {
+        let mut deleted = vec![0x8f];
+        deleted.extend(key);
+        let _ = events.send(Event::Push(deleted));
+    }
+    if said == 0 && gone.is_empty() {
+        return "nothing of it left to undo".into();
+    }
+    format!(
+        "{} contacts forgotten, {said} messages taken from the conversations",
+        gone.len()
+    )
 }

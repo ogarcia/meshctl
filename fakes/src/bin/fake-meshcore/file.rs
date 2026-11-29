@@ -472,7 +472,7 @@ firmware = "v1.19.0"
         let radio = read(text).unwrap();
         let file: NodeFile = toml::from_str(text).unwrap();
         let start =
-            meshctl_fakes::actions::lines(crate::actions::ACTIONS, &file.fake.start).unwrap();
+            meshctl_fakes::scenarios::lines(crate::scenarios::SCENARIOS, &file.fake.start).unwrap();
         assert_eq!(start.len(), 1);
         // Its own three; the crowd's come with what it does as it starts.
         assert_eq!(radio.contacts.len(), 3);

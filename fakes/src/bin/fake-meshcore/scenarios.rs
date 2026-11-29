@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+//! The scenarios the radio can have set up, as the API and a node's file's
+//! `start` take them: each line `control` does. Each brings what it needs
+//! and counts on nothing the radio keeps.
+
+use crate::radio::MAX_CONTACTS;
+use meshctl_fakes::scenarios::{Arg, Kind, Scenario, Undo};
+
+const SLOT: Arg = Arg::new("slot", Kind::Slot, "The channel's slot, 0 to 7.");
+
+pub const SCENARIOS: &[Scenario] = &[
+    Scenario {
+        name: "chat",
+        help: "Four people talk on a channel, a message every 1.5 s, as MeshCore clients \
+               write, `NAME: text`, heard passing through repeaters; one reacts to another, \
+               and, after a client wrote there, one answers it.",
+        args: &[SLOT],
+        undo: Undo::Yes("what they said, from the radio's conversations"),
+    },
+    Scenario {
+        name: "advert",
+        help: "A node not known before advertises, flooded, and the radio takes it as the \
+               firmware does: told of, added, in place of the oldest, or full.",
+        args: &[Arg::optional(
+            "kind",
+            Kind::Choice {
+                values: &["chat", "repeater", "room", "sensor"],
+            },
+            "Its kind; a companion, left out.",
+        )],
+        undo: Undo::Yes("the contact, if the radio added it"),
+    },
+    Scenario {
+        name: "crowd",
+        help: "Many contacts about A Coruña, as many as asked for and the radio has room \
+               for, none answering; the same for the same number, in place of a crowd \
+               before. The link drops to have them read; 0, none.",
+        args: &[Arg::new(
+            "contacts",
+            Kind::Integer {
+                min: 0,
+                max: MAX_CONTACTS as i64,
+            },
+            "How many.",
+        )],
+        undo: Undo::Yes("its contacts"),
+    },
+    Scenario {
+        name: "trace",
+        help: "Someone else's trace heard going by, raw, along three hops.",
+        args: &[],
+        undo: Undo::No("what went by is gone"),
+    },
+    Scenario {
+        name: "drop",
+        help: "The link to every client drops, which reads it all anew.",
+        args: &[],
+        undo: Undo::No("a link dropped comes back as it does"),
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::{control, undo};
+    use crate::radio::Radio;
+    use serde_json::{Map, Value, json};
+    use std::sync::{Arc, Mutex};
+    use tokio::sync::broadcast;
+
+    /// Something an argument of a kind takes.
+    fn sample(kind: Kind) -> Value {
+        match kind {
+            Kind::Slot => json!(1),
+            Kind::Integer { min, .. } => json!(min.max(1)),
+            Kind::Decimal { min, max } => json!((min + max) / 2.0),
+            Kind::Choice { values } => json!(values[0]),
+            Kind::Word => json!("1"),
+            Kind::Text => json!("hola"),
+        }
+    }
+
+    #[tokio::test]
+    async fn every_scenario_is_one_the_radio_sets_up_and_undoes() {
+        let radio = Arc::new(Mutex::new(Radio::new()));
+        let (events, _kept) = broadcast::channel(4096);
+        // With nothing of its own: a scenario counts on nothing.
+        {
+            let mut radio = radio.lock().unwrap();
+            radio.contacts.clear();
+            // Contacts it adds by itself, of every kind, as many hops away.
+            radio.manual_add = false;
+            radio.autoadd = (31, 0);
+        }
+        for (run, scenario) in SCENARIOS.iter().enumerate() {
+            let given: Map<String, Value> = scenario
+                .args
+                .iter()
+                .map(|arg| (arg.name.to_owned(), sample(arg.kind)))
+                .collect();
+            let line = scenario.line(&given).unwrap();
+            let run = u32::try_from(run).unwrap() + 1;
+            let said = control(&line, &radio, &events, run);
+            assert!(
+                !said.starts_with("usage") && !said.starts_with("commands"),
+                "{line}: {said}"
+            );
+            // What it says comes in its time: chat's, after a while.
+            if scenario.name == "chat" {
+                tokio::time::sleep(std::time::Duration::from_millis(1_700)).await;
+            }
+            if matches!(scenario.undo, Undo::Yes(_)) {
+                let undone = undo(&radio, &events, run);
+                assert!(!undone.contains("nothing"), "{line}: {undone}");
+            }
+        }
+    }
+}

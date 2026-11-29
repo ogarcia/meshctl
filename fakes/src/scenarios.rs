@@ -1,22 +1,105 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! What can be done to a radio, declared once: each action by name, with
-//! its arguments, each of a kind, and what it does. The table makes the
-//! control port's usage, checks what an action is given, from the API or
-//! from a node's file, and writes it as the control port's line, which the
-//! radio then does as it does any line: one way to do each thing.
+//! The scenarios a radio can have set up, declared once: each by name, with
+//! its arguments, each of a kind, what it sets up and whether it can be
+//! undone. The table checks what one is given, from the API or a node's
+//! file, and writes it as the line the radio does: one way to do each.
+//! A scenario brings what it needs; what it brings is marked as its run's,
+//! for undoing it to take away.
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::sync::{LazyLock, Mutex};
 
-/// What can be done to a radio.
+/// The scenarios set up and not undone, and the next run's id.
+static RUNS: LazyLock<Mutex<(u32, Vec<Run>)>> = LazyLock::new(|| Mutex::new((0, Vec::new())));
+
+fn runs_kept() -> std::sync::MutexGuard<'static, (u32, Vec<Run>)> {
+    RUNS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A new run's id.
+pub fn next_run() -> u32 {
+    let mut kept = runs_kept();
+    kept.0 += 1;
+    kept.0
+}
+
+/// Keeps a run, to undo later.
+pub fn keep(run: Run) {
+    runs_kept().1.push(run);
+}
+
+/// The runs kept, the oldest first.
+pub fn runs() -> Vec<Run> {
+    runs_kept().1.clone()
+}
+
+/// Takes a run, to undo it.
+pub fn take(id: u32) -> Option<Run> {
+    let mut kept = runs_kept();
+    let at = kept.1.iter().position(|run| run.id == id)?;
+    Some(kept.1.remove(at))
+}
+
+/// Sets up a scenario, by its line, as `act` does it; kept, if it can be
+/// undone. Its run's id, if kept, and what it did.
+pub fn set_up(
+    scenarios: &[Scenario],
+    line: &str,
+    act: impl FnOnce(&str, u32) -> String,
+) -> (Option<u32>, String) {
+    let name = line.split_whitespace().next().unwrap_or_default();
+    let id = next_run();
+    let said = act(line, id);
+    let undoable = find(scenarios, name).is_some_and(|s| matches!(s.undo, Undo::Yes(_)));
+    if !undoable {
+        return (None, said);
+    }
+    keep(Run {
+        id,
+        scenario: name.to_owned(),
+        line: line.to_owned(),
+        at: crate::now(),
+        said: said.clone(),
+    });
+    (Some(id), said)
+}
+
+/// A scenario a radio can have set up.
 #[derive(Debug, Serialize)]
-pub struct Action {
+pub struct Scenario {
     pub name: &'static str,
-    /// What it does.
+    /// What it sets up, or what happens.
     pub help: &'static str,
     pub args: &'static [Arg],
+    pub undo: Undo,
+}
+
+/// Whether a scenario can be undone.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(tag = "can", content = "what", rename_all = "snake_case")]
+pub enum Undo {
+    /// Yes: what undoing it takes away.
+    Yes(&'static str),
+    /// No: why not, as of what happens and is gone.
+    No(&'static str),
+}
+
+/// A scenario set up, as the radio keeps it until it is undone: what was
+/// asked, when, and what came of it.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Run {
+    /// Its id, which what it brought is marked with.
+    pub id: u32,
+    pub scenario: String,
+    /// What it was given, as the line the radio did.
+    pub line: String,
+    /// When, in seconds since the epoch.
+    pub at: u32,
+    /// What it did, in words.
+    pub said: String,
 }
 
 /// One of an action's arguments.
@@ -132,7 +215,7 @@ impl Arg {
     }
 }
 
-impl Action {
+impl Scenario {
     /// As usage shows it.
     pub fn usage(&self) -> String {
         let mut usage = self.name.to_owned();
@@ -186,21 +269,22 @@ impl Action {
     }
 }
 
-/// The control port's lines for the actions a node's file has done as the
-/// radio starts, each a table with its `action` and what it is given; or
-/// what is wrong with one of them.
-pub fn lines(actions: &[Action], start: &[toml::Table]) -> Result<Vec<String>, String> {
+/// The lines of the scenarios a node's file sets up as the radio starts,
+/// each a table with its `scenario` and what it is given; or what is wrong
+/// with one of them.
+pub fn lines(actions: &[Scenario], start: &[toml::Table]) -> Result<Vec<String>, String> {
     start
         .iter()
         .enumerate()
         .map(|(at, table)| {
             let wrong = |what: String| format!("fake.start[{at}]: {what}");
             let mut given = table.clone();
-            let name = match given.remove("action") {
+            let name = match given.remove("scenario") {
                 Some(toml::Value::String(name)) => name,
-                _ => return Err(wrong("needs its action, by name".into())),
+                _ => return Err(wrong("needs its scenario, by name".into())),
             };
-            let action = find(actions, &name).ok_or_else(|| wrong(format!("no action {name}")))?;
+            let action =
+                find(actions, &name).ok_or_else(|| wrong(format!("no scenario {name}")))?;
             let given = match serde_json::to_value(toml::Value::Table(given)) {
                 Ok(Value::Object(given)) => given,
                 _ => return Err(wrong(format!("{name}: not what it takes"))),
@@ -211,13 +295,13 @@ pub fn lines(actions: &[Action], start: &[toml::Table]) -> Result<Vec<String>, S
 }
 
 /// An action of these, by name.
-pub fn find<'a>(actions: &'a [Action], name: &str) -> Option<&'a Action> {
+pub fn find<'a>(actions: &'a [Scenario], name: &str) -> Option<&'a Scenario> {
     actions.iter().find(|action| action.name == name)
 }
 
 /// What a line it does not know is answered with: the lines it does.
-pub fn usage(actions: &[Action]) -> String {
-    let lines: Vec<String> = actions.iter().map(Action::usage).collect();
+pub fn usage(actions: &[Scenario]) -> String {
+    let lines: Vec<String> = actions.iter().map(Scenario::usage).collect();
     format!("commands: {}", lines.join(", "))
 }
 
@@ -226,8 +310,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const ACTIONS: &[Action] = &[
-        Action {
+    const SCENARIOS: &[Scenario] = &[
+        Scenario {
             name: "hear",
             help: "Someone writes on a channel.",
             args: &[
@@ -235,8 +319,9 @@ mod tests {
                 Arg::optional("name", Kind::Text, "Who writes.").joined("|"),
                 Arg::new("text", Kind::Text, "What."),
             ],
+            undo: Undo::No("a test"),
         },
-        Action {
+        Scenario {
             name: "advert",
             help: "A node advertises.",
             args: &[Arg::optional(
@@ -246,8 +331,9 @@ mod tests {
                 },
                 "Its kind.",
             )],
+            undo: Undo::No("a test"),
         },
-        Action {
+        Scenario {
             name: "move",
             help: "Somewhere else.",
             args: &[
@@ -268,16 +354,18 @@ mod tests {
                     "Longitude.",
                 ),
             ],
+            undo: Undo::No("a test"),
         },
-        Action {
+        Scenario {
             name: "drop",
             help: "The link drops.",
             args: &[],
+            undo: Undo::No("a test"),
         },
     ];
 
     fn line(name: &str, given: Value) -> Result<String, String> {
-        find(ACTIONS, name)
+        find(SCENARIOS, name)
             .unwrap()
             .line(given.as_object().unwrap())
     }
@@ -285,7 +373,7 @@ mod tests {
     #[test]
     fn usage_says_each_action_as_the_control_port_takes_it() {
         assert_eq!(
-            usage(ACTIONS),
+            usage(SCENARIOS),
             "commands: hear <slot> [<name>|]<text>, advert [chat|repeater], move <lat> <lon>, drop"
         );
     }
@@ -321,11 +409,11 @@ mod tests {
         let file: toml::Table = toml::from_str(
             r#"
 [[start]]
-action = "advert"
+scenario = "advert"
 kind = "chat"
 
 [[start]]
-action = "drop"
+scenario = "drop"
 "#,
         )
         .unwrap();
@@ -335,12 +423,12 @@ action = "drop"
             .iter()
             .map(|t| t.as_table().unwrap().clone())
             .collect();
-        assert_eq!(lines(ACTIONS, &start).unwrap(), ["advert chat", "drop"]);
-        let wrong: toml::Table = toml::from_str("action = \"fly\"").unwrap();
+        assert_eq!(lines(SCENARIOS, &start).unwrap(), ["advert chat", "drop"]);
+        let wrong: toml::Table = toml::from_str("scenario = \"fly\"").unwrap();
         assert!(
-            lines(ACTIONS, &[wrong])
+            lines(SCENARIOS, &[wrong])
                 .unwrap_err()
-                .contains("fake.start[0]: no action fly")
+                .contains("fake.start[0]: no scenario fly")
         );
     }
 

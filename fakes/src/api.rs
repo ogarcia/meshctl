@@ -7,7 +7,7 @@
 //! shape, and its channels), and how it is now (`/radio`, `/nodes`). Each
 //! radio is a [`Fake`]; what is the same for both is here.
 
-use crate::actions::{Action, Kind};
+use crate::scenarios::{Kind, Scenario};
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -30,10 +30,12 @@ pub trait Fake: Send + Sync + 'static {
     fn name(&self) -> &'static str;
     /// Its mesh's icon, an SVG.
     fn icon(&self) -> &'static str;
-    /// What can be done to it.
-    fn actions(&self) -> &'static [Action];
-    /// Does a control port line; what it did, in words.
-    fn act(&self, line: &str) -> String;
+    /// The scenarios it can have set up.
+    fn scenarios(&self) -> &'static [Scenario];
+    /// Sets up a scenario, by its line, as a run; what it did, in words.
+    fn act(&self, line: &str, run: u32) -> String;
+    /// Undoes what a run brought, as far as it is still there; what it did.
+    fn undo(&self, run: u32) -> String;
     /// The node it is, in its file's shape; its secrets left out unless
     /// asked for.
     fn node(&self, secrets: bool) -> Value;
@@ -59,6 +61,15 @@ pub trait Fake: Send + Sync + 'static {
     fn clear_channel(&self, slot: u8) -> Result<(), String>;
     /// How it is now.
     fn radio(&self) -> Value;
+    /// What of how it is can be changed, field by field.
+    fn radio_schema(&self) -> Value {
+        serde_json::json!({"fields": []})
+    }
+    /// Changes how it is, as `radio_schema` says; nothing if any of it is
+    /// wrong, which is said.
+    fn change_radio(&self, _given: Value) -> Result<(), String> {
+        Err("nothing of how this radio is can be changed".into())
+    }
     /// The nodes it knows, each with its `id`, its `origin` and how it
     /// behaves.
     fn nodes(&self) -> Vec<Value>;
@@ -121,16 +132,20 @@ fn refused(status: StatusCode, error: impl Into<String>) -> Response {
         .into_response()
 }
 
-/// An action, as `/actions` lists it.
+/// A scenario, as `/scenarios` lists it.
 #[derive(Serialize, ToSchema)]
-struct ActionDoc {
+struct ScenarioDoc {
     name: String,
     /// What it does.
     help: String,
     /// What it takes, by name, in order.
     args: Vec<ArgDoc>,
-    /// As the control port takes it.
+    /// As a line, in short.
     usage: String,
+    /// Whether it can be undone: `{"can": "yes", "what": …}`, what undoing
+    /// it takes away; `{"can": "no", "what": …}`, why not.
+    #[schema(value_type = Object)]
+    undo: crate::scenarios::Undo,
 }
 
 /// One of an action's arguments.
@@ -153,13 +168,14 @@ struct ArgDoc {
     help: String,
 }
 
-impl From<&Action> for ActionDoc {
+impl From<&Scenario> for ScenarioDoc {
     #[allow(clippy::cast_precision_loss)]
-    fn from(action: &Action) -> Self {
+    fn from(action: &Scenario) -> Self {
         Self {
             name: action.name.into(),
             help: action.help.into(),
             usage: action.usage(),
+            undo: action.undo,
             args: action
                 .args
                 .iter()
@@ -194,13 +210,15 @@ impl From<&Action> for ActionDoc {
     }
 }
 
-/// What an action did.
+/// What setting up a scenario did.
 #[derive(Serialize, ToSchema)]
 struct Done {
-    /// The control port's line it was.
+    /// The line it was.
     line: String,
     /// What it did, in words.
     said: String,
+    /// Its run, if it can be undone.
+    run: Option<u32>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -210,35 +228,37 @@ struct Secrets {
     secrets: bool,
 }
 
-/// What can be done to the radio
+/// The scenarios it can have set up
 ///
-/// Each action by name, what it takes, in order, and what it does: the
-/// control port's lines, and what a node's file's `start` takes.
-#[utoipa::path(get, path = "/actions", tag = "actions",
-    responses((status = 200, body = Vec<ActionDoc>)))]
-async fn actions(State(fake): State<Shared>) -> Json<Vec<ActionDoc>> {
-    Json(fake.actions().iter().map(ActionDoc::from).collect())
+/// Each by name, what it takes, in order, what it sets up, and whether it
+/// can be undone (`undo.can`, `yes` and what undoing it takes away, or
+/// `no` and why not). What a scenario needs, it brings.
+#[utoipa::path(get, path = "/scenarios", tag = "scenarios",
+    responses((status = 200, body = Vec<ScenarioDoc>)))]
+async fn scenarios(State(fake): State<Shared>) -> Json<Vec<ScenarioDoc>> {
+    Json(fake.scenarios().iter().map(ScenarioDoc::from).collect())
 }
 
-/// Does an action
+/// Sets up a scenario
 ///
-/// What it takes, by name, as `/actions` says, as a JSON object; nothing,
-/// or `{}`, for an action that takes nothing. What it did comes back.
-#[utoipa::path(post, path = "/actions/{name}", tag = "actions",
-    params(("name" = String, Path, description = "The action's name")),
+/// What it takes, by name, as `/scenarios` says, as a JSON object; nothing,
+/// or `{}`, for one that takes nothing. What it did comes back, and, if it
+/// can be undone, its run, to undo at `/scenarios/runs/{id}`.
+#[utoipa::path(post, path = "/scenarios/{name}", tag = "scenarios",
+    params(("name" = String, Path, description = "The scenario's name")),
     request_body(content = Object, description = "What it takes, by name: `{}` for nothing"),
     responses(
         (status = 200, body = Done),
-        (status = 404, description = "No such action", body = Error),
+        (status = 404, description = "No such scenario", body = Error),
         (status = 422, description = "Not what it takes, as said", body = Error),
     ))]
-async fn act(
+async fn set_up(
     State(fake): State<Shared>,
     Path(name): Path<String>,
     body: axum::body::Bytes,
 ) -> Response {
-    let Some(action) = crate::actions::find(fake.actions(), &name) else {
-        return refused(StatusCode::NOT_FOUND, format!("no action {name}"));
+    let Some(scenario) = crate::scenarios::find(fake.scenarios(), &name) else {
+        return refused(StatusCode::NOT_FOUND, format!("no scenario {name}"));
     };
     let given = if body.iter().all(u8::is_ascii_whitespace) {
         Map::new()
@@ -253,14 +273,49 @@ async fn act(
             }
         }
     };
-    match action.line(&given) {
+    match scenario.line(&given) {
         Ok(line) => {
-            let said = fake.act(&line);
-            crate::say!("action: {line} -> {said}");
-            Json(Done { line, said }).into_response()
+            let (run, said) =
+                crate::scenarios::set_up(fake.scenarios(), &line, |line, run| fake.act(line, run));
+            crate::say!("scenario: {line} -> {said}");
+            Json(Done { line, said, run }).into_response()
         }
         Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
     }
+}
+
+/// The scenarios set up
+///
+/// Those that can be undone and are not yet, the oldest first.
+#[utoipa::path(get, path = "/scenarios/runs", tag = "scenarios",
+    responses((status = 200, body = Vec<crate::scenarios::Run>)))]
+async fn runs() -> Json<Vec<crate::scenarios::Run>> {
+    Json(crate::scenarios::runs())
+}
+
+/// Undoes a scenario set up
+///
+/// What it brought, as far as it is still there: what was changed or gone
+/// meanwhile is let be. What it did comes back.
+#[utoipa::path(delete, path = "/scenarios/runs/{id}", tag = "scenarios",
+    params(("id" = u32, Path, description = "The run's id")),
+    responses(
+        (status = 200, body = Undone),
+        (status = 404, description = "No such run", body = Error),
+    ))]
+async fn undo(State(fake): State<Shared>, Path(id): Path<u32>) -> Response {
+    let Some(run) = crate::scenarios::take(id) else {
+        return refused(StatusCode::NOT_FOUND, format!("no run {id}"));
+    };
+    let said = fake.undo(id);
+    crate::say!("scenario undone: {} -> {said}", run.line);
+    Json(Undone { said }).into_response()
+}
+
+/// What undoing a scenario did.
+#[derive(Serialize, ToSchema)]
+struct Undone {
+    said: String,
 }
 
 /// What the radio says
@@ -299,6 +354,35 @@ async fn radio(State(fake): State<Shared>) -> Json<Value> {
         fields.insert("clients".into(), crate::clients().into());
     }
     Json(radio)
+}
+
+/// What of how it is can be changed
+///
+/// Field by field, as `/node/schema` says a node's file: what it does as
+/// it goes, as a MeshCore radio's battery, rather than what it is set to.
+#[utoipa::path(get, path = "/radio/schema", tag = "state",
+    responses((status = 200, body = Object)))]
+async fn radio_schema(State(fake): State<Shared>) -> Json<Value> {
+    Json(fake.radio_schema())
+}
+
+/// Changes how it is
+///
+/// Only what is given, as `/radio/schema` says.
+#[utoipa::path(patch, path = "/radio", tag = "state",
+    request_body(content = Object, description = "What of how it is to change"),
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 422, description = "Not what can be changed, as said: nothing changed", body = Error),
+    ))]
+async fn change_radio(State(fake): State<Shared>, Json(given): Json<Value>) -> Response {
+    match fake.change_radio(given) {
+        Ok(()) => {
+            crate::say!("how the radio is changed through the API");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
+    }
 }
 
 /// The nodes the radio knows
@@ -741,7 +825,7 @@ async fn forget_chat(State(fake): State<Shared>, Path(chat): Path<String>) -> Re
         license(name = "GPL-3.0-or-later", identifier = "GPL-3.0-or-later"),
     ),
     tags(
-        (name = "actions", description = "What can be done to the radio"),
+        (name = "scenarios", description = "What it can have set up, and undo"),
         (name = "events", description = "What it says as it goes"),
         (name = "node", description = "The node it is, as its file says it"),
         (name = "nodes", description = "The nodes it sees"),
@@ -774,10 +858,13 @@ const PAGE: &str = r##"<!doctype html>
 /// behind it at `/openapi.json`.
 pub fn router(fake: Shared) -> Router {
     let (router, mut doc) = OpenApiRouter::with_openapi(Doc::openapi())
-        .routes(routes!(actions))
-        .routes(routes!(act))
+        .routes(routes!(scenarios))
+        .routes(routes!(set_up))
+        .routes(routes!(runs))
+        .routes(routes!(undo))
         .routes(routes!(events))
-        .routes(routes!(radio))
+        .routes(routes!(radio, change_radio))
+        .routes(routes!(radio_schema))
         .routes(routes!(nodes, add_node))
         .routes(routes!(node_schema))
         .routes(routes!(

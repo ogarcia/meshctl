@@ -82,6 +82,8 @@ pub struct Ways {
     /// its clock is.
     pub regions: String,
     pub behind: u32,
+    /// The scenario's run that brought it, if one did.
+    pub run: Option<u32>,
 }
 
 impl Ways {

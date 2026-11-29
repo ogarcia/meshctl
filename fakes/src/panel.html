@@ -178,6 +178,16 @@
       .composer .row select, .composer .row input.sender-name { width: auto; max-width: 50%; }
       .composer .replying { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
       .composer .replying button { padding: 0 6px; font-size: 11px; }
+      h2.section { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 4px 2px 8px; }
+      h2.section:not(:first-child) { margin-top: 20px; }
+      .runs { display: flex; flex-direction: column; gap: 6px; }
+      .run { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+      .run .what { flex: 1; min-width: 0; }
+      .run .what code { color: var(--accent); }
+      .run .what small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+      .action .undo { font-size: 12px; color: var(--muted); }
+      .action .undo b { color: var(--text); font-weight: 600; }
+      .radio-form { max-height: none; margin-top: 4px; padding: 12px; }
       .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
       .node-card { display: flex; flex-direction: column; gap: 6px; }
       .node-card .top { display: flex; align-items: baseline; gap: 8px; }
@@ -303,7 +313,7 @@
       <a href="/docs">API</a>
     </header>
     <nav class="tabs" role="tablist" id="tabs">
-      <button role="tab" data-tab="actions" aria-selected="true">Actions</button>
+      <button role="tab" data-tab="actions" aria-selected="true">Scenarios</button>
       <button role="tab" data-tab="nodes-tab" aria-selected="false">Nodes</button>
       <button role="tab" data-tab="chats-tab" aria-selected="false">Chats</button>
       <button role="tab" data-tab="state" aria-selected="false">State</button>
@@ -311,7 +321,12 @@
     </nav>
     <main>
       <section id="actions">
-        <input class="filter" id="filter" type="search" placeholder="Filter actions" aria-label="Filter actions" />
+        <h2 class="section">Set up</h2>
+        <p class="said" id="runs-said"></p>
+        <div class="runs" id="runs"><p class="empty">None set up.</p></div>
+        <h2 class="section">Scenarios</h2>
+        <p class="hint">Each brings what it needs, nodes of its own among it, and counts on nothing the radio has.</p>
+        <input class="filter" id="filter" type="search" placeholder="Filter scenarios" aria-label="Filter scenarios" />
         <div class="actions" id="action-list"></div>
       </section>
       <section id="nodes-tab" hidden>
@@ -359,6 +374,7 @@
       </section>
       <section id="state" hidden>
         <dl class="state" id="radio"></dl>
+        <form class="card form radio-form" id="radio-form" novalidate hidden></form>
       </section>
       <section id="events" hidden>
         <div class="bar">
@@ -500,22 +516,69 @@
         return arg.type === "text" ? input.value : raw;
       }
 
+      // Scenarios: each a card to set it up; those set up, to undo.
+      async function loadRuns() {
+        const runs = await api("/scenarios/runs");
+        const box = $("runs");
+        if (!runs.length) {
+          box.replaceChildren(el("p", { className: "empty", textContent: "None set up." }));
+          return;
+        }
+        box.replaceChildren(
+          ...runs
+            .slice()
+            .reverse()
+            .map((run) => {
+              const undo = el("button", { type: "button", textContent: "Undo" });
+              // What undoing did, where it stays as the list changes.
+              undo.addEventListener("click", async () => {
+                undo.disabled = true;
+                try {
+                  const done = await api(`/scenarios/runs/${run.id}`, { method: "DELETE" });
+                  said($("runs-said"), true, `${run.line}: ${done.said}`);
+                  loadRuns().catch(() => {});
+                  loadNodes().catch(() => {});
+                } catch (error) {
+                  said($("runs-said"), false, error.message);
+                  undo.disabled = false;
+                }
+              });
+              return el(
+                "div",
+                { className: "card run" },
+                el(
+                  "div",
+                  { className: "what" },
+                  el("code", { textContent: run.line }),
+                  el("small", { textContent: `${new Date(run.at * 1000).toLocaleTimeString()} · ${run.said}` }),
+                ),
+                undo,
+              );
+            }),
+        );
+      }
+
       async function loadActions() {
         const list = $("action-list");
-        const actions = await api("/actions");
-        for (const action of actions) {
-          const fields = action.args.map(field);
-          const said = el("span", { className: "said" });
-          const go = el("button", { type: "button", className: "primary", textContent: "Do" });
+        const scenarios = await api("/scenarios");
+        for (const scenario of scenarios) {
+          const fields = scenario.args.map(field);
+          const status = el("span", { className: "said" });
+          const go = el("button", { type: "submit", className: "primary", textContent: "Set up" });
+          const undo =
+            scenario.undo.can === "yes"
+              ? el("p", { className: "undo" }, el("b", { textContent: "Undo: " }), `takes away ${scenario.undo.what}.`)
+              : el("p", { className: "undo" }, el("b", { textContent: "No undo: " }), `${scenario.undo.what}.`);
           const card = el(
             "form",
             { className: "card action" },
-            el("h3", { textContent: action.name }),
-            el("p", { textContent: action.help }),
+            el("h3", { textContent: scenario.name }),
+            el("p", { textContent: scenario.help }),
+            undo,
           );
           if (fields.length) card.append(el("div", { className: "args" }, ...fields.map((f) => f.label)));
-          card.append(el("div", { className: "foot" }, go, said));
-          card.dataset.search = `${action.name} ${action.help}`.toLowerCase();
+          card.append(el("div", { className: "foot" }, go, status));
+          card.dataset.search = `${scenario.name} ${scenario.help}`.toLowerCase();
           card.addEventListener("submit", async (event) => {
             event.preventDefault();
             const given = {};
@@ -525,23 +588,22 @@
             }
             go.disabled = true;
             try {
-              const done = await api(`/actions/${action.name}`, { method: "POST", body: JSON.stringify(given) });
-              said.className = "said ok";
-              said.textContent = done.said;
+              const done = await api(`/scenarios/${scenario.name}`, { method: "POST", body: JSON.stringify(given) });
+              said(status, true, done.said);
+              loadRuns().catch(() => {});
             } catch (error) {
-              said.className = "said bad";
-              said.textContent = error.message;
+              said(status, false, error.message);
             } finally {
               go.disabled = false;
             }
           });
-          go.type = "submit";
           list.append(card);
         }
         $("filter").addEventListener("input", () => {
           const wanted = $("filter").value.trim().toLowerCase();
           for (const card of list.children) card.hidden = !card.dataset.search.includes(wanted);
         });
+        await loadRuns();
       }
 
       // State: the radio's, then its nodes, as a table of what they have.
@@ -564,6 +626,32 @@
         dl.replaceChildren(
           ...flat(radio).map(([k, v]) => el("div", {}, el("dt", { textContent: k.replaceAll("_", " ") }), el("dd", { textContent: shown(v) }))),
         );
+        // What of how it is can be changed, as a form, once.
+        const form = $("radio-form");
+        if (!form.dataset.made) {
+          form.dataset.made = "yes";
+          const schema = await api("/radio/schema");
+          if (!schema.fields.length) return;
+          const controls = schema.fields.map((f) => control(f, radio[f.key === "battery" ? "battery_mv" : f.key]));
+          const status = el("span", { className: "said" });
+          form.replaceChildren(
+            el("h3", { textContent: "How it goes" }),
+            el("div", { className: "fields" }, ...controls.map((c) => c.node)),
+            el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "Change" }), status),
+          );
+          form.hidden = false;
+          form.onsubmit = async (event) => {
+            event.preventDefault();
+            const given = Object.fromEntries(controls.map((c) => [c.field.key, c.read() ?? null]));
+            try {
+              await api("/radio", { method: "PATCH", body: JSON.stringify(given) });
+              said(status, true, "Changed");
+              loadState().catch(() => {});
+            } catch (error) {
+              said(status, false, error.message);
+            }
+          };
+        }
       }
 
       // Nodes: every one the radio sees, those not built in to change.
@@ -906,9 +994,10 @@
             $("unseen").hidden = false;
             $("unseen").textContent = unseen;
           }
-          if (/^client|action: (crowd|drop|fill)|node changed/.test(said.text)) loadState().catch(() => {});
+          if (/^client|scenario|node changed|radio changed/.test(said.text)) loadState().catch(() => {});
           if (!$("chats-tab").hidden && /^chat /.test(said.text)) loadChats().catch(() => {});
-          if (!$("nodes-tab").hidden && /^node |action: (crowd|advert|dms)|forgotten|contact/.test(said.text)) loadNodes().catch(() => {});
+          if (!$("actions").hidden && /^(scenario|start)/.test(said.text)) loadRuns().catch(() => {});
+          if (!$("nodes-tab").hidden && /^node |scenario|start|forgotten|contact/.test(said.text)) loadNodes().catch(() => {});
         };
       }
       $("pause").addEventListener("click", () => {

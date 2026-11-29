@@ -6,9 +6,9 @@
 use crate::file::{Channel, NodeFile, export, hex};
 use crate::frames::region_key;
 use crate::radio::{Event, MAX_CHANNELS, Radio};
-use meshctl_fakes::actions::Action;
 use meshctl_fakes::api::{Fake, Refusal};
 use meshctl_fakes::chats::{self, ChatMessage, Named, Saying};
+use meshctl_fakes::scenarios::Scenario;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::broadcast;
@@ -35,12 +35,16 @@ impl Fake for Api {
         include_str!("../../../../web/icons/meshcore.svg")
     }
 
-    fn actions(&self) -> &'static [Action] {
-        crate::actions::ACTIONS
+    fn scenarios(&self) -> &'static [Scenario] {
+        crate::scenarios::SCENARIOS
     }
 
-    fn act(&self, line: &str) -> String {
-        crate::control::control(line, &self.radio, &self.events)
+    fn act(&self, line: &str, run: u32) -> String {
+        crate::control::control(line, &self.radio, &self.events, run)
+    }
+
+    fn undo(&self, run: u32) -> String {
+        crate::control::undo(&self.radio, &self.events, run)
     }
 
     fn node(&self, secrets: bool) -> Value {
@@ -75,7 +79,7 @@ impl Fake for Api {
             .and_then(|fake| fake.get("start"))
             .is_some()
         {
-            return Err("fake.start: only as the radio starts; /actions does them now".into());
+            return Err("fake.start: only as the radio starts; /scenarios sets them up now".into());
         }
         let file: NodeFile = serde_json::from_value(file).map_err(|error| error.to_string())?;
         // On a radio of its own first: nothing changes if any of it is wrong.
@@ -191,130 +195,80 @@ impl Fake for Api {
     }
 
     fn say(&self, chat: &str, saying: Saying) -> Result<ChatMessage, Refusal> {
-        use crate::frames::{channel_message, direct_message_at, reaction_hash};
-        let named = chats::named(chat).ok_or_else(|| {
-            Refusal::NotFound(format!(
-                "no conversation {chat}: channel-N or node- and a key"
-            ))
-        })?;
-        let text = saying.text.trim().to_owned();
-        if text.is_empty() || text.len() > 150 {
-            return Err(Refusal::Invalid("text: 1 to 150 bytes".into()));
-        }
-        let mut radio = self.radio();
-        // What it answers, if anything: its name, its text and when.
-        let answered = match saying.reply_to {
-            Some(id) => Some(
-                radio
-                    .chats
-                    .find(id)
-                    .map(|m| (m.name.clone(), m.text.clone(), m.at))
-                    .ok_or_else(|| Refusal::NotFound(format!("reply_to: no message {id}")))?,
-            ),
-            None if saying.emoji => {
-                return Err(Refusal::Invalid(
-                    "emoji: a reaction answers a message: reply_to".into(),
-                ));
-            }
-            None => None,
-        };
-        let at = meshctl_fakes::now();
-        let (chat, from, name, said) = match named {
-            Named::Channel(slot) => {
-                let slot_u8 = u8::try_from(slot).unwrap_or(0);
-                if radio
-                    .channels
-                    .get(usize::from(slot_u8))
-                    .is_none_or(|(n, _)| n.is_empty())
-                {
-                    return Err(Refusal::NotFound(format!("no channel in slot {slot}")));
-                }
-                // A contact it keeps, or any name, as a channel's sender is.
-                let (from, name) = match (&saying.from, &saying.name) {
-                    (Some(id), None) => {
-                        let at = crate::made::find(&radio, id)?;
-                        let contact = &radio.contacts[at];
-                        (crate::file::hex(&contact.key), contact.name.clone())
-                    }
-                    (None, Some(name)) if !name.trim().is_empty() => {
-                        (name.trim().to_owned(), name.trim().to_owned())
-                    }
-                    _ => {
-                        return Err(Refusal::Invalid(
-                            "from, a contact's key, or name, whoever it comes under: one of them"
-                                .into(),
-                        ));
-                    }
-                };
-                // A reaction or a reply as MeshCore One writes them.
-                let said = match &answered {
-                    Some((to, text, when)) if saying.emoji => {
-                        format!(
-                            "@[{to}]{}\n{}",
-                            saying.text.trim(),
-                            reaction_hash(text, *when)
-                        )
-                    }
-                    Some((to, _, _)) => format!("@[{to}] {text}"),
-                    None => text.clone(),
-                };
-                radio.said.insert(slot_u8, (name.clone(), said.clone(), at));
-                radio
-                    .queued
-                    .push_back(channel_message(slot_u8, at, &name, &said));
-                (chat.to_owned(), from, name, said)
-            }
-            Named::Node(id) => {
-                if saying.name.is_some() {
-                    return Err(Refusal::Invalid("name: only on a channel".into()));
-                }
-                let index = crate::made::find(&radio, id)?;
-                let key = crate::file::hex(&radio.contacts[index].key);
-                if saying
-                    .from
-                    .as_deref()
-                    .is_some_and(|from| !key.starts_with(&from.to_lowercase()))
-                {
-                    return Err(Refusal::Invalid(format!(
-                        "from: in a direct conversation, {id} says it"
-                    )));
-                }
-                let said = match &answered {
-                    Some((_, text, when)) if saying.emoji => {
-                        format!("{}\n{}", saying.text.trim(), reaction_hash(text, *when))
-                    }
-                    _ => text.clone(),
-                };
-                let contact = &mut radio.contacts[index];
-                contact.ways.said = Some((said.clone(), at));
-                let frame = direct_message_at(contact, at, &said);
-                let name = contact.name.clone();
-                radio.queued.push_back(frame);
-                (chats::node(&key), key, name, said)
-            }
-        };
-        let message = ChatMessage {
-            id: radio.chats.fresh_id(),
-            at,
-            from,
-            name,
-            text: if saying.emoji {
-                saying.text.trim().to_owned()
-            } else {
-                said
-            },
+        let said = crate::talk::Said {
+            from: saying.from.as_deref(),
+            name: saying.name.as_deref(),
+            text: &saying.text,
             reply_to: saying.reply_to,
             emoji: saying.emoji,
-            outgoing: false,
-            status: None,
+            run: None,
         };
-        radio.chats.keep(&chat, message.clone());
-        let _ = self.events.send(Event::Push(vec![0x83]));
-        Ok(message)
+        crate::talk::say(&mut self.radio(), &self.events, chat, &said)
     }
 
     fn forget_chat(&self, chat: &str) -> bool {
         self.radio().chats.forget(chat)
+    }
+
+    fn radio_schema(&self) -> Value {
+        json!({"fields": [
+            {"key": "battery", "label": "Battery, in millivolts (empty, it wanders)", "type": "integer",
+             "min": 0, "max": 5000, "default": null, "secret": false, "repeated": false,
+             "help": "4200 or more, as on USB; under 2000, as with none it can measure"},
+            {"key": "busy", "label": "Channel busier, in percent", "type": "integer",
+             "min": 0, "max": 95, "default": 0, "secret": false, "repeated": false},
+            {"key": "echoes", "label": "Repeaters heard passing on what it sends on a channel",
+             "type": "boolean", "default": true, "secret": false, "repeated": false},
+        ]})
+    }
+
+    fn change_radio(&self, given: Value) -> Result<(), String> {
+        let Some(given) = given.as_object() else {
+            return Err("an object".into());
+        };
+        if let Some(key) = given
+            .keys()
+            .find(|k| !["battery", "busy", "echoes"].contains(&k.as_str()))
+        {
+            return Err(format!("unknown field `{key}`"));
+        }
+        let battery = match given.get("battery") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(value) => Some(Some(
+                value
+                    .as_u64()
+                    .and_then(|mv| u16::try_from(mv).ok())
+                    .filter(|mv| *mv <= 5000)
+                    .ok_or("battery: millivolts, 0 to 5000, or null")?,
+            )),
+        };
+        let busy = match given.get("busy") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .as_u64()
+                    .and_then(|p| u32::try_from(p).ok())
+                    .filter(|p| *p <= 95)
+                    .ok_or("busy: a percent, 0 to 95")?,
+            ),
+        };
+        let echoes = match given.get("echoes") {
+            None => None,
+            Some(value) => Some(value.as_bool().ok_or("echoes: true or false")?),
+        };
+        let mut radio = self.radio();
+        if let Some(battery) = battery {
+            radio.battery_mv = battery;
+        }
+        if let Some(busy) = busy {
+            crate::control::busy_secs(&mut radio);
+            radio.busy.0 = busy;
+        }
+        if let Some(echoes) = echoes {
+            radio.echoes = echoes;
+        }
+        Ok(())
     }
 
     fn nodes(&self) -> Vec<Value> {
