@@ -57,6 +57,9 @@ jobs:
           retention-days: 1
 
   # ── The daemon, with its interface embedded, once per target ───────────────
+  # And the pretend radios beside it, in an archive of their own: each one
+  # program, its panel and scenarios in it, for anyone to try meshctl, or
+  # their own app, with no radio.
   build:
     name: Build ${{ matrix.target }}
     needs: web
@@ -107,8 +110,8 @@ jobs:
           name: interface
           path: web/dist
 
-      - name: Build the daemon
-        run: cargo build --release --locked --target ${{ matrix.target }} -p meshctld
+      - name: Build the daemon and the pretend radios
+        run: cargo build --release --locked --target ${{ matrix.target }} -p meshctld -p meshctl-fakes
 
       - name: Package
         shell: bash
@@ -119,10 +122,29 @@ jobs:
           tar -czf "$NAME.tar.gz" "$NAME"
           echo "ARCHIVE=$NAME.tar.gz" >> "$GITHUB_ENV"
 
+      - name: Package the pretend radios
+        shell: bash
+        run: |
+          NAME=meshctl-fakes-${{ github.ref_name }}-${{ matrix.target }}
+          mkdir -p "$NAME/examples"
+          cp target/${{ matrix.target }}/release/fake-meshtastic \
+             target/${{ matrix.target }}/release/fake-meshcore LICENSE "$NAME"/
+          cp fakes/README.md "$NAME"/
+          cp fakes/examples/*.toml "$NAME/examples/"
+          tar -czf "$NAME.tar.gz" "$NAME"
+          echo "FAKES=$NAME.tar.gz" >> "$GITHUB_ENV"
+
       - uses: actions/upload-artifact@v7
         with:
           name: meshctl-${{ matrix.target }}
           path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+      # Named as the release job gathers them all, meshctl-*.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: meshctl-fakes-${{ matrix.target }}
+          path: ${{ env.FAKES }}
           if-no-files-found: error
 
   # ── The desktop app for Windows, portable: a ZIP to unzip and run ─────────

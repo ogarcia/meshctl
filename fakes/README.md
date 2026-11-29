@@ -2,9 +2,11 @@
 
 Pretend radios, to work on meshctl without one, or without risking one: a
 Meshtastic radio and a MeshCore companion radio, each reached over TCP as a
-real one on the network is. They transmit nothing, anywhere. They are never
-released; they live here, beside what they test, and carry meshctl's
-version.
+real one on the network is. They transmit nothing, anywhere. They live
+here, beside what they test, and carry meshctl's version; each release
+brings them as static binaries for Linux and macOS, an archive of their own,
+`meshctl-fakes-*.tar.gz`, with the examples and this file. The website has
+[a page on them](https://meshctl.ogarcia.me/fakes.html).
 
 Each plays the firmware as meshctl's code reads it, from the firmware's own
 source: they find out what meshctl gets wrong about its own reading, not
@@ -12,6 +14,9 @@ what that reading gets wrong about the radios. Real radios still have the
 last word.
 
 ## Running them
+
+From a release's archive, `./fake-meshtastic` and `./fake-meshcore`, as
+below without `cargo run … --`; from the source:
 
 ```sh
 cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [port] [api port]
@@ -34,7 +39,8 @@ says otherwise. What another app or the mesh would do to it, the node it
 is, and how it is now. Its reference is at `/docs`:
 
 ```sh
-curl -X POST http://127.0.0.1:4404/command -d '{"line": "run chat 0"}'
+curl -X POST http://127.0.0.1:4404/command \
+  -H 'Content-Type: application/json' -d '{"line": "run chat 0"}'
 ```
 
 The same binary is a command line for a radio running: `do` and a command,

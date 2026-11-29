@@ -285,8 +285,8 @@ cargo run                              # the daemon, on 127.0.0.1:7434,
 cargo run -p meshctl-core --example probe -- <host> [port] [seconds]
                                        # what a radio says, line by line;
                                        # read only, never transmits
-cargo run -p meshctl-fakes --bin fake-meshtastic -- [port] [control port]
-cargo run -p meshctl-fakes --bin fake-meshcore -- [port] [control port]
+cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [port] [api port]
+cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [api port]
                                        # a pretend radio to add to meshctl,
                                        # see fakes/README.md
 ```
