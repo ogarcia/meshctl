@@ -321,7 +321,7 @@
       #do-pick { display: none; }
       .scenarios > * { border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
       .scn-list { flex: 0 0 210px; max-width: 210px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 0; }
-      .scn-list .find, .scn-list .hint { margin: 0 16px; }
+      .scn-list .find { margin: 0 16px; }
       .scn-items { border-block: 1px solid var(--line); }
       .scn-items button {
         display: grid;
@@ -653,7 +653,7 @@
         .scenarios > .scn-list, .scenarios > .scn-main { overflow-y: visible; }
         /* On a phone, what to do is picked from a list that opens. */
         #do-pick { display: block; margin: 0 12px; width: auto; min-height: 40px; }
-        .scn-list .find, #action-list, .scn-list .hint { display: none !important; }
+        .scn-list .find, #action-list { display: none !important; }
         .scn-list { padding: 12px 0; }
         .chats { grid-template-columns: minmax(0, 1fr); }
         .chats.open .chat-list { display: none; }
@@ -713,7 +713,6 @@
               <label class="find"><input id="filter" type="search" placeholder="filter" aria-label="Filter what can be done" /></label>
               <select id="do-pick" aria-label="What to do"></select>
               <div class="scn-items" id="action-list"></div>
-              <p class="hint">Scenarios bring what they need and are undone whole; commands are done at once. Each is a line for the command line too: <kbd>help</kbd> has them all.</p>
             </div>
             <div class="scn-main">
               <form class="scn-form" id="scenario" novalidate></form>
@@ -1212,6 +1211,7 @@
           el("h3", { textContent: "the radio's own" }),
           ...commands.radio.map((c) => entry(c.usage, c.help)),
           el("h3", { textContent: "scenarios, with run" }),
+          el("p", { className: "note", textContent: "A scenario brings the nodes it needs and is undone whole, with undo; a command is done at once." }),
           ...commands.scenarios.map((s) => entry(s.usage, `${s.help} Undone: ${s.undo}.`)),
           el("h3", { textContent: "writing them" }),
           entry("<nodes>", commands.nodes),
@@ -1225,6 +1225,7 @@
         filter.oninput = () => {
           const words = filter.value.trim().toLowerCase();
           for (const box of $("help-body").querySelectorAll(".entry")) box.hidden = !box.dataset.search.includes(words);
+          for (const note of $("help-body").querySelectorAll(".note")) note.hidden = words !== "";
         };
         filter.oninput();
         $("help-dialog").showModal();
@@ -1282,7 +1283,8 @@
           return button;
         };
         // A group each, folded or not as it was left.
-        const folded = keptJson("folded-groups") || {};
+        // The first time, only the scenarios open.
+        const folded = keptJson("folded-groups") || { radio: true, common: true };
         const group = (id, label, items) => {
           const box = el("details", { open: !folded[id] }, el("summary", { className: "under" }, el("span", { textContent: label }), el("span", { className: "count", textContent: items.length })), ...items);
           box.dataset.group = id;
