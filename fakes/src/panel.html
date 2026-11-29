@@ -314,8 +314,10 @@
 
       /* Scenarios: a list, the one picked, those set up. */
       /* No boxes: lines between, as the state has them. */
-      main > section#actions { padding: 0; display: flex; flex-direction: column; }
-      .scenarios { display: flex; flex-wrap: wrap; align-items: stretch; flex: 1 0 auto; margin: -1px 0 0 -1px; clip-path: inset(1px 0 0 1px); }
+      main > section#actions { padding: 0; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+      .scenarios { display: flex; flex-wrap: nowrap; align-items: stretch; flex: 1 1 auto; min-height: 0; margin: -1px 0 0 -1px; clip-path: inset(1px 0 0 1px); }
+      /* Each column scrolls on its own: the list, and what is picked. */
+      .scenarios > .scn-list, .scenarios > .scn-main { overflow-y: auto; }
       .scenarios > * { border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
       .scn-list { flex: 1 1 280px; max-width: 340px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 0; }
       .scn-list .find, .scn-list .hint { margin: 0 16px; }
@@ -419,7 +421,7 @@
       .node-card.focused { box-shadow: inset 2px 0 0 var(--accent); }
 
       /* Chats: the conversations where the sections were, then one open. */
-      .chats { display: grid; grid-template-columns: 236px minmax(0, 1fr); height: 100%; min-height: 0; }
+      .chats { display: grid; grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; }
       .chat-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--sunk); }
       .chat-list .top { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
       .chat-list .top .row { display: flex; gap: 6px; align-items: center; }
@@ -535,7 +537,13 @@
       dialog .bottom .part[hidden] { display: none !important; }
       dialog .bottom .gap { flex: 1; }
       dialog .form { max-height: none; overflow: visible; padding: 0; }
-      dialog .split .sections { position: sticky; top: 0; align-self: start; max-height: none; overflow: visible; }
+      #node-dialog { height: calc(100dvh - 32px); }
+      #node-dialog .body.split-mode { overflow: hidden; padding: 0; display: flex; flex-direction: column; }
+      #node-dialog .body.split-mode #settings { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+      #node-dialog .body.split-mode .split { flex: 1; min-height: 0; gap: 0; grid-template-rows: minmax(0, 1fr); }
+      #node-dialog .body.split-mode .sections { max-height: none; overflow-y: auto; padding: 12px 8px; border-right: 1px solid var(--line); }
+      #node-dialog .body.split-mode #section-form { overflow-y: auto; padding: 14px 16px; }
+      #node-dialog .body.split-mode #section-pick { margin: 12px 16px 0; width: auto; }
       dialog .fields > .wide { grid-column: 1 / -1; }
       .mini-map { height: 240px; border-radius: 2px; background: var(--sunk); margin-top: 4px; }
       dialog .head { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
@@ -628,6 +636,9 @@
         aside.drawer { position: absolute; inset: 0; z-index: 15; border-left: 0; }
         .cmd .keys { display: none; }
         .scn-list { max-width: none; }
+        main > section#actions { height: auto; min-height: 100%; }
+        .scenarios { flex-wrap: wrap; flex: 1 0 auto; }
+        .scenarios > .scn-list, .scenarios > .scn-main { overflow-y: visible; }
         .chats { grid-template-columns: minmax(0, 1fr); }
         .chats.open .chat-list { display: none; }
         .chats:not(.open) .chat-pane { display: none; }
@@ -2229,6 +2240,8 @@
         const node = await api("/node");
         const list = $("sections");
         const pick = $("section-pick");
+        // Rebuilt where it was, not back at its top.
+        const scrolled = list.scrollTop;
         list.replaceChildren();
         pick.replaceChildren();
         let group = null;
@@ -2247,6 +2260,7 @@
           list.append(button);
           pick.append(el("option", { value: at, textContent: (top === "module_config" ? "Module: " : "") + section.title }));
         });
+        list.scrollTop = scrolled;
         pick.value = shownSection;
         pick.onchange = () => {
           shownSection = Number(pick.value);
@@ -2409,6 +2423,7 @@
       const showNodeTab = tabs($("node-tabs"), (name) => {
         // Each tab its own foot: the channels have their buttons each.
         $("settings-foot").hidden = name !== "settings";
+        $("node-dialog").querySelector(".body").classList.toggle("split-mode", name === "settings");
         $("advanced-foot").hidden = name !== "advanced";
         (name === "channels" ? loadChannels() : name === "advanced" ? loadNode() : loadSettings()).catch(() => {});
       });
