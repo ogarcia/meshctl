@@ -145,6 +145,9 @@ pub struct Saying {
     /// Whether it is a reaction to `reply_to`, `text` its emoji.
     #[serde(default)]
     pub emoji: bool,
+    /// When it was heard, in seconds since the epoch, as one heard before;
+    /// now, if not given.
+    pub at: Option<u32>,
 }
 
 /// Every conversation a radio has had since it started.

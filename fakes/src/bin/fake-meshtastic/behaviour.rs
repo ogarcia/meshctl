@@ -808,17 +808,39 @@ fn reached(answers: Answers) -> bool {
     }
 }
 
+/// A number from another, well mixed: the same for the same.
+fn splitmix(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
 /// What a node sent over the last so many hours, as heard then:
 /// device telemetry every quarter of an hour, its battery running down and
 /// charging by day, and environment telemetry every half hour, warmer by day.
-pub fn history(from: u32, hours: u32) -> Vec<MeshPacket> {
+/// `stable`, the same each time for the same node and the same hours, its
+/// noise drawn from them; if not, at random.
+pub fn history(from: u32, hours: u32, stable: bool) -> Vec<MeshPacket> {
     static NEXT_ID: AtomicU32 = AtomicU32::new(0x7000_0000);
-    let now = now();
     let step = 15 * 60;
+    // On the quarter hours, so that the same hours are the same times.
+    let now = now() / step * step;
     let steps = hours * 3600 / step;
     let mut packets = Vec::new();
     for i in (1..=steps).rev() {
         let at = now - i * step;
+        // Noise below a number: drawn from the node, the time and what it
+        // is for, if stable; at random, if not.
+        let mut drawn = 0u64;
+        let mut random = |below: u64| -> u64 {
+            drawn += 1;
+            if stable {
+                splitmix(u64::from(from) << 32 ^ u64::from(at) ^ drawn << 56) % below.max(1)
+            } else {
+                random(below)
+            }
+        };
         // Hours into the day, and a wave over it: lowest at four, highest
         // at four in the afternoon.
         let hour = f64::from(at % 86_400) / 3600.0;

@@ -127,6 +127,7 @@ pub fn control(
                         text: &text,
                         reply_to,
                         emoji,
+                        at: None,
                         run: Some(run),
                     };
                     let kept = say(
@@ -148,6 +149,7 @@ pub fn control(
                         text: "👍",
                         reply_to: Some(first),
                         emoji: true,
+                        at: None,
                         run: Some(run),
                     };
                     let _ = say(

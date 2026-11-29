@@ -377,7 +377,7 @@ pub fn control(
                 return "no room for its node".into();
             };
             drop(radio);
-            let packets = history(from, hours);
+            let packets = history(from, hours, false);
             let count = packets.len();
             // A few at a time, as clients keep only so many events behind.
             let events = events.clone();
@@ -460,6 +460,288 @@ pub fn control(
             drop(radio);
             let _ = events.send(Event::Drop);
             format!("a crowd of {told}; dropped to have them read")
+        }
+        // A node's telemetry: now, or over the last so many hours, stable
+        // (the same each time) or at random.
+        Some("telemetry") if line.split_whitespace().nth(1).is_some() => {
+            let usage = "usage: telemetry [<node> [<hours> [stable|random]]]";
+            let Some(from) = words.next().and_then(number) else {
+                return usage.into();
+            };
+            let radio = lock();
+            let Some(peer) = radio.peer(from) else {
+                return format!("telemetry: no node !{from:08x}");
+            };
+            let name = peer
+                .info
+                .user
+                .as_ref()
+                .map_or_else(|| format!("!{from:08x}"), |u| u.long_name.clone());
+            let Some(span) = words.next() else {
+                let now = now();
+                let variants = [
+                    pb::telemetry::Variant::DeviceMetrics(pb::DeviceMetrics {
+                        battery_level: Some(60 + random(40) as u32),
+                        voltage: Some(3.7 + random(50) as f32 / 100.0),
+                        channel_utilization: Some(random(150) as f32 / 10.0),
+                        air_util_tx: Some(random(30) as f32 / 10.0),
+                        uptime_seconds: Some(3_600 + random(86_400) as u32),
+                    }),
+                    pb::telemetry::Variant::EnvironmentMetrics(pb::EnvironmentMetrics {
+                        temperature: Some(15.0 + random(100) as f32 / 10.0),
+                        relative_humidity: Some(40.0 + random(400) as f32 / 10.0),
+                        barometric_pressure: Some(1_000.0 + random(300) as f32 / 10.0),
+                        ..Default::default()
+                    }),
+                ];
+                for variant in variants {
+                    let payload = pb::Telemetry {
+                        time: now,
+                        variant: Some(variant),
+                    };
+                    let packet = heard(
+                        &radio,
+                        from,
+                        0,
+                        PortNum::TelemetryApp,
+                        payload.encode_to_vec(),
+                    );
+                    let _ = events.send(Event::Heard(packet));
+                }
+                return format!("{name} tells its telemetry");
+            };
+            let Ok(span) = meshctl_fakes::stories::duration(span) else {
+                return format!("telemetry: {span}, how far back, as 24h or 3d");
+            };
+            let hours = u32::try_from(span.as_secs() / 3600)
+                .unwrap_or(8760)
+                .clamp(1, 8760);
+            let stable = match words.next() {
+                None | Some("stable") => true,
+                Some("random") => false,
+                Some(_) => return usage.into(),
+            };
+            drop(radio);
+            let packets = history(from, hours, stable);
+            let count = packets.len();
+            // A few at a time, as clients keep only so many events behind.
+            let events = events.clone();
+            tokio::spawn(async move {
+                for packet in packets {
+                    let _ = events.send(Event::Heard(packet));
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            });
+            format!(
+                "{count} packets of {name}'s last {hours} hours, {}, on their way",
+                if stable { "stable" } else { "at random" }
+            )
+        }
+        // A node tells where it is: where it was, or where it is now said
+        // to be, which it keeps.
+        Some("position") => {
+            let usage = "usage: position <node> [<lat> <lon> [<alt>]]";
+            let Some(from) = words.next().and_then(number) else {
+                return usage.into();
+            };
+            let numbers: Option<Vec<f64>> = words.map(|w| w.parse().ok()).collect();
+            let mut radio = lock();
+            let Some(peer) = radio.peer_mut(from) else {
+                return format!("position: no node !{from:08x}");
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            let degrees = |d: f64| (d * 1e7).round() as i32;
+            match numbers.as_deref() {
+                Some([]) => {}
+                Some([lat, lon, rest @ ..])
+                    if rest.len() <= 1
+                        && (-90.0..=90.0).contains(lat)
+                        && (-180.0..=180.0).contains(lon) =>
+                {
+                    #[allow(clippy::cast_possible_truncation)]
+                    let altitude = rest.first().map(|alt| alt.round() as i32);
+                    peer.info.position = Some(pb::Position {
+                        latitude_i: Some(degrees(*lat)),
+                        longitude_i: Some(degrees(*lon)),
+                        altitude,
+                        location_source: pb::position::LocSource::LocManual as i32,
+                        precision_bits: 32,
+                        ..Default::default()
+                    });
+                }
+                _ => return usage.into(),
+            }
+            let name = peer
+                .info
+                .user
+                .as_ref()
+                .map_or_else(|| format!("!{from:08x}"), |u| u.long_name.clone());
+            let Some(mut position) = peer.info.position else {
+                return format!("{name} knows not where it is: give it a place");
+            };
+            position.time = now();
+            let packet = heard(
+                &radio,
+                from,
+                0,
+                PortNum::PositionApp,
+                position.encode_to_vec(),
+            );
+            let _ = events.send(Event::Heard(packet));
+            format!("{name} tells where it is")
+        }
+        // A node shares a waypoint on a channel: its options first (icon=,
+        // radius= in metres, expire= as 1h, locked, notify=enter|exit|both,
+        // box=south,west,north,east), then its name, and, after a |, its
+        // description. Undone, deleted for everyone by whoever shared it.
+        Some("waypoint") => {
+            let usage =
+                "usage: waypoint <slot> <node> <lat> <lon> [options] <name> [| <description>]";
+            let Some(slot) = slot(words.next()) else {
+                return usage.into();
+            };
+            let Some(from) = words.next().and_then(number) else {
+                return usage.into();
+            };
+            let place: Option<Vec<f64>> = words.by_ref().take(2).map(|w| w.parse().ok()).collect();
+            let Some([lat, lon]) = place
+                .as_deref()
+                .map(|p| [p.first().copied(), p.get(1).copied()])
+            else {
+                return usage.into();
+            };
+            let (Some(lat), Some(lon)) = (lat, lon) else {
+                return usage.into();
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            let degrees = |d: f64| (d * 1e7).round() as i32;
+            let mut waypoint = pb::Waypoint {
+                id: u32::try_from(random(u64::from(u32::MAX)))
+                    .unwrap_or(1)
+                    .max(1),
+                latitude_i: Some(degrees(lat)),
+                longitude_i: Some(degrees(lon)),
+                ..Default::default()
+            };
+            let mut rest: Vec<&str> = words.collect();
+            while let Some(option) = rest.first().copied() {
+                match option.split_once('=') {
+                    Some(("icon", icon)) => {
+                        waypoint.icon = icon.chars().next().map_or(0, u32::from)
+                    }
+                    Some(("radius", radius)) => match radius.parse() {
+                        Ok(radius) => waypoint.geofence_radius = radius,
+                        Err(_) => return format!("waypoint: radius={radius}, in metres"),
+                    },
+                    Some(("expire", span)) => match meshctl_fakes::stories::duration(span) {
+                        Ok(span) => {
+                            waypoint.expire =
+                                now() + u32::try_from(span.as_secs()).unwrap_or(u32::MAX / 2);
+                        }
+                        Err(wrong) => return format!("waypoint: expire={wrong}"),
+                    },
+                    Some(("notify", when)) => {
+                        waypoint.notify_on_enter = matches!(when, "enter" | "both");
+                        waypoint.notify_on_exit = matches!(when, "exit" | "both");
+                    }
+                    Some(("box", corners)) => {
+                        let corners: Option<Vec<f64>> =
+                            corners.split(',').map(|c| c.parse().ok()).collect();
+                        let Some([south, west, north, east]) = corners
+                            .as_deref()
+                            .and_then(|c| <[f64; 4]>::try_from(c).ok())
+                        else {
+                            return "waypoint: box=south,west,north,east".into();
+                        };
+                        waypoint.bounding_box = Some(pb::BoundingBox {
+                            longitude_west_i: degrees(west),
+                            latitude_south_i: degrees(south),
+                            longitude_east_i: degrees(east),
+                            latitude_north_i: degrees(north),
+                        });
+                    }
+                    None if option == "locked" => waypoint.locked_to = from,
+                    _ => break,
+                }
+                rest.remove(0);
+            }
+            let text = rest.join(" ");
+            let (name, description) = text.split_once('|').unwrap_or((&text, ""));
+            waypoint.name = name.trim().to_owned();
+            waypoint.description = description.trim().to_owned();
+            if waypoint.name.is_empty() {
+                return usage.into();
+            }
+            let mut radio = lock();
+            if radio.peer(from).is_none() {
+                return format!("waypoint: no node !{from:08x}");
+            }
+            let packet = heard(
+                &radio,
+                from,
+                slot,
+                PortNum::WaypointApp,
+                waypoint.encode_to_vec(),
+            );
+            let _ = events.send(Event::Heard(packet));
+            let said = format!("waypoint {} shared on slot {slot}", waypoint.name);
+            radio.waypoints.push((run, from, slot, waypoint));
+            said
+        }
+        // A Store & Forward router's heartbeat, and its statistics if asked.
+        Some("heartbeat") => {
+            use pb::store_and_forward::{Heartbeat, RequestResponse, Statistics, Variant};
+            let Some(from) = words.next().and_then(number) else {
+                return "usage: heartbeat <node> [stats]".into();
+            };
+            let stats = words.next() == Some("stats");
+            let radio = lock();
+            if radio.peer(from).is_none() {
+                return format!("heartbeat: no node !{from:08x}");
+            }
+            let mut said = vec![(
+                RequestResponse::RouterHeartbeat,
+                Variant::Heartbeat(Heartbeat {
+                    period: 900,
+                    secondary: 0,
+                }),
+            )];
+            if stats {
+                said.push((
+                    RequestResponse::RouterStats,
+                    Variant::Stats(Statistics {
+                        messages_total: 1_200 + random(800) as u32,
+                        messages_saved: 300 + random(200) as u32,
+                        messages_max: 800,
+                        up_time: 3_600 + random(86_400) as u32,
+                        requests: 40 + random(40) as u32,
+                        requests_history: 10 + random(20) as u32,
+                        heartbeat: true,
+                        return_max: 25,
+                        return_window: 240,
+                    }),
+                ));
+            }
+            for (rr, variant) in said {
+                let payload = pb::StoreAndForward {
+                    rr: rr as i32,
+                    variant: Some(variant),
+                    ..Default::default()
+                };
+                let packet = heard(
+                    &radio,
+                    from,
+                    0,
+                    PortNum::StoreForwardApp,
+                    payload.encode_to_vec(),
+                );
+                let _ = events.send(Event::Heard(packet));
+            }
+            if stats {
+                "a heartbeat, and its statistics".into()
+            } else {
+                "a heartbeat".into()
+            }
         }
         Some("telemetry") => {
             // As the firmware tells its client now and then: its device

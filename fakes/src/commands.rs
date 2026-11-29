@@ -28,7 +28,7 @@ struct Command {
 const COMMANDS: &[Command] = &[
     Command {
         name: "say",
-        usage: "say <chat> [as <node>] <text>",
+        usage: "say <chat> [as <node>] [at=-3d] <text>",
         what: "a node says something in a conversation: #slot, #channel or @node",
     },
     Command {
@@ -468,10 +468,19 @@ fn say(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, Str
         text: String::new(),
         reply_to: None,
         emoji: false,
+        at: None,
     };
     let text = match rest {
         [r#as, node, text @ ..] if r#as == "as" => {
             who(fake, node, &mut saying)?;
+            text
+        }
+        text => text,
+    };
+    // When, if said: at= and a time back (-3d) or since the epoch.
+    let text = match text {
+        [when, text @ ..] if when.starts_with("at=") => {
+            saying.at = Some(when_said(&when[3..])?);
             text
         }
         text => text,
@@ -515,6 +524,7 @@ fn reply(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, S
         text: String::new(),
         reply_to: Some(to),
         emoji: false,
+        at: None,
     };
     let text = match rest {
         [r#as, node, text @ ..] if r#as == "as" => {
@@ -548,6 +558,7 @@ fn react(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, S
         text: emoji.clone(),
         reply_to: Some(last),
         emoji: true,
+        at: None,
     };
     match rest {
         [] => {}
@@ -556,6 +567,19 @@ fn react(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, S
     }
     let said = fake.say(&id, saying, run).map_err(refused)?;
     Ok(format!("{} reacted {emoji} in {id}", said.name))
+}
+
+/// When something was said, as `at=` gives it: a time back, as `-3d`, or
+/// seconds since the epoch.
+fn when_said(given: &str) -> Result<u32, String> {
+    if let Some(back) = given.strip_prefix('-') {
+        let back = crate::stories::duration(back)?;
+        let back = u32::try_from(back.as_secs()).unwrap_or(u32::MAX);
+        return Ok(crate::now().saturating_sub(back));
+    }
+    given
+        .parse()
+        .map_err(|_| format!("at={given}: a time back, as -3d, or seconds since the epoch"))
 }
 
 /// A node's `route` as a line gives it, nodes by their names, by commas,

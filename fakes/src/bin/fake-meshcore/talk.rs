@@ -31,6 +31,8 @@ pub struct Said<'a> {
     pub reply_to: Option<u32>,
     /// Whether it is a reaction, `text` its emoji.
     pub emoji: bool,
+    /// When it was heard; now, if not said.
+    pub at: Option<u32>,
     /// The scenario's run that has it said, if one does.
     pub run: Option<u32>,
 }
@@ -95,7 +97,7 @@ pub fn say(
         }
         None => None,
     };
-    let at = now();
+    let at = said.at.unwrap_or_else(now);
     let (chat, from, name, words) = match named {
         Named::Channel(slot) => {
             let slot = u8::try_from(slot).unwrap_or(0);

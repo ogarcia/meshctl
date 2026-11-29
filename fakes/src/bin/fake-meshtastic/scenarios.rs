@@ -84,8 +84,102 @@ pub const COMMANDS: &[Scenario] = &[
     Scenario {
         name: "telemetry",
         help: "The radio tells its clients its own device telemetry and how it hears the \
-               mesh, as it does now and then.",
-        args: &[],
+               mesh, as it does now and then; or a node tells its own, now, or over the \
+               last so many hours (as 24h), stable, the same each time, or at random.",
+        args: &[
+            Arg::optional("node", Kind::Node, "Whose; the radio's, if none."),
+            Arg::optional(
+                "hours",
+                Kind::Word,
+                "How far back, as 24h or 3d; now, if none.",
+            ),
+            Arg::optional(
+                "how",
+                Kind::Choice {
+                    values: &["stable", "random"],
+                },
+                "The same each time, or at random; stable, if none.",
+            ),
+        ],
+        undo: Undo::No("a command"),
+    },
+    Scenario {
+        name: "position",
+        help: "A node tells where it is: where it was, or where it is said to be now, \
+               which it keeps.",
+        args: &[
+            Arg::new("node", Kind::Node, "Who."),
+            Arg::optional(
+                "lat",
+                Kind::Decimal {
+                    min: -90.0,
+                    max: 90.0,
+                },
+                "Its latitude.",
+            ),
+            Arg::optional(
+                "lon",
+                Kind::Decimal {
+                    min: -180.0,
+                    max: 180.0,
+                },
+                "Its longitude.",
+            ),
+            Arg::optional(
+                "alt",
+                Kind::Integer {
+                    min: -500,
+                    max: 9000,
+                },
+                "Its altitude, in metres.",
+            ),
+        ],
+        undo: Undo::No("a command"),
+    },
+    Scenario {
+        name: "waypoint",
+        help: "A node shares a waypoint on a channel: its options first (icon=🤝, radius= in \
+               metres, expire= as 1h, locked, notify=enter|exit|both, \
+               box=south,west,north,east), then its name and, after a |, its description. \
+               Undone with its scenario, deleted for everyone by whoever shared it.",
+        args: &[
+            Arg::new("slot", Kind::Slot, "The channel's slot, 0 to 7."),
+            Arg::new("node", Kind::Node, "Who shares it."),
+            Arg::new(
+                "lat",
+                Kind::Decimal {
+                    min: -90.0,
+                    max: 90.0,
+                },
+                "Its latitude.",
+            ),
+            Arg::new(
+                "lon",
+                Kind::Decimal {
+                    min: -180.0,
+                    max: 180.0,
+                },
+                "Its longitude.",
+            ),
+            Arg::new(
+                "name",
+                Kind::Text,
+                "Its options, its name, and | its description.",
+            ),
+        ],
+        undo: Undo::No("a command"),
+    },
+    Scenario {
+        name: "heartbeat",
+        help: "A Store & Forward router's heartbeat, and its statistics if asked.",
+        args: &[
+            Arg::new("node", Kind::Node, "The router."),
+            Arg::optional(
+                "stats",
+                Kind::Choice { values: &["stats"] },
+                "Its statistics too.",
+            ),
+        ],
         undo: Undo::No("a command"),
     },
     Scenario {

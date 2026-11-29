@@ -72,7 +72,7 @@ tiles OpenStreetMap's.
   radio's own commands (`crowd 60`, in the tables below), or a command:
   `say #1 as HOP1 hola` (a node says something; a conversation is
   `#slot`, `#channel` or `@node`; on a MeshCore channel, `as` takes any
-  name), `reply #1 as HOP1 te leo` and `react #1 👍 as HOP1` (to the
+  name; `at=-3d` before what is said, heard so long ago), `reply #1 as HOP1 te leo` and `react #1 👍 as HOP1` (to the
   last message there); `node` for
   the nodes it sees: `node C0* answers=always` (only the fields given, as
   `PATCH /nodes/{id}`; `route=VEC,MONT` by their names), `node add
@@ -170,7 +170,10 @@ And its own commands, done at once, with no undo:
 | Command | What it does |
 | --- | --- |
 | `crowd <nodes>` | Many nodes heard, up to 1,000, about Madrid: at every distance up to 40 km, one in ten nowhere and one in twelve on the same spot as the one before; of every role and many models; directly, up to seven hops away, not known how far, or through MQTT; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
-| `telemetry` | The radio tells its clients its own device telemetry and how it hears the mesh, as it does now and then. |
+| `telemetry [<node> [<hours> [stable\|random]]]` | The radio tells its clients its own device telemetry and how it hears the mesh, as it does now and then; or a node its own: now, device and environment, or over the last so many hours (as `24h`), every quarter of an hour as heard then, its battery and warmth by the day, `stable` (the same each time for the same node and hours, as it is if not said) or at `random`. |
+| `position <node> [<lat> <lon> [<alt>]]` | A node tells where it is: where it was, or where it is said to be now, which it keeps. |
+| `waypoint <slot> <node> <lat> <lon> [options] <name> [\| <description>]` | A node shares a waypoint on a channel, its options first: `icon=🤝`, `radius=` in metres, `expire=` as `1h`, `locked` to who shared it, `notify=enter\|exit\|both`, `box=south,west,north,east`. Undone with the scenario that shared it, deleted for everyone by whoever did. |
+| `heartbeat <node> [stats]` | A Store & Forward router's heartbeat, and its statistics if asked. |
 | `trace <node> [via <nodes>]` | A node traces its way to the radio, as a traceroute does, through the nodes given or the nearer ones, as many as it is hops away; the radio's clients hear it. |
 | `drop` | The link to every client drops, which reads it all anew. |
 

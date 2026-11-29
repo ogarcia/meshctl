@@ -317,7 +317,7 @@ impl Fake for Api {
             text: &saying.text,
             reply_to: saying.reply_to,
             emoji: saying.emoji,
-            at: None,
+            at: saying.at,
             run,
         };
         crate::talk::say(&mut self.radio(), &self.events, chat, &said)
