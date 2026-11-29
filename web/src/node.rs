@@ -318,8 +318,9 @@ fn Problem() -> impl IntoView {
     }
 }
 
-/// How long a request's problem stays over the page.
-const PROBLEM_SHOWN: Duration = Duration::from_secs(6);
+/// How long a request's problem stays over the page; so long too a notice
+/// of the same kind elsewhere, as a traceroute unanswered on the map.
+pub(crate) const PROBLEM_SHOWN: Duration = Duration::from_secs(6);
 
 fn connected(live: Live) -> bool {
     live.status

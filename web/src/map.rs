@@ -1084,11 +1084,37 @@ pub fn MapView() -> impl IntoView {
     }
 }
 
-/// While a route is shown, what it is, and the way to take it away.
+/// The node whose route the map is to show, if its newest traceroute went
+/// unanswered and none before it was: nothing to show but that.
+fn unanswered(live: Live) -> Option<u32> {
+    let num = live.map_route.get()?;
+    let (newest, done) = traces_of(live, num);
+    (picked_trace(live, num).is_none()
+        && done.is_none()
+        && newest.is_some_and(|t| t.status == TracerouteStatus::Failed))
+    .then_some(num)
+}
+
+/// While a route is shown, what it is, and the way to take it away. One
+/// that did not answer is said so a while, then goes by itself.
 #[component]
 fn RouteNotice() -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
+    Effect::new(move |_| {
+        if let Some(num) = unanswered(live) {
+            set_timeout(
+                move || {
+                    // Still that, and not another route asked for meanwhile.
+                    if untrack(|| unanswered(live)) == Some(num) {
+                        live.map_route.set(None);
+                    }
+                },
+                // As long as a request's problem shows on a node's page.
+                crate::node::PROBLEM_SHOWN,
+            );
+        }
+    });
     move || {
         let num = live.map_route.get()?;
         let name = title(live, Peer::Node { node: num });
