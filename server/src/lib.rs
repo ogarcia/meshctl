@@ -7,6 +7,7 @@
 
 mod auto_replies;
 mod channels;
+mod export;
 mod keys;
 mod links;
 mod lora;

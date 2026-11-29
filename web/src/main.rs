@@ -39,6 +39,7 @@ mod qr;
 mod radios;
 mod remote_nodes;
 mod rooms;
+mod save;
 mod sections;
 mod settings;
 mod shared;

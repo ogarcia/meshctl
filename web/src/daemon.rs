@@ -589,6 +589,29 @@ pub async fn node_telemetry(
     .await
 }
 
+/// A node's page as a ZIP to keep, over the latest `window` seconds: the
+/// name the daemon gives it, and its bytes.
+pub async fn export_node(
+    radio: RadioId,
+    node: u32,
+    window: u32,
+    lang: &str,
+) -> Result<(String, Vec<u8>), Failure> {
+    let path = format!("/radios/{radio}/nodes/{node}/export?window={window}&lang={lang}");
+    let response = answer(with_token(Request::get(&url(&path))).send().await).await?;
+    let name = response
+        .headers()
+        .get("content-disposition")
+        .and_then(|d| {
+            d.split("filename=\"")
+                .nth(1)
+                .map(|n| n.trim_end_matches('"').to_owned())
+        })
+        .unwrap_or_else(|| format!("meshctl-{node:08x}.zip"));
+    let bytes = response.binary().await.map_err(|_| Failure::Unreachable)?;
+    Ok((name, bytes))
+}
+
 /// What a node last told a radio of each kind.
 pub async fn node_latest(radio: RadioId, node: u32) -> Result<meshctl_api::NodeLatest, Failure> {
     get(&format!("/radios/{radio}/nodes/{node}/latest")).await

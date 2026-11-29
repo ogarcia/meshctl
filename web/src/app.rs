@@ -2011,6 +2011,7 @@ const CHEVRON: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/
 const GEAR: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/settings.svg");
 const TRASH: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/trash.svg");
 const HISTORY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/history.svg");
+const DOWNLOAD: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/download.svg");
 const BELL_OFF: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/bell-off.svg");
 const DOTS_VERTICAL: &str =
     include_str!("../vendor/tabler-icons-3.51.0/icons/outline/dots-vertical.svg");
@@ -3115,6 +3116,18 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                         </button>
                     }
                 });
+                // What its page shows, as a file to keep.
+                let export = (page == Page::Node).then(|| {
+                    view! {
+                        <button
+                            class="icon-button spare"
+                            title=move || t_string!(i18n, node_export)
+                            aria-label=move || t_string!(i18n, node_export)
+                            inner_html=DOWNLOAD
+                            on:click=move |_| export_node(live, node)
+                        ></button>
+                    }
+                });
                 // Another Meshtastic node's settings, as its admin.
                 let can_admin = page == Page::Node && !local && kind == Some(RadioKind::Meshtastic);
                 let admin = can_admin.then(|| {
@@ -3145,13 +3158,18 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                 // Where there is no room for them, those in a menu.
                 let can_remove = remove.is_some();
                 let can_history = history.is_some();
+                let can_export = export.is_some().then_some(node);
                 let muting = (page == Page::Chat).then_some(peer);
-                let more = (can_remove || can_history || muting.is_some()).then(|| match muting {
-                    Some(mute) => view! { <HeadingMore can_history can_remove mute /> }.into_any(),
-                    None => view! { <HeadingMore can_history can_remove can_admin /> }.into_any(),
-                });
+                let more = (can_remove || can_history || can_export.is_some() || muting.is_some())
+                    .then(|| match muting {
+                        Some(mute) => view! { <HeadingMore can_history can_remove mute /> }.into_any(),
+                        None => {
+                            view! { <HeadingMore can_history can_remove can_admin export=can_export /> }
+                                .into_any()
+                        }
+                    });
                 // The three dots last, against the edge, as menus go.
-                view! { {remove} {history} {admin} {forget} {mute} {profile} {settings} {chat} {more} }
+                view! { {remove} {history} {export} {admin} {forget} {mute} {profile} {settings} {chat} {more} }
             };
             // Back to where its page was opened from, on its page.
             let back = move || {
@@ -3274,6 +3292,9 @@ fn HeadingMore(
     /// The conversation to silence from it, if any.
     #[prop(optional)]
     mute: Option<Peer>,
+    /// The node whose page to export from it, if any.
+    #[prop(default = None)]
+    export: Option<u32>,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
@@ -3352,6 +3373,18 @@ fn HeadingMore(
                                 </button>
                             }
                         })}
+                    {export
+                        .map(|node| {
+                            view! {
+                                <button role="menuitem" on:click=move |_| {
+                                    open.set(false);
+                                    export_node(live, node);
+                                }>
+                                    <span class="icon" inner_html=DOWNLOAD></span>
+                                    {t!(i18n, node_export)}
+                                </button>
+                            }
+                        })}
                     {can_history
                         .then(|| {
                             view! {
@@ -3374,6 +3407,34 @@ fn HeadingMore(
             </Show>
         </span>
     }
+}
+
+/// Saves what a node's page shows as a ZIP, over the while its charts
+/// show; what went wrong, said as a request's problem is.
+fn export_node(live: Live, node: u32) {
+    let Some(radio) = live.selected.get_untracked() else {
+        return;
+    };
+    let window = live
+        .preferences
+        .get_untracked()
+        .telemetry_window
+        .unwrap_or(24 * 3600);
+    // Its README in the interface's language.
+    let lang = match live.locale() {
+        Locale::es => "es",
+        _ => "en",
+    };
+    spawn_local(async move {
+        match daemon::export_node(radio, node, window, lang).await {
+            Ok((name, bytes)) => {
+                if !crate::save::save(&name, "application/zip", &bytes) {
+                    live.ask_error.set(Some(Failure::Unreachable));
+                }
+            }
+            Err(failure) => live.ask_error.set(Some(failure)),
+        }
+    });
 }
 
 /// A radio's link, in words.

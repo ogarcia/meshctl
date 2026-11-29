@@ -41,6 +41,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(latest))
         .routes(routes!(favorite))
         .routes(routes!(telemetry))
+        .routes(routes!(export))
 }
 
 fn error(status: StatusCode, error: ErrorCode) -> Response {
@@ -715,6 +716,86 @@ async fn telemetry(
         Ok(None) => not_found(),
         Err(err) => {
             tracing::error!(error = format_args!("{err:#}"), "node telemetry");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// The language a node's export says what it holds in.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct ExportLanguage {
+    /// `es` for its README in Spanish; English otherwise, as the data's own
+    /// names always are.
+    lang: Option<String>,
+}
+
+/// Export a node
+///
+/// A node's page as a file to keep, over the latest `window` as its charts
+/// show it: a ZIP, stored, with `node.json` (the node, the latest of each
+/// kind it told, its telemetry and what it was asked, as this API has them),
+/// a CSV of each table for a spreadsheet (`telemetry.csv`, a point a row;
+/// `requests.csv`; `traceroutes.csv`, a hop a row) and `README.txt` saying
+/// what each holds. Times in UTC, ISO 8601. No messages.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/nodes/{node}/export",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = String, Path, description = "The node's id or number", example = "!90cda275"),
+        Window,
+        ExportLanguage,
+    ),
+    responses(
+        (status = 200, description = "The ZIP, as an attachment named after the node and the time", content_type = "application/zip"),
+        (status = 400, description = "That is neither a node id nor a number", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or it knows of no such node", body = Error),
+    )
+)]
+async fn export(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, String)>,
+    Query(window): Query<Window>,
+    Query(language): Query<ExportLanguage>,
+) -> Response {
+    let Some(num) = node_num(&node) else {
+        return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
+    };
+    let mesh = match mesh_of(&state, radio).await {
+        Ok(mesh) => mesh,
+        Err(missing) => return missing.into_response(),
+    };
+    let Some(node) =
+        mesh.and_then(|mesh| mesh.read(|mesh| mesh.nodes.get(&num).map(convert::node)))
+    else {
+        return not_found();
+    };
+    let window = window
+        .window
+        .unwrap_or(24 * 3600)
+        .clamp(WINDOW_MIN, WINDOW_MAX);
+    let spanish = language.lang.as_deref() == Some("es");
+    match crate::export::node(&state.radios, radio, node, window, spanish).await {
+        Ok(Some((name, zip))) => (
+            [
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "application/zip".to_owned(),
+                ),
+                (
+                    axum::http::header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{name}\""),
+                ),
+            ],
+            zip,
+        )
+            .into_response(),
+        Ok(None) => not_found(),
+        Err(err) => {
+            tracing::error!(error = format_args!("{err:#}"), "node export");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }

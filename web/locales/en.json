@@ -812,6 +812,7 @@
   "back_chat": "Back to the chat",
   "back_packets": "Back to Live",
   "back_node": "Back to {name}",
+  "node_export": "Export what is shown",
   "requests_title": "Requests history",
   "admin_title": "Administer",
   "admin_hint": "You are administering this node remotely, over the mesh: each read or change takes a few seconds.",

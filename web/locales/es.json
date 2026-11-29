@@ -812,6 +812,7 @@
   "back_chat": "Volver al chat",
   "back_packets": "Volver a En directo",
   "back_node": "Volver a {name}",
+  "node_export": "Exportar lo que se ve",
   "requests_title": "Historial de peticiones",
   "admin_title": "Administrar",
   "admin_hint": "Estás administrando este nodo a distancia, por la malla: cada lectura o cambio tarda unos segundos.",
