@@ -53,13 +53,18 @@ pub fn schema() -> Value {
     );
     path["min"] = 0.into();
     path["max"] = 63.into();
+    // What many can be given at once: not their names, nor where they are.
+    let mut favorite = field("favorite", "Favourite", "boolean", json!(false));
+    for bulk in [&mut kind, &mut path, &mut favorite] {
+        bulk["bulk"] = true.into();
+    }
     json!({"fields": [
         field("name", "Name", "string", json!("")),
         kind,
         path,
         field("lat", "Latitude", "decimal", Value::Null),
         field("lon", "Longitude", "decimal", Value::Null),
-        field("favorite", "Favourite", "boolean", json!(false)),
+        favorite,
     ]})
 }
 

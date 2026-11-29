@@ -65,14 +65,22 @@ pub fn schema() -> Value {
     );
     hops["min"] = 0.into();
     hops["max"] = 7.into();
+    // What many can be given at once: not their names, nor where they are.
+    for bulk in [&mut model, &mut role, &mut hops] {
+        bulk["bulk"] = true.into();
+    }
+    let mut mqtt = field("via_mqtt", "Heard through MQTT", "boolean", json!(false));
+    let mut snr = field("snr", "SNR, in dB", "decimal", json!(0));
+    mqtt["bulk"] = true.into();
+    snr["bulk"] = true.into();
     json!({"fields": [
         field("long_name", "Long name", "string", json!("")),
         field("short_name", "Short name", "string", json!("")),
         model,
         role,
         hops,
-        field("via_mqtt", "Heard through MQTT", "boolean", json!(false)),
-        field("snr", "SNR, in dB", "decimal", json!(0)),
+        mqtt,
+        snr,
         field("lat", "Latitude", "decimal", Value::Null),
         field("lon", "Longitude", "decimal", Value::Null),
         field("alt", "Altitude, in metres", "integer", Value::Null),

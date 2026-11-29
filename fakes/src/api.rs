@@ -378,6 +378,69 @@ async fn change_node(
     }
 }
 
+/// Changes part of a node
+///
+/// Only what is given, over what it is: a field set to `null` as one not
+/// given to a new node (on Meshtastic, `hops_away` not known). As the
+/// panel changes many at once, the fields `/nodes/schema` marks `bulk`.
+#[utoipa::path(patch, path = "/nodes/{id}", tag = "nodes",
+    params(("id" = String, Path, description = "Its id, as `/nodes` says it")),
+    request_body(content = Object, description = "Part of the node, as `/nodes/schema` says"),
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 404, description = "No such node", body = Error),
+        (status = 422, description = "Built in, or not a node, as said", body = Error),
+    ))]
+async fn patch_seen_node(
+    State(fake): State<Shared>,
+    Path(id): Path<String>,
+    Json(given): Json<Map<String, Value>>,
+) -> Response {
+    let Some(node) = fake
+        .nodes()
+        .into_iter()
+        .find(|node| node["id"] == id.as_str())
+    else {
+        return refused(StatusCode::NOT_FOUND, format!("no node {id}"));
+    };
+    // What it is, as a node is given: only the fields its schema has.
+    let schema = fake.node_schema();
+    let keys: Vec<&str> = schema["fields"]
+        .as_array()
+        .map(|fields| fields.iter().filter_map(|f| f["key"].as_str()).collect())
+        .unwrap_or_default();
+    if let Some(unknown) = given.keys().find(|key| !keys.contains(&key.as_str())) {
+        return refused(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("unknown field `{unknown}`"),
+        );
+    }
+    let mut whole: Map<String, Value> = node
+        .as_object()
+        .map(|fields| {
+            fields
+                .iter()
+                .filter(|(key, value)| keys.contains(&key.as_str()) && !value.is_null())
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (key, value) in given {
+        if value.is_null() {
+            whole.remove(&key);
+        } else {
+            whole.insert(key, value);
+        }
+    }
+    match fake.change_node(&id, Value::Object(whole)) {
+        Ok(()) => {
+            crate::say!("node {id} changed through the API");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(refusal) => refusal.answer(),
+    }
+}
+
 /// Forgets a node
 ///
 /// On MeshCore, its clients are told, as the firmware tells them; on
@@ -633,7 +696,12 @@ pub fn router(fake: Shared) -> Router {
         .routes(routes!(radio))
         .routes(routes!(nodes, add_node))
         .routes(routes!(node_schema))
-        .routes(routes!(node_by_id, change_node, remove_node))
+        .routes(routes!(
+            node_by_id,
+            change_node,
+            patch_seen_node,
+            remove_node
+        ))
         .routes(routes!(node, patch_node, put_node))
         .routes(routes!(node_toml))
         .routes(routes!(schema))

@@ -42,7 +42,8 @@ curl -X POST http://127.0.0.1:4404/actions/hear -d '{"slot": 0, "text": "hello"}
 Both radios answer the same API; `/docs` has its reference, built from the
 same calls, and `/openapi.json` the document behind it. At `/`, a panel
 uses it by hand: each action as a form, the nodes it sees, to make, change
-or forget, how the radio is, what it says as it goes, and, under *Node*, the node it is: a form
+or forget, many at once, picked as in a file manager (a tap each on a
+phone), how the radio is, what it says as it goes, and, under *Node*, the node it is: a form
 for each section of its settings, its channels (and, on Meshtastic, their
 link), and its file as JSON for what the forms do not hold.
 
@@ -76,8 +77,10 @@ link), and its file as JSON for what the forms do not hold.
   (the neighbour and the repeater; Ana, the room, the repeaters and the
   sensor), which its behaviour and scenarios use and are not to be
   changed; `crowd`; `made`, through the API; on Meshtastic, `contact`, a
-  client's. `POST /nodes` makes one and `PUT` and `DELETE` on
-  `/nodes/{id}` change and forget one, as `/nodes/schema` says a node. Made
+  client's. `POST /nodes` makes one, and on `/nodes/{id}`, `PUT` has one be
+  wholly as given, `PATCH` changes only what it is given (`null` takes a
+  field away) and `DELETE` forgets one, as `/nodes/schema` says a node;
+  it marks `bulk` the fields many can be given at once. Made
   or changed, a node is heard at once: on Meshtastic saying who it is and
   where, on MeshCore advertising. Forgotten, a MeshCore radio's clients are
   told, as the firmware tells them; a Meshtastic radio's learn of it only

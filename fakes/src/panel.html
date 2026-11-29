@@ -120,9 +120,33 @@
       .filter { max-width: 320px; margin-bottom: 12px; }
       .bar .filter { margin-bottom: 0; }
       .bar select { width: auto; }
-      td .do { display: flex; gap: 6px; }
-      td .do button { padding: 2px 8px; font-size: 12px; }
       #seen-dialog { width: min(560px, calc(100vw - 32px)); }
+      .selbar {
+        position: sticky;
+        top: var(--below-header, 58px);
+        z-index: 5;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+        padding: 8px 10px;
+        border: 1px solid var(--accent);
+        border-radius: 10px;
+        background: var(--card);
+      }
+      .selbar.idle { border-color: var(--border); color: var(--muted); }
+      .hint { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+      [data-pick] { cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
+      [data-pick].fixed { cursor: default; opacity: 0.6; }
+      tr.picked td { background: var(--accent-soft); }
+      tr.focused td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+      .node-card.picked { border-color: var(--accent); background: var(--accent-soft); }
+      .node-card.focused { box-shadow: inset 3px 0 0 var(--accent); }
+      #nodes:focus { outline: none; }
+      #nodes:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
+      .fields.bulk { grid-template-columns: auto minmax(0, 1fr); align-items: end; }
+      .fields.bulk > label.check { flex-direction: row; align-items: center; gap: 6px; align-self: center; color: var(--muted); font-size: 12px; }
       .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
       .node-card { display: flex; flex-direction: column; gap: 6px; }
       .node-card .top { display: flex; align-items: baseline; gap: 8px; }
@@ -131,7 +155,6 @@
       .node-card .id, .node-card .place { color: var(--muted); font-size: 12px; }
       .node-card .chips { display: flex; flex-wrap: wrap; gap: 4px; }
       .node-card .chip { background: var(--soft); color: var(--text); font-weight: 500; }
-      .node-card .do:empty { display: none; }
       #nodes-tab .bar { flex-wrap: wrap; }
       @media (max-width: 640px) {
         #nodes-tab .bar .filter { max-width: none; flex: 1 1 100%; }
@@ -264,7 +287,15 @@
           <span class="said" id="nodes-said"></span>
           <button type="button" class="primary" id="add-node">Add node</button>
         </div>
+        <div class="selbar" id="node-selbar">
+          <b id="node-picked"></b>
+          <button type="button" id="node-edit">Edit</button>
+          <button type="button" class="danger" id="node-forget">Forget</button>
+          <button type="button" id="node-clear">Clear</button>
+          <span class="said" id="node-progress"></span>
+        </div>
         <div class="table" id="nodes"></div>
+        <p class="hint" id="node-hint"></p>
       </section>
       <section id="state" hidden>
         <dl class="state" id="radio"></dl>
@@ -489,24 +520,126 @@
       };
       const placeOf = (n) => (n.lat === null || n.lat === undefined ? "—" : `${n.lat.toFixed(4)}, ${n.lon.toFixed(4)}`);
 
-      function nodeActions(n) {
-        const actions = el("div", { className: "do" });
-        if (n.origin === "built_in") return actions;
-        const edit = el("button", { type: "button", textContent: "Edit" });
-        edit.addEventListener("click", () => nodeForm(n));
-        const gone = el("button", { type: "button", className: "danger", textContent: "Forget" });
-        gone.addEventListener("click", async () => {
-          if (!confirm(`Forget ${nameOf(n)}?`)) return;
-          try {
-            await api(`/nodes/${encodeURIComponent(n.id)}`, { method: "DELETE" });
-            loadNodes().catch(() => {});
-          } catch (error) {
-            said($("nodes-said"), false, error.message);
+      // A list whose items can be picked, one or many, as in a file manager:
+      // a click picks one; Ctrl (or Cmd) and a click, one more or one less;
+      // Shift and a click, all from the last; the arrows move, with Shift
+      // picking on the way, with Ctrl only moving; Space picks or lets go
+      // the one there; Ctrl+A, every one shown; Escape, none; Enter or a
+      // double click opens one. On a small screen, a tap picks or lets go.
+      // For any list to come.
+      function picker({ box, idOf, canPick, onChange, onOpen }) {
+        let items = [];
+        let picked = new Set();
+        let anchor = null;
+        let focus = null;
+        const range = (a, b) => items.slice(Math.min(a, b), Math.max(a, b) + 1).filter(canPick).map(idOf);
+        function paint() {
+          const focused = focus === null ? null : idOf(items[focus] ?? {});
+          for (const node of box.querySelectorAll("[data-pick]")) {
+            const id = node.dataset.pick;
+            node.classList.toggle("picked", picked.has(id));
+            node.classList.toggle("focused", id === focused);
+            node.setAttribute("aria-selected", String(picked.has(id)));
+          }
+          onChange([...picked]);
+        }
+        function choose(index, how) {
+          const item = items[index];
+          if (!item || !canPick(item)) return;
+          const id = idOf(item);
+          if (how === "toggle") {
+            if (picked.has(id)) picked.delete(id);
+            else picked.add(id);
+            anchor = index;
+          } else if (how === "range" && anchor !== null) {
+            picked = new Set(range(anchor, index));
+          } else {
+            picked = new Set([id]);
+            anchor = index;
+          }
+          focus = index;
+          paint();
+        }
+        box.tabIndex = 0;
+        box.setAttribute("role", "listbox");
+        box.setAttribute("aria-multiselectable", "true");
+        box.addEventListener("keydown", (event) => {
+          if (!items.length) return;
+          const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+          const ctrl = event.ctrlKey || event.metaKey;
+          if (step) {
+            event.preventDefault();
+            let next = focus === null ? (step > 0 ? 0 : items.length - 1) : focus + step;
+            while (items[next] && !canPick(items[next])) next += step;
+            if (!items[next]) return;
+            if (event.shiftKey) {
+              if (anchor === null) anchor = focus ?? next;
+              picked = new Set(range(anchor, next));
+              focus = next;
+              paint();
+            } else if (ctrl) {
+              focus = next;
+              paint();
+            } else {
+              choose(next, "only");
+            }
+            box.querySelector(`[data-pick="${CSS.escape(idOf(items[next]))}"]`)?.scrollIntoView({ block: "nearest" });
+          } else if (event.key === " ") {
+            event.preventDefault();
+            if (focus !== null) choose(focus, "toggle");
+          } else if (event.key.toLowerCase() === "a" && ctrl) {
+            event.preventDefault();
+            picked = new Set(items.filter(canPick).map(idOf));
+            paint();
+          } else if (event.key === "Escape") {
+            picked.clear();
+            paint();
+          } else if (event.key === "Enter" && focus !== null && canPick(items[focus])) {
+            onOpen?.(items[focus]);
           }
         });
-        actions.append(edit, gone);
-        return actions;
+        return {
+          // What is shown now: what is picked and not shown, let go.
+          show(list) {
+            items = list;
+            const shown = new Set(list.map(idOf));
+            picked = new Set([...picked].filter((id) => shown.has(id)));
+            if (focus !== null && focus >= items.length) focus = null;
+          },
+          wire(node, item, index) {
+            node.dataset.pick = idOf(item);
+            if (!canPick(item)) {
+              node.classList.add("fixed");
+              return;
+            }
+            node.addEventListener("click", (event) => {
+              if (narrow.matches) choose(index, "toggle");
+              else choose(index, event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : "only");
+              box.focus({ preventScroll: true });
+            });
+            node.addEventListener("dblclick", () => onOpen?.(item));
+          },
+          paint,
+          picked: () => [...picked],
+          clear() {
+            picked.clear();
+            paint();
+          },
+        };
       }
+
+      const nodePicker = picker({
+        box: $("nodes"),
+        idOf: (n) => n.id,
+        canPick: (n) => n.origin !== "built_in",
+        // Always there, so that the list does not move as the first is picked.
+        onChange: (ids) => {
+          $("node-selbar").classList.toggle("idle", !ids.length);
+          $("node-picked").textContent = ids.length ? `${ids.length} picked` : "Nothing picked";
+          for (const id of ["node-edit", "node-forget", "node-clear"]) $(id).disabled = !ids.length;
+        },
+        onOpen: (n) => nodeForm(n).catch(() => {}),
+      });
 
       function drawNodes() {
         const box = $("nodes");
@@ -517,30 +650,37 @@
         );
         $("nodes-said").className = "said";
         $("nodes-said").textContent = `${nodes.length} of ${nodeList.length}`;
+        $("node-hint").textContent = narrow.matches
+          ? "Tap a node to pick it, again to let it go."
+          : "Click to pick, Ctrl or Shift and a click for more; arrows, Space, Ctrl+A and Escape too. Double click or Enter to edit one.";
+        nodePicker.show(nodes);
         if (!nodes.length) {
           box.className = "table";
           box.replaceChildren(el("p", { className: "empty", textContent: "No nodes." }));
+          nodePicker.paint();
           return;
         }
         if (narrow.matches) {
           // A card each, on a small screen.
           box.className = "cards";
           box.replaceChildren(
-            ...nodes.map((n) => {
+            ...nodes.map((n, at) => {
               const chips = [n.role || n.kind, hopsOf(n), n.origin.replace("_", " ")]
                 .filter(Boolean)
                 .map((text) => el("span", { className: "chip", textContent: text }));
-              return el(
+              const card = el(
                 "div",
                 { className: "card node-card" },
                 el("div", { className: "top" }, el("b", { textContent: nameOf(n) }), n.short_name ? el("span", { className: "short", textContent: n.short_name }) : ""),
                 el("div", { className: "mono id", textContent: keyOf(n.id), title: n.id }),
                 el("div", { className: "chips" }, ...chips),
                 n.lat === null || n.lat === undefined ? "" : el("div", { className: "place", textContent: placeOf(n) }),
-                nodeActions(n),
               );
+              nodePicker.wire(card, n, at);
+              return card;
             }),
           );
+          nodePicker.paint();
           return;
         }
         const meshtastic = nodes.some((n) => "long_name" in n);
@@ -552,25 +692,96 @@
           el(
             "table",
             {},
-            el("thead", {}, el("tr", {}, el("th"), ...columns.map(([label]) => el("th", { textContent: label })))),
+            el("thead", {}, el("tr", {}, ...columns.map(([label]) => el("th", { textContent: label })))),
             el(
               "tbody",
               {},
-              ...nodes.map((n) =>
-                el(
+              ...nodes.map((n, at) => {
+                const row = el(
                   "tr",
                   {},
-                  el("td", {}, nodeActions(n)),
                   ...columns.map(([label, value]) => el("td", { textContent: shown(value(n)), title: label === "key" ? n.id : "", className: label === "id" || label === "key" ? "mono" : "" })),
-                ),
-              ),
+                );
+                nodePicker.wire(row, n, at);
+                return row;
+              }),
             ),
           ),
         );
+        nodePicker.paint();
       }
       narrow.addEventListener("change", () => {
         if (!$("nodes-tab").hidden) drawNodes();
       });
+
+      // What is picked, done to one after another, saying how it goes.
+      async function eachPicked(ids, what, done) {
+        const progress = $("node-progress");
+        const failed = [];
+        let at = 0;
+        for (const id of ids) {
+          at += 1;
+          said(progress, true, `${what} ${at} of ${ids.length}…`);
+          try {
+            await done(id);
+          } catch (error) {
+            failed.push(`${id}: ${error.message}`);
+          }
+        }
+        if (failed.length) said(progress, false, `${ids.length - failed.length} done, ${failed.length} failed: ${failed[0]}`);
+        else said(progress, true, `${ids.length} done`);
+        await loadNodes();
+      }
+
+      $("node-clear").addEventListener("click", () => nodePicker.clear());
+      $("node-forget").addEventListener("click", async () => {
+        const ids = nodePicker.picked();
+        if (!ids.length || !confirm(`Forget ${ids.length} node${ids.length === 1 ? "" : "s"}?`)) return;
+        await eachPicked(ids, "Forgetting", (id) => api(`/nodes/${encodeURIComponent(id)}`, { method: "DELETE" }));
+      });
+      $("node-edit").addEventListener("click", () => {
+        const ids = nodePicker.picked();
+        if (ids.length === 1) nodeForm(nodeList.find((n) => n.id === ids[0])).catch(() => {});
+        else if (ids.length > 1) bulkForm(ids).catch(() => {});
+      });
+
+      // Many nodes changed at once, in what they can all be: each field only
+      // if its box is ticked.
+      async function bulkForm(ids) {
+        nodeSchema ??= await api("/nodes/schema");
+        const fields = nodeSchema.fields.filter((f) => f.bulk);
+        const rows = fields.map((f) => {
+          const c = control(f, undefined);
+          const tick = el("input", { type: "checkbox", title: `Change ${f.label}` });
+          const check = el("label", { className: "check" }, tick, "change");
+          c.node.addEventListener("input", () => (tick.checked = true));
+          c.node.addEventListener("change", () => (tick.checked = true));
+          return { field: f, c, tick, check };
+        });
+        const status = el("span", { className: "said" });
+        const form = $("seen-form");
+        $("seen-title").textContent = `Change ${ids.length} nodes`;
+        form.replaceChildren(
+          el("p", { className: "help", textContent: "Only the fields ticked change; names and places stay each node's own." }),
+          el("div", { className: "fields bulk" }, ...rows.flatMap((r) => [r.check, r.c.node])),
+          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "Apply" }), status),
+        );
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          const given = Object.fromEntries(
+            rows.filter((r) => r.tick.checked).map((r) => [r.field.key, r.c.read() ?? null]),
+          );
+          if (!Object.keys(given).length) {
+            said(status, false, "Tick what to change");
+            return;
+          }
+          $("seen-dialog").close();
+          await eachPicked(ids, "Changing", (id) =>
+            api(`/nodes/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(given) }),
+          );
+        };
+        $("seen-dialog").showModal();
+      }
 
       async function loadNodes() {
         nodeList = await api("/nodes");
@@ -902,6 +1113,12 @@
           said.textContent = error.message;
         }
       });
+
+      // What sticks under the header, right under it, whatever it measures.
+      const header = document.querySelector("header");
+      new ResizeObserver(() =>
+        document.documentElement.style.setProperty("--below-header", `${header.offsetHeight}px`),
+      ).observe(header);
 
       tabs($("tabs"), (name) => {
         if (name === "state") loadState().catch(() => {});
