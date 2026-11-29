@@ -54,7 +54,7 @@ secret = "00112233445566778899aabbccddeeff"
 # radio's, and its API's, the one after it if not given, 0 for none. Its API
 # listens on this machine only unless `listen` says where, as "0.0.0.0".
 port = 5000
-api = 7434
+api = 5001
 # In millivolts; left out, it wanders a little each time it is asked.
 battery = 3900
 model = "Heltec V4"

@@ -63,7 +63,7 @@ updateInterval = 14400
 # radio's, and its API's, the one after it if not given, 0 for none. Its API
 # listens on this machine only unless `listen` says where, as "0.0.0.0".
 port = 4403
-api = 7435
+api = 4404
 # As the protobufs name the models.
 hw_model = "HELTEC_V3"
 firmware = "2.7.15.fake"
