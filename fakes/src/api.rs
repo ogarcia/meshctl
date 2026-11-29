@@ -37,6 +37,17 @@ pub trait Fake: Send + Sync + 'static {
     /// The node it is, in its file's shape; its secrets left out unless
     /// asked for.
     fn node(&self, secrets: bool) -> Value;
+    /// What its file holds, section by section and field by field.
+    fn schema(&self) -> Value;
+    /// The link to its channels and LoRa, as the apps share them, on a
+    /// radio that has one.
+    fn channel_url(&self) -> Option<String> {
+        None
+    }
+    /// Sets its channels and LoRa from such a link.
+    fn set_channel_url(&self, _url: &str) -> Result<(), String> {
+        Err("no link to channels on this radio".into())
+    }
     /// Lays part of a node's file over it, or, `whole`, has it be exactly
     /// that file; nothing if any of it is wrong, which is said.
     fn change(&self, file: Value, whole: bool) -> Result<(), String>;
@@ -307,6 +318,61 @@ fn changed(done: Result<(), String>) -> Response {
     }
 }
 
+/// What the node's file holds
+///
+/// Section by section, each with its path in the file (`[]` for the top,
+/// `["config", "lora"]`) and its fields: each its key, label, type
+/// (`string`, `integer`, `decimal`, `boolean`, `enum` with its `values`,
+/// `bytes` in base64, or `object` with its own `fields`), its default,
+/// range, unit and help as said, whether it is a secret, or a list.
+/// `channel_url` says whether the radio has a link to its channels.
+#[utoipa::path(get, path = "/node/schema", tag = "node",
+    responses((status = 200, body = Object)))]
+async fn schema(State(fake): State<Shared>) -> Json<Value> {
+    Json(fake.schema())
+}
+
+/// A link to channels and LoRa, as the apps share them.
+#[derive(Serialize, Deserialize, ToSchema)]
+struct ChannelUrl {
+    #[schema(example = "https://meshtastic.org/e/#CgMSAQE…")]
+    url: String,
+}
+
+/// The link to its channels
+///
+/// Its channels, each on in order, and its LoRa, as the apps share them
+/// (`https://meshtastic.org/e/#…`): a secret, its keys in it.
+#[utoipa::path(get, path = "/node/channel-url", tag = "node",
+    responses(
+        (status = 200, body = ChannelUrl),
+        (status = 404, description = "No such link on this radio", body = Error),
+    ))]
+async fn channel_url(State(fake): State<Shared>) -> Response {
+    match fake.channel_url() {
+        Some(url) => Json(ChannelUrl { url }).into_response(),
+        None => refused(StatusCode::NOT_FOUND, "no link to channels on this radio"),
+    }
+}
+
+/// Sets its channels from a link
+///
+/// Every channel, and its LoRa, as the link has them: those it does not
+/// have, freed.
+#[utoipa::path(put, path = "/node/channel-url", tag = "node",
+    request_body = ChannelUrl,
+    responses(
+        (status = 204, description = "Set"),
+        (status = 404, description = "No such link on this radio", body = Error),
+        (status = 422, description = "Not a link to channels", body = Error),
+    ))]
+async fn set_channel_url(State(fake): State<Shared>, Json(link): Json<ChannelUrl>) -> Response {
+    if fake.channel_url().is_none() {
+        return refused(StatusCode::NOT_FOUND, "no link to channels on this radio");
+    }
+    changed(fake.set_channel_url(&link.url))
+}
+
 /// The node as a file
 ///
 /// How it is now, as a node's file, secrets and all: to start the radio
@@ -435,6 +501,8 @@ pub fn router(fake: Shared) -> Router {
         .routes(routes!(nodes))
         .routes(routes!(node, patch_node, put_node))
         .routes(routes!(node_toml))
+        .routes(routes!(schema))
+        .routes(routes!(channel_url, set_channel_url))
         .routes(routes!(channels))
         .routes(routes!(channel, set_channel, clear_channel))
         .with_state(Arc::clone(&fake))

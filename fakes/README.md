@@ -42,8 +42,9 @@ curl -X POST http://127.0.0.1:4404/actions/hear -d '{"slot": 0, "text": "hello"}
 Both radios answer the same API; `/docs` has its reference, built from the
 same calls, and `/openapi.json` the document behind it. At `/`, a panel
 uses it by hand: each action as a form, how the radio is and the nodes it
-knows, what it says as it goes, and, under *Node*, the node it is, as JSON
-to change, and its channels.
+knows, what it says as it goes, and, under *Node*, the node it is: a form
+for each section of its settings, its channels (and, on Meshtastic, their
+link), and its file as JSON for what the forms do not hold.
 
 - **`/actions`** lists what can be done to the radio, each action with what
   it takes, by name, in order, and what it does; `POST /actions/{name}`
@@ -62,7 +63,13 @@ to change, and its channels.
   change; the `drop` action has them read it anew. **`/node.toml`** is how
   it is now as its file, secrets and all, to start it so again.
 - **`/node/channels`** has its channels, slot by slot; `PUT` and `DELETE` on
-  `/node/channels/{slot}` set one and free its slot.
+  `/node/channels/{slot}` set one and free its slot. On a Meshtastic radio,
+  **`/node/channel-url`** is the link to them all and the LoRa settings, as
+  the apps share it, and `PUT` sets them from one.
+- **`/node/schema`** says what the node's file holds, section by section
+  and field by field (its label, type, values, range, unit, whether a
+  secret), for a form to be made of it: a Meshtastic radio's from the
+  protobufs, so that it follows them.
 - **`/radio`** is how it is besides what it is set to (its clients, the
   nodes it knows, how its neighbours answer, its battery), and **`/nodes`**
   the nodes it knows.

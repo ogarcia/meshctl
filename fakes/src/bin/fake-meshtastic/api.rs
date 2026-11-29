@@ -68,6 +68,23 @@ impl Fake for Api {
         export(&self.radio(), secrets, self.ports)
     }
 
+    fn schema(&self) -> Value {
+        crate::schema::schema()
+    }
+
+    fn channel_url(&self) -> Option<String> {
+        Some(crate::file::channel_url(&self.radio()))
+    }
+
+    fn set_channel_url(&self, url: &str) -> Result<(), String> {
+        let file = NodeFile {
+            channel_url: Some(url.to_owned()),
+            ..NodeFile::default()
+        };
+        file.apply(&mut Radio::new())?;
+        file.apply(&mut self.radio())
+    }
+
     fn change(&self, mut file: Value, whole: bool) -> Result<(), String> {
         let Some(fields) = file.as_object_mut() else {
             return Err("not a node's file: an object".into());

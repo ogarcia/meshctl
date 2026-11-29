@@ -188,7 +188,7 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
 
 /// The link to a radio's channels, as the apps share them all: each on, in
 /// order, with its LoRa.
-fn channel_url(radio: &Radio) -> String {
+pub fn channel_url(radio: &Radio) -> String {
     let lora = match radio
         .configs
         .get("lora")
@@ -241,7 +241,7 @@ fn sections<M: Message>(
         };
         for inner in part.descriptor().fields() {
             let key = inner.json_name();
-            if !secrets && sensitive(&inner) {
+            if !secrets && crate::schema::said(&inner).secret {
                 fields.remove(key);
                 continue;
             }
@@ -264,22 +264,6 @@ fn mark(value: &mut serde_json::Value) {
         serde_json::Value::String(text) => *text = format!("base64:{text}"),
         serde_json::Value::Array(items) => items.iter_mut().for_each(mark),
         _ => {}
-    }
-}
-
-/// Whether the protobufs mark a field sensitive: a key, a password.
-fn sensitive(field: &prost_reflect::FieldDescriptor) -> bool {
-    let pool = meshctl_proto::descriptors();
-    let Some(metadata) = pool.get_extension_by_name("meshtastic.field_metadata") else {
-        return false;
-    };
-    let options = field.options();
-    match options.get_extension(&metadata).as_ref() {
-        Value::Message(said) => said
-            .get_field_by_name("sensitive")
-            .and_then(|sensitive| sensitive.as_bool())
-            .unwrap_or(false),
-        _ => false,
     }
 }
 

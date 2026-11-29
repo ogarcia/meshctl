@@ -281,6 +281,61 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
     })
 }
 
+/// What a node's file holds, section by section, as `/node/schema` says
+/// it: each with its path in the file and its fields.
+pub fn schema() -> serde_json::Value {
+    use serde_json::json;
+    let field = |key: &str, label: &str, kind: &str, default: serde_json::Value| json!({"key": key, "label": label, "type": kind, "default": default, "secret": false, "repeated": false});
+    let choice = |key: &str, label: &str, values: &[&str]| {
+        let mut out = field(key, label, "enum", json!(values[0]));
+        out["values"] = json!(values);
+        out
+    };
+    let range = |key: &str, label: &str, kind: &str, min: f64, max: f64| {
+        let mut out = field(key, label, kind, json!(min));
+        out["min"] = json!(min);
+        out["max"] = json!(max);
+        out
+    };
+    let share = ["never", "device", "always"];
+    json!({
+        "channel_url": false,
+        "sections": [
+            {"title": "Node", "path": [], "fields": [
+                field("name", "Name", "string", json!("")),
+                range("lat", "Latitude", "decimal", -90.0, 90.0),
+                range("lon", "Longitude", "decimal", -180.0, 180.0),
+                range("tx", "Transmit power, in dBm", "integer", -9.0, 30.0),
+                field("repeat", "Repeats what it hears", "boolean", json!(false)),
+                field("manual_add_contacts", "Contacts added only by hand", "boolean", json!(false)),
+                field("multi_acks", "Acknowledgements sent twice", "boolean", json!(false)),
+                choice("telemetry_mode_base", "Shares its base telemetry", &share),
+                choice("telemetry_mode_loc", "Shares its location", &share),
+                choice("telemetry_mode_env", "Shares its environment", &share),
+                choice("advert_loc_policy", "Its adverts carry where it is", &["none", "share"]),
+                range("path_hash_mode", "Each hop's hash size, less one", "integer", 0.0, 2.0),
+                range("autoadd_config", "Kinds it adds by itself, as bits", "integer", 0.0, 255.0),
+                field("default_scope", "Region its floods are scoped to", "string", json!("")),
+            ]},
+            {"title": "LoRa", "path": ["radio"], "fields": [
+                range("freq", "Frequency, in MHz", "decimal", 150.0, 2500.0),
+                range("bw", "Bandwidth, in kHz", "decimal", 7.8, 500.0),
+                range("sf", "Spreading factor", "integer", 5.0, 12.0),
+                range("cr", "Coding rate", "integer", 5.0, 8.0),
+            ]},
+            {"title": "Tuning", "path": ["tuning"], "fields": [
+                range("rx_delay", "Receive delay base", "decimal", 0.0, 20.0),
+                range("af", "Airtime factor", "decimal", 0.0, 9.0),
+            ]},
+            {"title": "Fake radio", "path": ["fake"], "fields": [
+                range("battery", "Battery, in millivolts", "integer", 0.0, 5000.0),
+                field("model", "Model it says it is", "string", json!("")),
+                field("firmware", "Firmware it says it runs", "string", json!("")),
+            ]},
+        ],
+    })
+}
+
 /// Bytes in hex.
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()

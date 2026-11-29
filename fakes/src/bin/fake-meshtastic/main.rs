@@ -21,6 +21,7 @@ mod file;
 mod link;
 mod neighbour;
 mod radio;
+mod schema;
 
 use crate::file::NodeFile;
 use crate::radio::{ME, Radio};

@@ -46,6 +46,10 @@ impl Fake for Api {
         export(&self.radio(), secrets, self.ports)
     }
 
+    fn schema(&self) -> Value {
+        crate::file::schema()
+    }
+
     fn change(&self, mut file: Value, whole: bool) -> Result<(), String> {
         let Some(fields) = file.as_object_mut() else {
             return Err("not a node's file: an object".into());

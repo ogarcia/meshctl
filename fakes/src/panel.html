@@ -170,11 +170,33 @@
       dialog .check { display: flex; align-items: center; gap: 6px; width: auto; }
       dialog .check input { width: auto; }
       .slots { display: flex; flex-direction: column; gap: 8px; }
-      .slot { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
-      .slot .n { font: 600 13px var(--mono); color: var(--muted); width: 1.5em; }
-      .slot .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-      .slot .what small { color: var(--muted); }
-      .slot textarea { height: 8em; }
+      .slot { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+      .slot summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+      .slot summary::-webkit-details-marker { display: none; }
+      .slot summary .n { font: 600 13px var(--mono); color: var(--muted); width: 1.5em; }
+      .slot summary .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .slot summary small, .what small { color: var(--muted); }
+      .slot[open] summary { margin-bottom: 10px; }
+      .link { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+      .link .row { display: flex; gap: 8px; }
+      .link h3, .form h3 { margin: 0; font-size: 14px; }
+      .link p, .form p.help { margin: 0; color: var(--muted); font-size: 12px; }
+      .split { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
+      .sections { display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow-y: auto; }
+      .sections button { text-align: left; border: 0; background: none; padding: 6px 10px; color: var(--muted); }
+      .sections button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+      .sections .under { margin: 8px 10px 2px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+      .form { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+      .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+      .fields label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+      .fields label.wide, .fields fieldset { grid-column: 1 / -1; }
+      .fields label.toggle { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
+      .fields label.toggle input { width: auto; }
+      .fields fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 10px; margin: 0; }
+      .fields legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+      .fields textarea { height: 5em; font: 13px/1.4 var(--mono); }
+      #section-pick { display: none; }
+      #node-json { height: 50vh; }
 
       button:disabled { opacity: 0.45; cursor: default; }
       @media (max-width: 640px) {
@@ -182,6 +204,10 @@
         header #clients { display: none; }
         main { padding: 12px; }
         .action .args { grid-template-columns: minmax(0, 1fr); }
+        .split { grid-template-columns: minmax(0, 1fr); }
+        .sections { display: none; }
+        #section-pick { display: block; }
+        .fields { grid-template-columns: minmax(0, 1fr); }
       }
     </style>
   </head>
@@ -226,9 +252,33 @@
       <nav class="tabs" role="tablist" id="node-tabs">
         <button role="tab" data-tab="settings" aria-selected="true">Settings</button>
         <button role="tab" data-tab="channels" aria-selected="false">Channels</button>
+        <button role="tab" data-tab="advanced" aria-selected="false">Advanced</button>
       </nav>
       <div class="body">
         <section id="settings">
+          <select id="section-pick" aria-label="Section"></select>
+          <div class="split">
+            <nav class="sections" id="sections" aria-label="Sections"></nav>
+            <form class="form" id="section-form" novalidate></form>
+          </div>
+        </section>
+        <section id="channels" hidden>
+          <div class="link" id="link" hidden>
+            <h3>Channel link</h3>
+            <p>Every channel on, in order, and the LoRa settings, as the apps share them. It carries the keys.</p>
+            <div class="row">
+              <input id="link-url" readonly aria-label="The link" />
+              <button type="button" id="link-copy">Copy</button>
+            </div>
+            <div class="row">
+              <input id="link-new" placeholder="https://meshtastic.org/e/#…" aria-label="A link to set" />
+              <button type="button" class="primary" id="link-set">Set</button>
+            </div>
+            <span class="said" id="link-said"></span>
+          </div>
+          <div class="slots" id="slots"></div>
+        </section>
+        <section id="advanced" hidden>
           <textarea id="node-json" spellcheck="false" aria-label="The node, in its file's shape"></textarea>
           <div class="foot">
             <label class="check"><input type="checkbox" id="secrets" /> Show secrets</label>
@@ -238,9 +288,6 @@
             <button type="button" id="reload-node">Reload</button>
             <button type="button" class="primary" id="apply-node">Apply</button>
           </div>
-        </section>
-        <section id="channels" hidden>
-          <div class="slots" id="slots"></div>
         </section>
       </div>
     </dialog>
@@ -427,62 +474,246 @@
       });
       $("clear").addEventListener("click", () => $("log").replaceChildren(el("p", { className: "empty", textContent: "Nothing said yet." })));
 
-      // The node, in its modal: its settings as JSON, its channels by slot.
+      // The node, in its modal: its settings as forms made from its schema,
+      // its channels by slot, and, for the rest, its file as JSON.
+      let schema = null;
+      let shownSection = 0;
+      const said = (box, ok, text) => {
+        box.className = `said ${ok ? "ok" : "bad"}`;
+        box.textContent = text;
+      };
+      const under = (object, path) => path.reduce((o, key) => (o && typeof o === "object" ? o[key] : undefined), object);
+      const nest = (path, value) => path.reduceRight((inner, key) => ({ [key]: inner }), value);
+      const bare = (v) => (typeof v === "string" && v.startsWith("base64:") ? v.slice(7) : v);
+
+      // A field's control, and how its value is read back from it.
+      function control(field, value) {
+        const label = el("label", {}, field.label + (field.unit ? ` (${field.unit})` : ""));
+        if (field.help) label.title = field.help;
+        if (field.type === "object") {
+          const inner = (field.fields || []).map((f) => control(f, value?.[f.key]));
+          const set = el("fieldset", {}, el("legend", { textContent: field.label }), ...inner.map((c) => c.node));
+          return {
+            field,
+            node: set,
+            read: () => Object.fromEntries(inner.map((c) => [c.field.key, c.read()]).filter(([, v]) => v !== undefined)),
+          };
+        }
+        if (field.repeated) {
+          const area = el("textarea", { spellcheck: false, value: (value || []).map(bare).join("\n") });
+          label.className = "wide";
+          label.append(area, el("small", { textContent: "One per line" }));
+          const parse = (line) => (field.type === "integer" ? parseInt(line, 10) : field.type === "decimal" ? parseFloat(line) : line);
+          return { field, node: label, read: () => area.value.split("\n").map((l) => l.trim()).filter(Boolean).map(parse) };
+        }
+        if (field.type === "boolean") {
+          const box = el("input", { type: "checkbox", checked: value ?? field.default });
+          label.className = "toggle";
+          label.prepend(box);
+          return { field, node: label, read: () => box.checked };
+        }
+        let input;
+        if (field.type === "enum") {
+          input = el("select");
+          for (const v of field.values) input.append(el("option", { value: v, textContent: v }));
+          input.value = value ?? field.default;
+        } else if (field.type === "integer" || field.type === "decimal") {
+          input = el("input", { type: "number", step: field.type === "integer" ? 1 : "any", value: value ?? field.default });
+          if (field.min !== undefined && field.min > -1e15) input.min = field.min;
+          if (field.max !== undefined && field.max < 1e15) input.max = field.max;
+        } else {
+          input = el("input", { type: field.secret ? "password" : "text", value: bare(value) ?? "" });
+          if (field.type === "string" && !field.secret) label.className = "wide";
+        }
+        if (field.secret) input.placeholder = "Unchanged unless typed";
+        label.append(input);
+        const read = () => {
+          const raw = input.value;
+          if (field.secret && raw === "") return undefined;
+          if (field.type === "integer") return raw === "" ? undefined : parseInt(raw, 10);
+          if (field.type === "decimal") return raw === "" ? undefined : parseFloat(raw);
+          return raw;
+        };
+        return { field, node: label, read };
+      }
+
+      async function loadSettings() {
+        schema ??= await api("/node/schema");
+        const node = await api("/node");
+        const list = $("sections");
+        const pick = $("section-pick");
+        list.replaceChildren();
+        pick.replaceChildren();
+        let group = null;
+        schema.sections.forEach((section, at) => {
+          const top = section.path.length > 1 ? section.path[0] : "";
+          if (top !== group) {
+            group = top;
+            if (top) list.append(el("div", { className: "under", textContent: top === "config" ? "Settings" : top === "module_config" ? "Modules" : top }));
+          }
+          const button = el("button", { type: "button", textContent: section.title });
+          button.setAttribute("aria-current", String(at === shownSection));
+          button.addEventListener("click", () => {
+            shownSection = at;
+            loadSettings().catch(() => {});
+          });
+          list.append(button);
+          pick.append(el("option", { value: at, textContent: (top === "module_config" ? "Module: " : "") + section.title }));
+        });
+        pick.value = shownSection;
+        pick.onchange = () => {
+          shownSection = Number(pick.value);
+          loadSettings().catch(() => {});
+        };
+        const section = schema.sections[shownSection];
+        const current = (section.path.length ? under(node, section.path) : node) || {};
+        const controls = section.fields.map((f) => control(f, current[f.key]));
+        const form = $("section-form");
+        const status = el("span", { className: "said" });
+        const save = el("button", { type: "submit", className: "primary", textContent: "Save" });
+        const foot = el("div", { className: "foot" }, save, status);
+        if (section.removable) {
+          const remove = el("button", { type: "button", className: "danger", textContent: "Remove", disabled: !under(node, section.path) });
+          remove.addEventListener("click", async () => {
+            try {
+              await api("/node", { method: "PATCH", body: JSON.stringify(nest(section.path, null)) });
+              loadSettings().catch(() => {});
+            } catch (error) {
+              said(status, false, error.message);
+            }
+          });
+          foot.append(remove);
+        }
+        form.replaceChildren(el("h3", { textContent: section.title }), el("div", { className: "fields" }, ...controls.map((c) => c.node)), foot);
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          const values = Object.fromEntries(controls.map((c) => [c.field.key, c.read()]).filter(([, v]) => v !== undefined));
+          const patch = section.path.length ? nest(section.path, values) : values;
+          try {
+            await api("/node", { method: "PATCH", body: JSON.stringify(patch) });
+            said(status, true, "Saved");
+            loadState().catch(() => {});
+          } catch (error) {
+            said(status, false, error.message);
+          }
+        };
+      }
+
+      // Channels: a form each, as the radio keeps them.
+      function channelForm(channel, meshtastic, reload) {
+        const slot = channel.index;
+        const settings = channel.settings || {};
+        const off = meshtastic ? channel.role === "DISABLED" : !channel.name;
+        const name = meshtastic ? settings.name : channel.name;
+        const status = el("span", { className: "said" });
+        const fields = [];
+        let read;
+        if (meshtastic) {
+          const module = settings.moduleSettings || {};
+          const c = {
+            name: control({ key: "name", label: "Name", type: "string", default: "" }, settings.name),
+            psk: control({ key: "psk", label: "Key, in base64 (AQ== the default one)", type: "bytes", default: "" }, settings.psk ?? (off ? "AQ==" : "")),
+            role: control({ key: "role", label: "Role", type: "enum", values: slot === 0 ? ["PRIMARY"] : ["SECONDARY", "DISABLED"], default: slot === 0 ? "PRIMARY" : "SECONDARY" }, off ? undefined : channel.role),
+            precision: control({ key: "positionPrecision", label: "Position precision, in bits", type: "integer", min: 0, max: 32, default: 0 }, module.positionPrecision),
+            muted: control({ key: "isMuted", label: "Muted", type: "boolean", default: false }, module.isMuted),
+            up: control({ key: "uplinkEnabled", label: "MQTT uplink", type: "boolean", default: false }, settings.uplinkEnabled),
+            down: control({ key: "downlinkEnabled", label: "MQTT downlink", type: "boolean", default: false }, settings.downlinkEnabled),
+          };
+          c.name.node.className = "";
+          fields.push(...Object.values(c).map((x) => x.node));
+          read = () => ({
+            role: c.role.read(),
+            settings: {
+              name: c.name.read(),
+              psk: c.psk.read(),
+              uplinkEnabled: c.up.read(),
+              downlinkEnabled: c.down.read(),
+              moduleSettings: { positionPrecision: c.precision.read() ?? 0, isMuted: c.muted.read() },
+            },
+          });
+        } else {
+          const c = {
+            name: control({ key: "name", label: "Name (#name for a hashtag channel)", type: "string", default: "" }, channel.hashtag ? `#${channel.name}` : channel.name),
+            secret: control({ key: "secret", label: "Secret, 32 hex digits (none for a hashtag channel)", type: "string", default: "" }, channel.hashtag ? "" : channel.secret),
+          };
+          fields.push(c.name.node, c.secret.node);
+          read = () => {
+            const out = { name: c.name.read() };
+            const secret = c.secret.read().trim();
+            if (secret) out.secret = secret;
+            return out;
+          };
+        }
+        const save = el("button", { type: "submit", className: "primary", textContent: "Save" });
+        const free = el("button", { type: "button", className: "danger", textContent: "Free" });
+        const form = el("form", { noValidate: true }, el("div", { className: "fields" }, ...fields), el("div", { className: "foot" }, save, off ? "" : free, status));
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          try {
+            await api(`/node/channels/${slot}`, { method: "PUT", body: JSON.stringify(read()) });
+            reload();
+          } catch (error) {
+            said(status, false, error.message);
+          }
+        });
+        free.addEventListener("click", async () => {
+          try {
+            await api(`/node/channels/${slot}`, { method: "DELETE" });
+            reload();
+          } catch (error) {
+            said(status, false, error.message);
+          }
+        });
+        const what = off ? el("small", { textContent: "Free" }) : el("span", { textContent: name || "(default name)" });
+        return el(
+          "details",
+          { className: "slot" },
+          el("summary", {}, el("span", { className: "n", textContent: slot }), el("span", { className: "what" }, what), el("small", { textContent: off ? "Set" : "Edit" })),
+          form,
+        );
+      }
+
+      async function loadChannels() {
+        schema ??= await api("/node/schema");
+        const meshtastic = schema.channel_url;
+        $("link").hidden = !meshtastic;
+        if (meshtastic) {
+          const { url } = await api("/node/channel-url");
+          $("link-url").value = url;
+        }
+        const channels = await api("/node/channels?secrets=true");
+        $("slots").replaceChildren(...channels.map((channel) => channelForm(channel, meshtastic, () => loadChannels().catch(() => {}))));
+      }
+
+      $("link-copy").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText($("link-url").value);
+          said($("link-said"), true, "Copied");
+        } catch {
+          $("link-url").select();
+        }
+      });
+      $("link-set").addEventListener("click", async () => {
+        try {
+          await api("/node/channel-url", { method: "PUT", body: JSON.stringify({ url: $("link-new").value.trim() }) });
+          $("link-new").value = "";
+          said($("link-said"), true, "Set");
+          loadChannels().catch(() => {});
+        } catch (error) {
+          said($("link-said"), false, error.message);
+        }
+      });
+
+      // Advanced: its file as JSON, for what the forms do not hold.
       async function loadNode() {
         const node = await api(`/node${$("secrets").checked ? "?secrets=true" : ""}`);
         $("node-json").value = JSON.stringify(node, null, 2);
         $("node-said").textContent = "";
       }
 
-      async function loadChannels() {
-        const channels = await api("/node/channels?secrets=true");
-        const slots = $("slots");
-        slots.replaceChildren(
-          ...channels.map((channel) => {
-            const slot = channel.index;
-            const { index, ...rest } = channel;
-            const name = channel.name ?? channel.settings?.name;
-            const off = channel.role === "DISABLED" || channel.name === "";
-            const what = el("div", { className: "what" });
-            const summary = () =>
-              what.replaceChildren(off ? el("small", { textContent: "Free" }) : el("span", { textContent: name || "(default name)" }));
-            summary();
-            const said = el("span", { className: "said" });
-            const edit = el("button", { type: "button", textContent: off ? "Set" : "Edit" });
-            const free = el("button", { type: "button", className: "danger", textContent: "Free" });
-            edit.addEventListener("click", () => {
-              const area = el("textarea", { spellcheck: false, value: JSON.stringify(off ? (channel.settings ? { settings: { name: "" } } : { name: "" }) : rest, null, 2) });
-              const save = el("button", { type: "button", className: "primary", textContent: "Save" });
-              const cancel = el("button", { type: "button", textContent: "Cancel" });
-              what.replaceChildren(area, el("div", { className: "foot" }, save, cancel, said));
-              cancel.addEventListener("click", summary);
-              save.addEventListener("click", async () => {
-                try {
-                  await api(`/node/channels/${slot}`, { method: "PUT", body: area.value });
-                  loadChannels();
-                } catch (error) {
-                  said.className = "said bad";
-                  said.textContent = error.message;
-                }
-              });
-            });
-            free.addEventListener("click", async () => {
-              try {
-                await api(`/node/channels/${slot}`, { method: "DELETE" });
-                loadChannels();
-              } catch (error) {
-                said.className = "said bad";
-                said.textContent = error.message;
-              }
-            });
-            const row = el("div", { className: "slot" }, el("span", { className: "n", textContent: slot }), what, edit);
-            if (!off) row.append(free);
-            return row;
-          }),
-        );
-      }
-
-      const showNodeTab = tabs($("node-tabs"), (name) => (name === "channels" ? loadChannels() : loadNode()).catch(() => {}));
+      const showNodeTab = tabs($("node-tabs"), (name) =>
+        (name === "channels" ? loadChannels() : name === "advanced" ? loadNode() : loadSettings()).catch(() => {}),
+      );
       $("open-node").addEventListener("click", () => {
         $("node-dialog").showModal();
         showNodeTab("settings");
