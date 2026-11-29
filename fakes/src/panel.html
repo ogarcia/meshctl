@@ -236,8 +236,10 @@
       /* Logs: the drawer's, the Events section's. */
       .log { display: flex; flex-direction: column; font-size: 12px; overflow-y: auto; min-height: 0; padding: 8px 12px; }
       .drawer .log { flex: 1; }
-      .log > div { display: flex; gap: 10px; padding: 1px 0; }
-      .log time { color: var(--faint); flex: none; }
+      /* Three columns, as a log: when, what kind, and what, wrapping in its own. */
+      .log > div { display: grid; grid-template-columns: auto 9ch minmax(0, 1fr); gap: 10px; padding: 1px 0; align-items: baseline; }
+      .log time { color: var(--faint); white-space: nowrap; }
+      .log .kind { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .log .text { overflow-wrap: anywhere; color: var(--text); }
       .k-client { color: var(--rx) !important; }
       .k-scenario, .k-start, .k-undo { color: var(--run) !important; }
@@ -309,9 +311,13 @@
       [data-pick].fixed { cursor: default; opacity: 0.6; }
 
       /* Scenarios: a list, the one picked, those set up. */
-      .scenarios { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
-      .scn-list { flex: 1 1 280px; max-width: 340px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-      .scn-items { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+      /* No boxes: lines between, as the state has them. */
+      main > section#actions { padding: 0; display: flex; flex-direction: column; }
+      .scenarios { display: flex; flex-wrap: wrap; align-items: stretch; flex: 1 0 auto; margin: -1px 0 0 -1px; clip-path: inset(1px 0 0 1px); }
+      .scenarios > * { border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+      .scn-list { flex: 1 1 280px; max-width: 340px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 0; }
+      .scn-list .find, .scn-list .hint { margin: 0 16px; }
+      .scn-items { border-block: 1px solid var(--line); }
       .scn-items button {
         display: flex;
         width: 100%;
@@ -321,7 +327,7 @@
         border-bottom: 1px solid var(--line);
         border-radius: 0;
         min-height: 40px;
-        padding: 6px 12px;
+        padding: 6px 16px;
         text-align: left;
       }
       .scn-items button:last-child { border-bottom: 0; }
@@ -331,8 +337,9 @@
       .scn-items .u.no { color: var(--faint); }
       .scn-items button[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
       .scn-items button[aria-current="true"] .name { color: var(--accent); }
-      .scn-main { flex: 999 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
-      .scn-form { padding: 16px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); display: flex; flex-direction: column; gap: 12px; }
+      .scn-main { flex: 999 1 380px; min-width: 0; display: flex; flex-direction: column; }
+      .scn-form { padding: 16px 20px 18px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+      .runs-box { padding: 14px 20px; }
       .scn-form .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
       .scn-form h2 { margin: 0; font-size: 20px; color: var(--accent); }
       .scn-form .usage { color: var(--muted); }
@@ -343,12 +350,12 @@
       .scn-form .args input, .scn-form .args select { min-height: 36px; font-size: 14px; color: var(--text); }
       .scn-form .go { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
       .scn-form .go button.primary { min-height: 40px; padding: 0 18px; }
-      .scn-form .undo { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 8px 10px; border: 1px dashed var(--line2); border-radius: 4px; font-size: 12px; color: var(--muted); }
+      .scn-form .undo { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; color: var(--muted); }
       .scn-form .undo b { color: var(--ok); font-weight: 500; }
       .scn-form .undo b.no { color: var(--faint); }
       .scn-form .undo code { margin-left: auto; color: var(--faint); font: inherit; overflow-wrap: anywhere; }
-      .runs { display: flex; flex-direction: column; gap: 6px; }
-      .run { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; }
+      .runs { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+      .run { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
       .run time { color: var(--faint); }
       .run .line { color: var(--accent); min-width: 130px; }
       .run .said-it { flex: 1; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
@@ -907,7 +914,7 @@
                 el(
                   "div",
                   { className: "run" },
-                  el("time", { textContent: new Date(run.at * 1000).toLocaleTimeString() }),
+                  el("time", { textContent: timeOf(run.at) }),
                   el("span", { className: "line", textContent: `#${run.id} ${run.line}` }),
                   el("span", { className: "said-it", textContent: run.said }),
                   undoButton(run, "undo"),
@@ -947,7 +954,7 @@
         const yes = scenario.undo.can === "yes";
         const form = $("scenario");
         form.replaceChildren(
-          el("div", { className: "title" }, el("h2", { textContent: scenario.name }), el("span", { className: "usage", textContent: scenario.usage })),
+          el("div", { className: "title" }, el("h2", { textContent: scenario.name }), el("span", { className: "usage", textContent: scenario.usage.slice(scenario.name.length).trim() })),
           el("p", { textContent: scenario.help }),
         );
         if (fields.length) form.append(el("div", { className: "args" }, ...fields.map((f) => f.label)));
@@ -988,7 +995,7 @@
               "button",
               { type: "button", title: scenario.help },
               el("span", { className: "name", textContent: scenario.name }),
-              el("span", { className: "what", textContent: scenario.help }),
+              el("span", { className: "what", textContent: scenario.usage.slice(scenario.name.length).trim() }),
               el("span", { className: `u${yes ? "" : " no"}`, textContent: yes ? "↺" : "—", title: yes ? "Can be undone" : "No undo" }),
             );
             button.dataset.name = scenario.name;
@@ -1672,18 +1679,25 @@
           heard += 1;
           $("count-events").textContent = heard > 999 ? `${(heard / 1000).toFixed(1)}k` : heard;
           if (!paused) {
-            const at = new Date(event.at * 1000).toLocaleTimeString();
-            // Its first word coloured, when it says what kind of thing it is.
+            const at = timeOf(event.at);
+            // Its first word, when it says what kind of thing it is, as a column.
             const first = text.split(/\s/, 1)[0];
             const kind = first.replace(/#.*/, "").replace(/[^a-z]/gi, "").toLowerCase();
             const known = KINDS.includes(kind);
             for (const id of LOGS) {
               const log = $(id);
               log.querySelector(".empty")?.remove();
-              const said = el("span", { className: "text" });
-              if (known) said.append(el("span", { className: `k-${kind}`, textContent: first }), text.slice(first.length));
-              else said.textContent = text;
-              log.prepend(el("div", {}, el("time", { textContent: at }), said));
+              // What kind, as its first word says, or the radio's own (sys).
+              const label = known ? first.replace(/:$/, "") : "sys";
+              log.prepend(
+                el(
+                  "div",
+                  {},
+                  el("time", { textContent: at }),
+                  el("span", { className: `kind k-${known ? kind : "sys"}`, textContent: label, title: label }),
+                  el("span", { className: "text", textContent: known ? text.slice(first.length).trim() : text }),
+                ),
+              );
               while (log.children.length > 500) log.lastChild.remove();
             }
             if (!past && !drawerOpen() && $("events").hidden) {
@@ -1973,8 +1987,11 @@
       let openChat = null;
       let chatSchema = null;
       let replying = null;
+      // What is being written in each, by its id: its text and who says it.
+      const drafts = keptJson("drafts") || {};
       const REACTIONS = ["👍", "❤️", "😂"];
-      const timeOf = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      // Times as a log has them: 24 hours, to the second, whatever the locale.
+      const timeOf = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
       const STATUS = { sent: "·", delivered: "✓", failed: "✗" };
 
       // A conversation is opened by a click, or by the arrows and Enter: one
@@ -2075,9 +2092,19 @@
         }
         const old = pane.querySelector(".messages");
         const wasAtEnd = keep && old ? old.scrollTop + old.clientHeight >= old.scrollHeight - 20 : true;
-        const keptText = keep ? pane.querySelector(".composer input.text")?.value ?? "" : "";
-        const keptSender = keep ? pane.querySelector(".composer select")?.value : undefined;
-        const keptName = keep ? pane.querySelector(".composer input.sender-name")?.value ?? "" : "";
+        // What was being written: as it is, when the same one is drawn again;
+        // its draft, when it is opened.
+        const same = keep && openChat?.id === id && pane.querySelector(".composer");
+        const draft = same
+          ? {
+              text: pane.querySelector(".composer input.text")?.value ?? "",
+              sender: pane.querySelector(".composer select")?.value,
+              name: pane.querySelector(".composer input.sender-name")?.value ?? "",
+            }
+          : drafts[id] || {};
+        const keptText = draft.text ?? "";
+        const keptSender = draft.sender;
+        const keptName = draft.name ?? "";
         const hadFocus = keep && pane.contains(document.activeElement) ? document.activeElement.className : null;
         if (!keep || openChat?.id !== id) replying = null;
         openChat = { id, title, kind };
@@ -2165,6 +2192,15 @@
           form.append(el("div", { className: "replying" }, `↳ replying to ${replying.outgoing ? "you" : replying.name}: “${replying.text.slice(0, 60)}”`, cancel));
         }
         form.append(row);
+        // Its draft, kept as it is written, for when it is opened again, in
+        // this page or the next.
+        const keepDraft = () => {
+          drafts[id] = { text: text.value, sender: who?.value, name: name?.value ?? "" };
+          if (!drafts[id].text && !drafts[id].sender && !drafts[id].name) delete drafts[id];
+          kept.set("drafts", JSON.stringify(drafts));
+        };
+        form.addEventListener("input", keepDraft);
+        form.addEventListener("change", keepDraft);
         text.addEventListener("keydown", (event) => {
           if (event.key === "Escape" && replying) {
             event.stopPropagation();
@@ -2180,8 +2216,12 @@
           }
           try {
             await api(`/chats/${encodeURIComponent(id)}/messages`, { method: "POST", body: JSON.stringify(saying) });
-            text.value = "";
-            replying = null;
+            // A reaction leaves what was being written as it was.
+            if (!saying.emoji) {
+              text.value = "";
+              keepDraft();
+              replying = null;
+            }
             await loadChats();
             await showChat(id, title, kind, true);
             pane.querySelector(".composer input.text")?.focus();
@@ -2471,6 +2511,20 @@
           showSection("chats-tab");
           $("chat-find").focus();
           $("chat-find").select();
+          return;
+        }
+        // In the chats, Alt and the arrows open the one before or after, as
+        // listed, round at the ends, even while writing: opened, it is ready
+        // to write in.
+        if (event.altKey && !ctrl && (event.key === "ArrowUp" || event.key === "ArrowDown") && section === "chats-tab") {
+          event.preventDefault();
+          const items = [...$("chat-items").querySelectorAll(".chat-item")];
+          if (!items.length) return;
+          const at = items.findIndex((item) => item.dataset.chat === openChat?.id);
+          const step = event.key === "ArrowDown" ? 1 : -1;
+          const next = at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length;
+          items[next].click();
+          items[next].scrollIntoView({ block: "nearest" });
           return;
         }
         const target = event.target;

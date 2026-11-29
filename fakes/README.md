@@ -50,7 +50,8 @@ as picked; and what it says as it goes in a drawer beside, on its key
 those set up to undo; the nodes it sees, to make, change or forget, many
 at once, picked as in a file manager (a tap each on a phone); its
 conversations, as lines of a log, to write in as its nodes, reply and
-react (Ctrl+K finds one); how the radio is, who it is and where, on a map,
+react (Ctrl+K finds one, Alt and the arrows go to the next); how the
+radio is, who it is and where, on a map,
 to change; and, under *node*, the node it is: a form for each section of
 its settings, its channels (and, on Meshtastic, their link), and its file
 as JSON for what the forms do not hold. The map is meshctl's Leaflet, its
