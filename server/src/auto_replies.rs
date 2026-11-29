@@ -38,6 +38,12 @@ const AGAIN_AFTER: Duration = Duration::from_secs(5 * 60);
 /// The most replies a radio sends in a minute.
 const MOST_A_MINUTE: usize = 6;
 
+/// How long a reply's text waits after its reaction: sent right behind it,
+/// a relay still busy sending the reaction on, deaf as it sends, or the
+/// air both are on at once, loses the text. Long enough for the reaction
+/// to go its hop on the usual presets.
+const AFTER_REACTION: Duration = Duration::from_secs(5);
+
 /// How often a MeshCore radio is asked how long it has been on the air.
 const AIRTIME_EVERY: Duration = Duration::from_secs(60);
 
@@ -206,7 +212,10 @@ impl Answering {
         self.answered
             .retain(|_, last| at.duration_since(*last) < AGAIN_AFTER);
         self.answered.insert(key, at);
-        answer(radios, radio, &reply, &message).await;
+        // On its own: the radio's events are read on meanwhile, as its text
+        // waits for its reaction to go.
+        let radios = radios.clone();
+        tokio::spawn(async move { answer(&radios, radio, &reply, &message).await });
     }
 }
 
@@ -353,7 +362,8 @@ fn told(radios: &Radios, radio: RadioId, message: &Message) -> Told {
     told
 }
 
-/// Answers a message as a reply says: its reaction first, then its text.
+/// Answers a message as a reply says: its reaction first, then its text,
+/// a while after it.
 async fn answer(radios: &Radios, radio: RadioId, reply: &AutoReply, message: &Message) {
     let settings = &reply.settings;
     let (channel, node) = if message.to == BROADCAST {
@@ -369,18 +379,22 @@ async fn answer(radios: &Radios, radio: RadioId, reply: &AutoReply, message: &Me
         emoji,
         scope: None,
     };
+    let mut reacted = false;
     if settings.react
         && let Some(hops) = message.hops_away
-        && let Err(err) = radios
+    {
+        match radios
             .send(radio, out(hops_emoji(hops).to_owned(), true))
             .await
-    {
-        tracing::warn!(
-            radio,
-            reply = reply.id,
-            ?err,
-            "automatic reply: cannot react"
-        );
+        {
+            Ok(_) => reacted = true,
+            Err(err) => tracing::warn!(
+                radio,
+                reply = reply.id,
+                ?err,
+                "automatic reply: cannot react"
+            ),
+        }
     }
     let direct = message.hops_away == Some(0);
     let text = match (&settings.direct_reply, &settings.reply) {
@@ -396,6 +410,9 @@ async fn answer(radios: &Radios, radio: RadioId, reply: &AutoReply, message: &Me
     ));
     if text.is_empty() {
         return;
+    }
+    if reacted {
+        tokio::time::sleep(AFTER_REACTION).await;
     }
     match radios.send(radio, out(text, false)).await {
         Ok(_) => tracing::info!(radio, reply = reply.id, "automatic reply sent"),
