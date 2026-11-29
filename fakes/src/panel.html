@@ -318,6 +318,7 @@
       .scenarios { display: flex; flex-wrap: nowrap; align-items: stretch; flex: 1 1 auto; min-height: 0; margin: -1px 0 0 -1px; clip-path: inset(1px 0 0 1px); }
       /* Each column scrolls on its own: the list, and what is picked. */
       .scenarios > .scn-list, .scenarios > .scn-main { overflow-y: auto; }
+      #do-pick { display: none; }
       .scenarios > * { border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
       .scn-list { flex: 1 1 280px; max-width: 340px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 0; }
       .scn-list .find, .scn-list .hint { margin: 0 16px; }
@@ -615,6 +616,10 @@
       .fields.bulk > label.check { flex-direction: row; align-items: center; gap: 6px; align-self: center; color: var(--muted); font-size: 12px; }
       #section-pick { display: none; }
       #node-json { height: 50vh; }
+      /* Advanced: the file takes all the height there is. */
+      #node-dialog .body.fill-mode { display: flex; flex-direction: column; overflow: hidden; }
+      #node-dialog .body.fill-mode #advanced { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+      #node-dialog .body.fill-mode #node-json { flex: 1; min-height: 0; height: auto; resize: none; }
 
       /* A small screen: sections across the top, the drawer over all. */
       @media (max-width: 900px) {
@@ -637,8 +642,12 @@
         .cmd .keys { display: none; }
         .scn-list { max-width: none; }
         main > section#actions { height: auto; min-height: 100%; }
-        .scenarios { flex-wrap: wrap; flex: 1 0 auto; }
+        .scenarios { flex-wrap: wrap; flex: 1 0 auto; align-content: flex-start; }
         .scenarios > .scn-list, .scenarios > .scn-main { overflow-y: visible; }
+        /* On a phone, what to do is picked from a list that opens. */
+        #do-pick { display: block; margin: 0 12px; width: auto; min-height: 40px; }
+        .scn-list .find, #action-list, .scn-list .hint { display: none !important; }
+        .scn-list { padding: 12px 0; }
         .chats { grid-template-columns: minmax(0, 1fr); }
         .chats.open .chat-list { display: none; }
         .chats:not(.open) .chat-pane { display: none; }
@@ -695,6 +704,7 @@
           <div class="scenarios">
             <div class="scn-list">
               <label class="find"><input id="filter" type="search" placeholder="filter" aria-label="Filter what can be done" /></label>
+              <select id="do-pick" aria-label="What to do"></select>
               <div class="scn-items" id="action-list"></div>
               <p class="hint">Scenarios bring what they need and are undone whole; commands are done at once. Each is a line for the command line too: <kbd>help</kbd> has them all.</p>
             </div>
@@ -1097,6 +1107,7 @@
         for (const button of $("action-list").querySelectorAll("button")) {
           button.setAttribute("aria-current", String(button.dataset.key === key));
         }
+        $("do-pick").value = key;
       }
       // An argument as the scenarios' API says it, from how /commands does.
       const asArg = (arg) => ({ ...arg, ...(arg.kind || {}) });
@@ -1278,6 +1289,19 @@
             item(`common:${command.name}`, command.name, command.usage.split(" | ")[0].slice(command.name.length).trim(), el("span", { className: "u no", textContent: ">" }), command.help, () => showCommon(command)),
           ),
         );
+        // The same, as a list that opens, for a phone.
+        const opens = new Map();
+        const pick = $("do-pick");
+        const group = (label, items) => el("optgroup", { label }, ...items.map(([key, text]) => el("option", { value: key, textContent: text })));
+        pick.replaceChildren(
+          group("scenarios", scenarios.map((s) => [`scenario:${s.name}`, s.usage])),
+          group("the radio's commands", commands.radio.map((c) => [`radio:${c.name}`, c.usage])),
+          group("commands", commands.common.map((c) => [`common:${c.name}`, c.name])),
+        );
+        for (const s of scenarios) opens.set(`scenario:${s.name}`, () => showScenario(s));
+        for (const c of commands.radio) opens.set(`radio:${c.name}`, () => showCommand(c));
+        for (const c of commands.common) opens.set(`common:${c.name}`, () => showCommon(c));
+        pick.onchange = () => opens.get(pick.value)?.();
         $("filter").addEventListener("input", () => {
           const wanted = $("filter").value.trim().toLowerCase();
           for (const button of list.querySelectorAll("button")) button.hidden = !button.dataset.search.includes(wanted);
@@ -2424,6 +2448,7 @@
         // Each tab its own foot: the channels have their buttons each.
         $("settings-foot").hidden = name !== "settings";
         $("node-dialog").querySelector(".body").classList.toggle("split-mode", name === "settings");
+        $("node-dialog").querySelector(".body").classList.toggle("fill-mode", name === "advanced");
         $("advanced-foot").hidden = name !== "advanced";
         (name === "channels" ? loadChannels() : name === "advanced" ? loadNode() : loadSettings()).catch(() => {});
       });
