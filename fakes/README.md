@@ -54,20 +54,22 @@ printf 'crowd 50\nrun dms\n' | fake-meshtastic do
 Both radios answer the same API; `/docs` has its reference, built from the
 same calls, and `/openapi.json` the document behind it. At `/`, a panel
 uses it by hand, by mouse or keys, as a terminal would: a command line
-that takes what `/command` does (below), with Tab to complete it as
-`/command/complete` says; its sections on keys 1 to 5, folded to
-their keys or not as one leaves them; the system's theme, or light or dark
-as picked; and what it says as it goes in a drawer beside, on its key
-(`` ` ``). In them: each scenario as a form,
-those set up to undo; the nodes it sees, to make, change or forget, many
-at once, picked as in a file manager (a tap each on a phone); its
-conversations, as lines of a log, to write in as its nodes, reply and
-react (Ctrl+K finds one, Alt and the arrows go to the next); how the
-radio is, who it is and where, on a map,
-to change; and, under *node*, the node it is: a form for each section of
-its settings, its channels (and, on Meshtastic, their link), and its file
-as JSON for what the forms do not hold. The map is meshctl's Leaflet, its
-tiles OpenStreetMap's.
+that takes what `/command` does (below), Tab completing it as
+`/command/complete` says, the arrows going through the ways it shows and
+Enter doing the one gone to, `help` a dialog with every command, scenario
+and key; its sections on keys 1 to 5, folded to their keys or not as one
+leaves them; the system's theme, or light or dark as picked; and what it
+says as it goes in a drawer beside, on its key (`` ` ``). In them: what
+can be done, the scenarios as forms, those set up to undo, the radio's
+own commands as forms, and every other command with lines to give the
+command line; the nodes it sees, to make, change or forget, many at once,
+picked as in a file manager (a tap each on a phone); its conversations, as
+lines of a log, to write in as its nodes, reply and react (Ctrl+K finds
+one, Alt and the arrows go to the next); how the radio is, who it is and
+where, on a map, to change; and, under *node*, the node it is: a form for
+each section of its settings, its channels (and, on Meshtastic, their
+link), and its file as JSON for what the forms do not hold. The map is
+meshctl's Leaflet, its tiles OpenStreetMap's.
 
 - **`/scenarios`** lists what the radio can have set up, each scenario with
   what it takes, by name, in order, what it sets up and whether it can be
@@ -82,22 +84,24 @@ tiles OpenStreetMap's.
 - **`/command`** does a line, as the panel's command line writes it: `run`
   and a scenario and what it takes, in order (`run chat 1`), one of the
   radio's own commands (`crowd 60`, in the tables below), or a command:
-  `say #1 as HOP1 hola` (a node says something; a conversation is
+  `say #1 as HOP1 hello` (a node says something; a conversation is
   `#slot`, `#channel` or `@node`; on a MeshCore channel, `as` takes any
   name; `at=-3d` before what is said, heard so long ago; on MeshCore,
-  `via=REP1,REP2`, the repeaters it is heard passing through), `reply #1 as HOP1 te leo` and `react #1 👍 as HOP1` (to the
+  `via=REP1,REP2`, the repeaters it is heard passing through), `reply #1 as HOP1 I read you` and `react #1 👍 as HOP1` (to the
   last message there); `node` for
   the nodes it sees: `node C0* answers=always` (only the fields given, as
-  `PATCH /nodes/{id}`; `route=VEC,MONT` by their names), `node add
+  `PATCH /nodes/{id}`; `route=NBR,HILL` by their names), `node add
   long_name=Ana short_name=ANA`, `node forget origin:crowd`, `node list
-  role:ROUTER`; `radio` for the node it is: `radio name "Nodo nuevo" NN`,
+  role:ROUTER`; `radio` for the node it is: `radio name "New node" NN`,
   `radio pos 43.36 -8.41 [alt]`, `radio battery=55` (how it goes, as
   `/radio/schema` says; `null`, left to wander) or `radio
   config.lora.hopLimit=5` (any of its file, by its path), the two mixed if
   wished; `clear #1`, `undo [run]` and `help`. Nodes are picked by id, short name or name, a glob (`C0*`), a
   `field:value` or `*`; a value is JSON if it reads as such, the word if
   not; what has spaces goes in quotes. It answers what it did, or why
-  not. `GET /command/complete?line=…` says how a line may go on: each way
+  not. `GET /commands` says every command, with what it takes or lines
+  that use it, and the scenarios, for help. `GET /command/complete?line=…`
+  says how a line may go on: each way
   as the line would read, ready for what follows, as shown and what it
   does.
 - **`/events`** follows, as server-sent events, everything the radio says
@@ -328,11 +332,11 @@ hops_away = 1
 
 [[step]]
 at = "1s"
-do = "say #{slot} as {ana} hola, ¿alguien?"
+do = "say #{slot} as {ana} hello, anyone?"
 
 [[on]]
 heard = "#{slot}"
-do = ["reply #{slot} as {ana} te leo: {text}"]
+do = ["reply #{slot} as {ana} I read you: {text}"]
 ```
 
 - **fake-meshtastic** takes the shape of what the official Meshtastic CLI

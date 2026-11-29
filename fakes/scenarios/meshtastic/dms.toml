@@ -5,31 +5,31 @@ undo = "its nine nodes, and what they wrote"
 
 [[node]]
 as = "ana"
-long_name = "Ana Coruña"
+long_name = "Ana at home"
 short_name = "ANA"
 hops_away = 0
 
 [[node]]
 as = "bea"
-long_name = "Bici de Bea"
+long_name = "Bea's bike"
 short_name = "BEA"
 hops_away = 1
 
 [[node]]
 as = "xalo"
-long_name = "Repetidor Monte Xalo"
+long_name = "Mount Xalo repeater"
 short_name = "XALO"
 hops_away = 2
 
 [[node]]
 as = "luis"
-long_name = "Coche de Luis"
+long_name = "Luis's car"
 short_name = "LUIS"
 hops_away = 3
 
 [[node]]
 as = "ferr"
-long_name = "Base Ferrol"
+long_name = "Ferrol base"
 short_name = "FERR"
 hops_away = 0
 
@@ -41,13 +41,13 @@ hops_away = 1
 
 [[node]]
 as = "mete"
-long_name = "Estación meteorológica"
+long_name = "Weather station"
 short_name = "METE"
 hops_away = 2
 
 [[node]]
 as = "larg"
-long_name = "Un nodo con un nombre larguísimo para ver cómo se corta"
+long_name = "A node with a very long name to see where it is cut"
 short_name = "LARG"
 hops_away = 3
 
@@ -59,39 +59,39 @@ hops_away = 0
 
 [[step]]
 at = "0.3s"
-do = "say @{ana} Hola, ¿me lees?"
+do = "say @{ana} Hi, do you read me?"
 
 [[step]]
 at = "0.6s"
-do = "say @{ana} Te oigo bien desde casa"
+do = "say @{ana} I hear you fine from home"
 
 [[step]]
 at = "0.9s"
-do = "say @{bea} Saliendo hacia el monte"
+do = "say @{bea} Heading for the hills"
 
 [[step]]
 at = "1.2s"
-do = "say @{xalo} Batería al 80 %"
+do = "say @{xalo} Battery at 80 %"
 
 [[step]]
 at = "1.5s"
-do = "say @{xalo} Todo en orden"
+do = "say @{xalo} All in order"
 
 [[step]]
 at = "1.8s"
-do = "say @{luis} En la autopista, llego en media hora"
+do = "say @{luis} On the motorway, there in half an hour"
 
 [[step]]
 at = "2.1s"
-do = "say @{ferr} ¿Alguien en la frecuencia?"
+do = "say @{ferr} Anyone on the frequency?"
 
 [[step]]
 at = "2.4s"
-do = "say @{mar} Gracias por el aviso"
+do = "say @{mar} Thanks for the heads-up"
 
 [[step]]
 at = "2.7s"
-do = "say @{mar} Nos vemos mañana"
+do = "say @{mar} See you tomorrow"
 
 [[step]]
 at = "3s"
@@ -99,12 +99,12 @@ do = "say @{mar} 👍"
 
 [[step]]
 at = "3.3s"
-do = "say @{mete} Mañana lluvia"
+do = "say @{mete} Rain tomorrow"
 
 [[step]]
 at = "3.6s"
-do = "say @{larg} Probando nombres largos"
+do = "say @{larg} Trying long names"
 
 [[step]]
 at = "3.9s"
-do = "say @{pepe} ¿Quedamos?"
+do = "say @{pepe} Shall we meet?"

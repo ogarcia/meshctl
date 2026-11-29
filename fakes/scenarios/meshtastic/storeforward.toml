@@ -4,18 +4,18 @@ help = "A Store & Forward router of its own: its heartbeat and its statistics, t
 undo = "its node"
 
 [[node]]
-as = "buzo"
-long_name = "Buzón del monte"
-short_name = "BUZO"
+as = "mailbox"
+long_name = "Hill mailbox"
+short_name = "MAIL"
 hops_away = 2
 role = "ROUTER"
 unmessagable = true
 answers = "never"
 
 [[step]]
-do = "heartbeat {buzo} stats"
+do = "heartbeat {mailbox} stats"
 
 [[step]]
 at = "15m"
 every = "15m"
-do = "heartbeat {buzo}"
+do = "heartbeat {mailbox}"

@@ -8,12 +8,12 @@
 # what is given changes; the rest is as the radio has it. Mind that an
 # export carries the node's Wi-Fi and MQTT passwords and its keys.
 
-owner = "Nodo de laboratorio"
+owner = "Lab node"
 owner_short = "LAB1"
 # Its channels, and their LoRa, as the apps share them: here the default
 # primary and a secondary "Lab" with a made-up key.
 channel_url = "https://meshtastic.org/e/#CgMSAQEKJxIgCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkaA0xhYhIICAE4A0ADSAE"
-canned_messages = "Hola|Adiós|Recibido"
+canned_messages = "Hello|Bye|Received"
 
 # Where it is, fixed.
 [location]
@@ -37,7 +37,7 @@ gpsMode = "NOT_PRESENT"
 
 [config.network]
 wifiEnabled = true
-wifiSsid = "laboratorio"
+wifiSsid = "lab"
 wifiPsk = "no-es-de-verdad"
 
 # Keys marked `base64:`, as the CLI marks them.
@@ -48,7 +48,7 @@ adminKey = ["base64:qkeQASRxoD4uM0VocZ7y9NY7K/hVbsHK7vvXRJNE62w="]
 enabled = true
 address = "mqtt.lab"
 username = "meshctl"
-password = "no-es-de-verdad"
+password = "not-a-real-one"
 
 [module_config.mqtt.mapReportSettings]
 positionPrecision = 13
@@ -80,8 +80,8 @@ do = "crowd 50"
 # what takes the radio's key to be administered, is each node's own.
 [[fake.node]]
 id = "!0badcafe"
-long_name = "Vecino del laboratorio"
-short_name = "VEC"
+long_name = "Lab neighbour"
+short_name = "NBR"
 hw_model = "WISMESH_TAG"
 role = "ROUTER"
 hops_away = 0
@@ -92,8 +92,8 @@ admin = true
 
 [[fake.node]]
 id = "!0dec0de5"
-long_name = "Repetidor del monte"
-short_name = "MONT"
+long_name = "Hill repeater"
+short_name = "HILL"
 hw_model = "RAK4631"
 role = "ROUTER"
 unmessagable = true

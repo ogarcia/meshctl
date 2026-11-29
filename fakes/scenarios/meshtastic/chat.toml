@@ -9,62 +9,62 @@ type = "slot"
 help = "The channel's slot, 0 to 7."
 
 [[node]]
-as = "dire"
-long_name = "Directo al lado"
-short_name = "DIRE"
+as = "near"
+long_name = "Right next door"
+short_name = "NEAR"
 hops_away = 0
 snr = 9.5
 
 [[node]]
-as = "cerc"
-long_name = "Por aquí cerca"
-short_name = "CERC"
+as = "hop"
+long_name = "Close by"
+short_name = "HOP1"
 hops_away = 1
 
 [[node]]
-as = "just"
-long_name = "Llego justo"
-short_name = "JUST"
+as = "edge"
+long_name = "Just about"
+short_name = "EDGE"
 hops_away = 3
 
 [[node]]
-as = "lejo"
-long_name = "De más lejos"
-short_name = "LEJO"
+as = "far"
+long_name = "Further away"
+short_name = "FAR"
 hops_away = 2
 
 [[node]]
 as = "mqtt"
-long_name = "Desde internet"
+long_name = "From the internet"
 short_name = "MQTT"
 hops_away = 0
 via_mqtt = true
 
 [[step]]
 at = "1.5s"
-do = "say #{slot} as {dire} Hola, te oigo directo"
+do = "say #{slot} as {near} Hello, I hear you directly"
 
 [[step]]
 at = "3s"
-do = "say #{slot} as {cerc} Por aquí, a un salto"
+do = "say #{slot} as {hop} Over here, one hop away"
 
 [[step]]
 at = "4.5s"
-do = "say #{slot} as {just} Llego justo: tres saltos"
+do = "say #{slot} as {edge} Just about: three hops"
 
 [[step]]
 at = "6s"
-do = "say #{slot} as {lejo} Dos saltos, desde más lejos"
+do = "say #{slot} as {far} Two hops, from further away"
 
 [[step]]
 at = "7.5s"
-do = "say #{slot} as {mqtt} Desde MQTT"
+do = "say #{slot} as {mqtt} Through MQTT"
 
 # A client writes: reactions to it, then an answer.
 [[on]]
 heard = "#{slot}"
 do = [
-    "react #{slot} 👍 as {dire}",
-    "react #{slot} ❤️ as {cerc}",
-    "reply #{slot} as {dire} Respondo a lo último que escribiste",
+    "react #{slot} 👍 as {near}",
+    "react #{slot} ❤️ as {hop}",
+    "reply #{slot} as {near} Answering what you last wrote",
 ]

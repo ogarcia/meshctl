@@ -9,7 +9,7 @@ type = "slot"
 help = "The channel's slot, 0 to 7."
 
 [[step]]
-do = "say #{slot} as Pepe ¿Alguien por el puerto?"
+do = "say #{slot} as Pepe Anyone down at the harbour?"
 
 [[step]]
 at = "1s"
@@ -17,16 +17,16 @@ do = "react #{slot} 👍 as EA1XYZ"
 
 [[step]]
 at = "1.5s"
-do = "say #{slot} as Uxía Aquí, en la playa"
+do = "say #{slot} as Uxía Here, on the beach"
 
 [[step]]
 at = "3s"
-do = 'say #{slot} as "Brais 🚲" Saliendo hacia el faro'
+do = 'say #{slot} as "Brais 🚲" Heading for the lighthouse'
 
 [[step]]
 at = "4.5s"
-do = "say #{slot} as EA1XYZ Os oigo a todos bien"
+do = "say #{slot} as EA1XYZ I hear you all fine"
 
 [[on]]
 heard = "#{slot}"
-do = "reply #{slot} as Uxía Te leo, ¿qué tal?"
+do = "reply #{slot} as Uxía I read you, how are you?"

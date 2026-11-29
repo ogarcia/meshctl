@@ -338,13 +338,15 @@ struct Did {
 /// Does a line
 ///
 /// `run` and a scenario and what it takes, in order (`run chat 1`), one of
-/// the radio's own commands (`crowd 60`), or a command: `say #1 as HOP1 hola`, `react #1 👍`, `set C0* answers=always`,
-/// `add long_name="Ana" short_name=ANA`, `forget origin:crowd`, `nodes`,
-/// `node name "Nodo nuevo" NN`, `node pos 43.36 -8.41`, `node
-/// config.lora.hopLimit=5`, `radio battery=55`, `clear #1`, `undo 3`,
+/// the radio's own commands (`crowd 60`), or a command: `say #1 as HOP1
+/// hello`, `reply #1 as HOP1 I read you`, `react #1 👍 as HOP1`; `node C0*
+/// answers=always`, `node add long_name=Ana short_name=ANA`, `node forget
+/// origin:crowd`, `node list`; `radio name "New node" NN`, `radio pos 43.36
+/// -8.41`, `radio battery=55 config.lora.hopLimit=5`; `clear #1`, `undo 3`,
 /// `help`. A conversation is `#slot`, `#channel` or `@node`; nodes are
 /// picked by id, short name or name, a glob (`C0*`), a `field:value`
-/// (`role:ROUTER`) or `*`; what has spaces goes in quotes.
+/// (`role:ROUTER`) or `*`; what has spaces goes in quotes. `GET /commands`
+/// has them all.
 #[utoipa::path(post, path = "/command", tag = "commands", request_body = Line,
     responses(
         (status = 200, description = "Done", body = Did),
@@ -355,6 +357,18 @@ async fn command(State(fake): State<Shared>, Json(given): Json<Line>) -> Respons
         Ok(said) => Json(Did { said }).into_response(),
         Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
     }
+}
+
+/// What a line can do
+///
+/// The commands every radio has, each its usage, what it does and lines
+/// that use it; the radio's own, each with what it takes; its scenarios,
+/// set up with `run`; and how nodes, conversations and values are written:
+/// for help to be shown.
+#[utoipa::path(get, path = "/commands", tag = "commands",
+    responses((status = 200, body = Object)))]
+async fn commands(State(fake): State<Shared>) -> Json<Value> {
+    Json(crate::commands::listed(fake.as_ref()))
 }
 
 /// How a line may go on
@@ -935,6 +949,7 @@ pub fn router(fake: Shared) -> Router {
         .routes(routes!(runs))
         .routes(routes!(undo))
         .routes(routes!(command))
+        .routes(routes!(commands))
         .routes(routes!(complete))
         .routes(routes!(events))
         .routes(routes!(radio, change_radio))

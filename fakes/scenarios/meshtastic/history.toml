@@ -11,9 +11,9 @@ max = 8760
 help = "How many hours back."
 
 [[node]]
-as = "esta"
-long_name = "Estación del monte"
-short_name = "ESTA"
+as = "station"
+long_name = "Hill weather station"
+short_name = "WX01"
 hops_away = 1
 role = "SENSOR"
 hw_model = "RAK4631"
@@ -22,4 +22,4 @@ lon = -3.6900
 alt = 720
 
 [[step]]
-do = "telemetry {esta} {hours}h stable"
+do = "telemetry {station} {hours}h stable"

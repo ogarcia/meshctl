@@ -10,16 +10,16 @@ help = "The channel's slot, 0 to 7."
 
 [[node]]
 as = "orga"
-long_name = "Organizadora"
+long_name = "Organiser"
 short_name = "ORGA"
 hops_away = 1
 lat = 40.4180
 lon = -3.7060
 
 [[node]]
-as = "case"
-long_name = "Caseta del repetidor"
-short_name = "CASE"
+as = "hut"
+long_name = "Repeater hut"
+short_name = "HUT"
 hops_away = 2
 role = "ROUTER"
 unmessagable = true
@@ -28,7 +28,7 @@ lon = -3.7120
 
 [[step]]
 do = [
-    "waypoint {slot} {orga} 40.4200 -3.7080 icon=🤝 radius=250 notify=enter Punto de encuentro | Junto a la fuente, a las diez",
-    "waypoint {slot} {case} 40.4330 -3.7120 icon=📡 locked box=40.4300,-3.7160,40.4360,-3.7080 notify=exit Caseta del repetidor | Llave en el bar de abajo",
-    "waypoint {slot} {orga} 40.4150 -3.7000 icon=🛒 expire=1h Mercadillo | Solo esta mañana",
+    "waypoint {slot} {orga} 40.4200 -3.7080 icon=🤝 radius=250 notify=enter Meeting point | By the fountain, at ten",
+    "waypoint {slot} {hut} 40.4330 -3.7120 icon=📡 locked box=40.4300,-3.7160,40.4360,-3.7080 notify=exit Repeater hut | Key at the bar below",
+    "waypoint {slot} {orga} 40.4150 -3.7000 icon=🛒 expire=1h Market | This morning only",
 ]

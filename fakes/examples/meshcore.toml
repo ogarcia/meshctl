@@ -6,7 +6,7 @@
 # meshcore-cli's `set` names and words them. Only what is given changes;
 # the rest is as the radio has it.
 
-name = "Nodo de laboratorio"
+name = "Lab node"
 lat = 43.3623
 lon = -8.4115
 # In dBm.
@@ -45,7 +45,7 @@ name = "NarrowFast"
 name = "#Galicia"
 
 [[channels]]
-name = "Laboratorio"
+name = "Lab"
 secret = "00112233445566778899aabbccddeeff"
 
 # What only the pretend radio has.
@@ -71,22 +71,22 @@ do = "crowd 30"
 # out, Ana, two repeaters, a room and a sensor; `node = []`, none. None is
 # special: any room is a room, any repeater a repeater.
 [[fake.node]]
-name = "Compañera"
+name = "Companion"
 kind = "chat"
 path_len = 0
 lat = 43.365
 lon = -8.405
 
 [[fake.node]]
-name = "Repetidor del puerto"
+name = "Harbour repeater"
 kind = "repeater"
 path_len = 1
-admin_password = "puerto"
+admin_password = "harbour"
 lat = 43.371
 lon = -8.395
 
 [[fake.node]]
-name = "Sala del laboratorio"
+name = "Lab room"
 kind = "room"
 path_len = 2
 admin_password = "admin"

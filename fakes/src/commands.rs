@@ -18,60 +18,90 @@ use serde_json::{Map, Value};
 use std::sync::Arc;
 use utoipa::ToSchema;
 
-/// A command of its own: its name, how it is written, what it does.
+/// A command of its own: its name, how it is written, what it does, and
+/// lines that use it.
 struct Command {
     name: &'static str,
     usage: &'static str,
     what: &'static str,
+    examples: &'static [&'static str],
 }
 
 const COMMANDS: &[Command] = &[
     Command {
         name: "say",
         usage: "say <chat> [as <node>] [at=-3d] [via=<repeaters>] <text>",
-        what: "a node says something in a conversation: #slot, #channel or @node",
+        what: "a node says something in a conversation: #slot, #channel or @node; on a channel, as \
+               who (on MeshCore, any name); at=, heard so long ago; via=, on MeshCore, the \
+               repeaters it passes",
+        examples: &[
+            "say #1 as NBR hello, everyone",
+            "say @NBR do you read me?",
+            "say #1 as NBR at=-3d from three days ago",
+            "say #1 as Pepe via=REP1,REP2 hello",
+        ],
     },
     Command {
         name: "reply",
         usage: "reply <chat> [as <node>] <text>",
-        what: "a node answers the last message there",
+        what: "a node answers the last message there, quoting it",
+        examples: &["reply #1 as NBR I read you"],
     },
     Command {
         name: "react",
         usage: "react <chat> <emoji> [as <node>]",
         what: "a node reacts to the last message there",
+        examples: &["react #1 👍 as NBR"],
     },
     Command {
         name: "node",
         usage: "node <nodes> <field>=<value>… | add <field>=<value>… | forget <nodes> | list [<nodes>]",
-        what: "the nodes it sees: changes those picked (only the fields given; null takes one away), \
-               makes one, forgets or lists them",
+        what: "the nodes it sees: changes those picked (only the fields given; null takes one away; \
+               route= by names, by commas), makes one, forgets or lists them",
+        examples: &[
+            "node C0* answers=always",
+            "node role:ROUTER hops_away=2",
+            "node NBR route=HILL,C001",
+            "node add long_name=Ana short_name=ANA hops_away=1",
+            "node forget origin:crowd",
+            "node list origin:made",
+        ],
     },
     Command {
         name: "radio",
         usage: "radio name <long> [<short>] | pos <lat> <lon> [<alt>] | <field>=<value>…",
         what: "the node it is: its names, where it is, how it goes (battery=55; null, left to \
-               wander) or any of its file (config.lora.hopLimit=5)",
+               wander) or any of its file by its path; the two mixed if wished",
+        examples: &[
+            "radio name \"Test node\" TEST",
+            "radio pos 43.36 -8.41 20",
+            "radio battery=40",
+            "radio config.lora.hopLimit=5",
+        ],
     },
     Command {
         name: "clear",
         usage: "clear <chat>",
         what: "forgets what was said in a conversation",
+        examples: &["clear #1"],
     },
     Command {
         name: "run",
         usage: "run <scenario> …",
         what: "sets a scenario up, given what it takes in order",
+        examples: &["run chat 1"],
     },
     Command {
         name: "undo",
         usage: "undo [<run>]",
-        what: "undoes one set up, the last if none is given",
+        what: "undoes one set up, the last if none is given: all it brought goes",
+        examples: &["undo", "undo 3"],
     },
     Command {
         name: "help",
         usage: "help",
         what: "these, and the scenarios",
+        examples: &["help"],
     },
 ];
 
@@ -304,6 +334,51 @@ fn refused(refusal: Refusal) -> String {
 /// Whether the radio is a Meshtastic one, as its file says.
 fn meshtastic(fake: &dyn Fake) -> bool {
     fake.node(false).get("owner").is_some()
+}
+
+/// Everything a line can do, as `GET /commands` says it: the commands every
+/// radio has, the radio's own, its scenarios, and how nodes and
+/// conversations are named.
+pub fn listed(fake: &dyn Fake) -> Value {
+    let args = |scenario: &Scenario| -> Value {
+        scenario
+            .args
+            .iter()
+            .map(|arg| {
+                serde_json::json!({
+                    "name": arg.name,
+                    "kind": serde_json::to_value(arg.kind).unwrap_or_default(),
+                    "optional": arg.optional,
+                    "help": arg.help,
+                })
+            })
+            .collect()
+    };
+    serde_json::json!({
+        "common": COMMANDS.iter().map(|c| serde_json::json!({
+            "name": c.name,
+            "usage": c.usage,
+            "help": c.what,
+            "examples": c.examples,
+        })).collect::<Vec<_>>(),
+        "radio": fake.commands().iter().map(|c| serde_json::json!({
+            "name": c.name,
+            "usage": c.usage(),
+            "help": c.help,
+            "args": args(c),
+        })).collect::<Vec<_>>(),
+        "scenarios": fake.scenarios().iter().map(|s| serde_json::json!({
+            "name": s.name,
+            "usage": format!("run {}", s.usage()),
+            "help": s.help,
+            "undo": match s.undo { scenarios::Undo::Yes(what) | scenarios::Undo::No(what) => what },
+            "args": args(s),
+        })).collect::<Vec<_>>(),
+        "nodes": PICKED,
+        "chats": "<chat>: #slot (#1), #channel by its name (#Lab), @node (@NBR) for a direct one",
+        "values": "<field>=<value>: JSON if it reads as such (5, true, null, \"text\"), the word if not; \
+                   what has spaces goes in quotes",
+    })
 }
 
 /// Whether a word is one of the commands of their own, which every radio
@@ -1032,8 +1107,8 @@ mod tests {
     #[test]
     fn words_are_split_as_a_shell_would() {
         assert_eq!(
-            words(r#"say #1 as "Un salto" hola  a todos"#),
-            ["say", "#1", "as", "Un salto", "hola", "a", "todos"]
+            words(r#"say #1 as "One hop" hello  everyone"#),
+            ["say", "#1", "as", "One hop", "hello", "everyone"]
         );
         assert_eq!(words("node name ''"), ["node", "name", ""]);
     }
@@ -1041,7 +1116,7 @@ mod tests {
     #[test]
     fn globs_match_as_a_shell_would() {
         assert!(glob("C0*", "c012"));
-        assert!(glob("*monte", "Repetidor del monte"));
+        assert!(glob("*repeater", "Hill repeater"));
         assert!(glob("a*b*c", "aXXbYYc"));
         assert!(!glob("C0*", "XC01"));
         assert!(!glob("abc", "abcd"));
@@ -1050,12 +1125,12 @@ mod tests {
     #[test]
     fn fields_nest_by_dots_and_read_json() {
         let given = fields(
-            &["config.lora.hopLimit=5".into(), "owner=Nodo nuevo".into()],
+            &["config.lora.hopLimit=5".into(), "owner=New node".into()],
             true,
         )
         .unwrap();
         assert_eq!(given["config"]["lora"]["hopLimit"], 5);
-        assert_eq!(given["owner"], "Nodo nuevo");
+        assert_eq!(given["owner"], "New node");
         let flat = fields(&["answers=always".into(), "snr=null".into()], false).unwrap();
         assert_eq!(flat["answers"], "always");
         assert!(flat["snr"].is_null());

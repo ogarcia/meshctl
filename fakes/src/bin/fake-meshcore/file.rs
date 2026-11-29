@@ -487,9 +487,9 @@ firmware = "v1.19.0"
         // Its own three; the crowd's come with what it does as it starts.
         assert_eq!(radio.contacts.len(), 3);
         assert!(radio.contacts[2].ways.strict);
-        assert_eq!(radio.contacts[1].ways.admin_password, "puerto");
-        assert_eq!(radio.name, "Nodo de laboratorio");
-        assert_eq!(radio.channels[2].0, "Laboratorio");
+        assert_eq!(radio.contacts[1].ways.admin_password, "harbour");
+        assert_eq!(radio.name, "Lab node");
+        assert_eq!(radio.channels[2].0, "Lab");
         assert_eq!(radio.battery_mv, Some(3900));
     }
 

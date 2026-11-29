@@ -334,6 +334,11 @@
       }
       .scn-items button:last-child { border-bottom: 0; }
       .scn-items .name { min-width: 104px; }
+      .scn-items .under { display: block; padding: 10px 16px 4px; border-bottom: 1px solid var(--line); }
+      .scn-form .lines { display: flex; flex-direction: column; gap: 4px; }
+      .scn-form .lines button { text-align: left; border: 0; border-left: 2px solid var(--line2); border-radius: 0; padding: 3px 10px; color: var(--accent); font-size: 12px; }
+      .scn-form .lines button:hover { border-left-color: var(--accent); }
+      .scn-form pre { margin: 0; white-space: pre-wrap; color: var(--muted); font: inherit; }
       .scn-items .what { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .scn-items .u { color: var(--ok); }
       .scn-items .u.no { color: var(--faint); }
@@ -531,6 +536,20 @@
       .check { display: flex; align-items: center; gap: 6px; width: auto; }
       .check input { width: auto; }
       #seen-dialog { width: min(560px, calc(100vw - 32px)); }
+      #help-dialog { width: min(980px, calc(100vw - 32px)); height: calc(100vh - 64px); }
+      #help-dialog[open] { display: flex; flex-direction: column; }
+      #help-dialog .head .find { flex: 0 1 260px; }
+      .help { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+      .help h3 { margin: 14px 0 4px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+      .help h3:first-child { margin-top: 0; }
+      .help .entry { display: grid; grid-template-columns: minmax(0, 22em) minmax(0, 1fr); gap: 2px 16px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+      .help .entry code { color: var(--accent); font: inherit; overflow-wrap: anywhere; }
+      .help .entry p { margin: 0; color: var(--dim); }
+      .help .entry .lines { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+      .help .entry .lines button { border: 0; padding: 0; color: var(--muted); font-size: 12px; }
+      .help .entry .lines button:hover { color: var(--accent); background: none; }
+      .help .note { margin: 0; color: var(--muted); }
+      @media (max-width: 900px) { .help .entry { grid-template-columns: minmax(0, 1fr); } .help .entry .lines { grid-column: 1; } }
       .slots { display: flex; flex-direction: column; gap: 8px; }
       .slot { border: 1px solid var(--line); border-radius: 4px; padding: 10px; }
       .slot summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
@@ -626,7 +645,7 @@
 
     <div class="frame">
       <nav class="rail" role="tablist" id="tabs" aria-label="Sections">
-        <button role="tab" data-tab="actions" aria-selected="true"><span class="key">1</span><span class="label">scenarios</span><span class="short">SCN</span><span class="count" id="count-scenarios"></span></button>
+        <button role="tab" data-tab="actions" aria-selected="true"><span class="key">1</span><span class="label">do</span><span class="short">DO</span><span class="count" id="count-scenarios"></span></button>
         <button role="tab" data-tab="nodes-tab" aria-selected="false"><span class="key">2</span><span class="label">nodes</span><span class="short">NOD</span><span class="count" id="count-nodes"></span></button>
         <button role="tab" data-tab="chats-tab" aria-selected="false"><span class="key">3</span><span class="label">chats</span><span class="short">CHT</span><span class="count" id="count-chats"></span></button>
         <button role="tab" data-tab="state" aria-selected="false"><span class="key">4</span><span class="label">state</span><span class="short">STA</span><span class="count"></span></button>
@@ -639,9 +658,9 @@
         <section id="actions">
           <div class="scenarios">
             <div class="scn-list">
-              <label class="find"><input id="filter" type="search" placeholder="filter scenarios" aria-label="Filter scenarios" /></label>
+              <label class="find"><input id="filter" type="search" placeholder="filter" aria-label="Filter what can be done" /></label>
               <div class="scn-items" id="action-list"></div>
-              <p class="hint">Each brings what it needs, nodes of its own among it, and counts on nothing the radio has.</p>
+              <p class="hint">Scenarios bring what they need and are undone whole; commands are done at once. Each is a line for the command line too: <kbd>help</kbd> has them all.</p>
             </div>
             <div class="scn-main">
               <form class="scn-form" id="scenario" novalidate></form>
@@ -738,11 +757,20 @@
       <ul id="suggest" role="listbox" aria-label="Commands" hidden></ul>
       <form id="cmd" autocomplete="off">
         <label class="prompt" for="cmd-line">fake&gt;</label>
-        <input id="cmd-line" type="text" spellcheck="false" placeholder="run chat 1 · crowd 60 · say #1 as HOP1 hola · node C0* answers=always · help" aria-describedby="cmd-said" />
+        <input id="cmd-line" type="text" spellcheck="false" placeholder="run chat 1 · crowd 60 · say #1 as HOP1 hello · node C0* answers=always · help" aria-describedby="cmd-said" />
         <span class="said" id="cmd-said" aria-live="polite"></span>
-        <span class="keys">tab complete · ↑ history · : here</span>
+        <span class="keys">tab complete · ↑↓ pick · ⏎ do · help · : here</span>
       </form>
     </div>
+
+    <dialog id="help-dialog" aria-labelledby="help-title">
+      <div class="head">
+        <h2 id="help-title">help</h2>
+        <label class="find"><input id="help-filter" type="search" placeholder="filter" aria-label="Filter the help" /></label>
+        <button type="button" id="close-help" aria-label="Close">✕</button>
+      </div>
+      <div class="body help" id="help-body"></div>
+    </dialog>
 
     <dialog id="seen-dialog" aria-labelledby="seen-title">
       <div class="head">
@@ -954,7 +982,7 @@
 
       function showScenario(scenario) {
         pickedScenario = scenario;
-        for (const button of $("action-list").children) button.setAttribute("aria-current", String(button.dataset.name === scenario.name));
+        markPicked(`scenario:${scenario.name}`);
         const fields = scenario.args.map(field);
         const status = el("span", { className: "said" });
         const go = el("button", { type: "submit", className: "primary", textContent: "set up ⏎" });
@@ -1004,35 +1032,200 @@
         };
       }
 
+      // What can be done, one list: scenarios, the radio's own commands and
+      // those every radio has; the one picked, beside, as a form or with its
+      // lines for the command line.
+      let commands = null;
+      function markPicked(key) {
+        for (const button of $("action-list").querySelectorAll("button")) {
+          button.setAttribute("aria-current", String(button.dataset.key === key));
+        }
+      }
+      // An argument as the scenarios' API says it, from how /commands does.
+      const asArg = (arg) => ({ ...arg, ...(arg.kind || {}) });
+
+      // One of the radio's own commands, as a form: done at once.
+      function showCommand(command) {
+        markPicked(`radio:${command.name}`);
+        const fields = command.args.map((arg) => field(asArg(arg)));
+        const status = el("span", { className: "said" });
+        const go = el("button", { type: "submit", className: "primary", textContent: "do ⏎" });
+        const call = el("code");
+        const line = () => {
+          const words = [command.name];
+          for (const f of fields) {
+            const raw = f.input.value.trim();
+            if (!raw) continue;
+            words.push(f.arg.type === "node" && /\s/.test(raw) ? `"${raw}"` : raw);
+          }
+          return words.join(" ");
+        };
+        const showLine = () => (call.textContent = line());
+        const form = $("scenario");
+        form.replaceChildren(
+          el("div", { className: "title" }, el("h2", { textContent: command.name }), el("span", { className: "usage", textContent: command.usage.slice(command.name.length).trim() })),
+          el("p", { textContent: command.help }),
+        );
+        if (fields.length) form.append(el("div", { className: "args" }, ...fields.map((f) => f.label)));
+        form.append(el("div", { className: "go" }, go, status), el("div", { className: "undo" }, el("b", { className: "no", textContent: "a command" }), el("span", { textContent: "done at once, with no undo" }), call));
+        showLine();
+        form.oninput = showLine;
+        form.onchange = showLine;
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          go.disabled = true;
+          try {
+            const done = await api("/command", { method: "POST", body: JSON.stringify({ line: line() }) });
+            said(status, true, done.said);
+            reload();
+          } catch (error) {
+            said(status, false, error.message);
+          } finally {
+            go.disabled = false;
+          }
+        };
+      }
+
+      // The help: every command, the radio's own, its scenarios, how what is
+      // written is read, and the panel's keys; a line, given to the command
+      // line by a click.
+      const KEYS = [
+        ["1 … 5", "the sections"],
+        ["`", "show or hide the events beside"],
+        ["n", "the node's settings"],
+        [":", "the command line"],
+        ["/", "the filter of the section shown"],
+        ["Ctrl+K", "find a conversation"],
+        ["Alt+↑ Alt+↓", "in the chats, the one before or after"],
+        ["Tab", "in the command line, complete; again, the next way"],
+        ["↑ ↓", "in the command line, through the ways shown, or what was typed before"],
+        ["Enter", "do the line, or the way gone to with the arrows"],
+        ["Esc", "clear the line, close what is open"],
+      ];
+      async function openHelp(wanted = "") {
+        commands ??= await api("/commands");
+        const entry = (usage, help, lines = []) => {
+          const box = el("div", { className: "entry" }, el("code", { textContent: usage }), el("p", { textContent: help }));
+          if (lines.length) {
+            box.append(
+              el(
+                "div",
+                { className: "lines" },
+                ...lines.map((line) => {
+                  const button = el("button", { type: "button", textContent: `fake> ${line}`, title: "Write it in the command line" });
+                  button.addEventListener("click", () => {
+                    $("help-dialog").close();
+                    toLine(line);
+                  });
+                  return button;
+                }),
+              ),
+            );
+          }
+          box.dataset.search = `${usage} ${help} ${lines.join(" ")}`.toLowerCase();
+          return box;
+        };
+        $("help-body").replaceChildren(
+          el("h3", { textContent: "commands" }),
+          ...commands.common.map((c) => entry(c.usage, c.help, c.examples)),
+          el("h3", { textContent: "the radio's own" }),
+          ...commands.radio.map((c) => entry(c.usage, c.help)),
+          el("h3", { textContent: "scenarios, with run" }),
+          ...commands.scenarios.map((s) => entry(s.usage, `${s.help} Undone: ${s.undo}.`)),
+          el("h3", { textContent: "writing them" }),
+          entry("<nodes>", commands.nodes),
+          entry("<chat>", commands.chats),
+          entry("<field>=<value>", commands.values),
+          el("h3", { textContent: "the panel's keys" }),
+          ...KEYS.map(([keys, what]) => entry(keys, what)),
+        );
+        const filter = $("help-filter");
+        filter.value = wanted;
+        filter.oninput = () => {
+          const words = filter.value.trim().toLowerCase();
+          for (const box of $("help-body").querySelectorAll(".entry")) box.hidden = !box.dataset.search.includes(words);
+        };
+        filter.oninput();
+        $("help-dialog").showModal();
+        filter.focus();
+      }
+      $("close-help").addEventListener("click", () => $("help-dialog").close());
+
+      // Lines given to the command line, to go on with there.
+      function toLine(text) {
+        const input = $("cmd-line");
+        input.value = text;
+        input.focus();
+        input.setSelectionRange(text.length, text.length);
+        suggest();
+      }
+
+      // A command every radio has: how it is written, and lines that use it.
+      function showCommon(command) {
+        markPicked(`common:${command.name}`);
+        const form = $("scenario");
+        form.replaceChildren(
+          el("div", { className: "title" }, el("h2", { textContent: command.name })),
+          el("pre", { textContent: command.usage }),
+          el("p", { textContent: command.help }),
+          el("span", { className: "under", textContent: "to the command line" }),
+          el(
+            "div",
+            { className: "lines" },
+            ...command.examples.map((example) => {
+              const button = el("button", { type: "button", textContent: `fake> ${example}`, title: "Write it in the command line" });
+              button.addEventListener("click", () => toLine(example));
+              return button;
+            }),
+          ),
+        );
+        form.oninput = form.onchange = form.onsubmit = (event) => event.preventDefault();
+      }
+
       async function loadActions() {
-        scenarios = await api("/scenarios");
-        $("count-scenarios").textContent = scenarios.length;
+        [scenarios, commands] = await Promise.all([api("/scenarios"), api("/commands")]);
+        $("count-scenarios").textContent = scenarios.length + commands.radio.length + commands.common.length;
         const list = $("action-list");
+        const item = (key, name, what, mark, title, open) => {
+          const button = el(
+            "button",
+            { type: "button", title },
+            el("span", { className: "name", textContent: name }),
+            el("span", { className: "what", textContent: what }),
+            mark,
+          );
+          button.dataset.key = key;
+          button.dataset.search = `${name} ${title}`.toLowerCase();
+          button.addEventListener("click", () => {
+            open();
+            // On a small screen the form is below the list.
+            if (narrow.matches) $("scenario").scrollIntoView({ block: "start", behavior: "smooth" });
+          });
+          return button;
+        };
+        const args = (usage, name) => usage.slice(name.length).trim();
         list.replaceChildren(
+          el("span", { className: "under", textContent: "scenarios" }),
           ...scenarios.map((scenario) => {
             const yes = scenario.undo.can === "yes";
-            const button = el(
-              "button",
-              { type: "button", title: scenario.help },
-              el("span", { className: "name", textContent: scenario.name }),
-              el("span", { className: "what", textContent: scenario.usage.slice(scenario.name.length).trim() }),
-              el("span", { className: `u${yes ? "" : " no"}`, textContent: yes ? "↺" : "—", title: yes ? "Can be undone" : "No undo" }),
-            );
-            button.dataset.name = scenario.name;
-            button.dataset.search = `${scenario.name} ${scenario.help}`.toLowerCase();
-            button.addEventListener("click", () => {
-              showScenario(scenario);
-              // On a small screen the form is below the list.
-              if (narrow.matches) $("scenario").scrollIntoView({ block: "start", behavior: "smooth" });
-            });
-            return button;
+            const mark = el("span", { className: `u${yes ? "" : " no"}`, textContent: yes ? "↺" : "—", title: yes ? "Can be undone" : "No undo" });
+            return item(`scenario:${scenario.name}`, scenario.name, args(scenario.usage, scenario.name), mark, scenario.help, () => showScenario(scenario));
           }),
+          el("span", { className: "under", textContent: "the radio's commands" }),
+          ...commands.radio.map((command) =>
+            item(`radio:${command.name}`, command.name, args(command.usage, command.name), el("span", { className: "u no", textContent: "⏎" }), command.help, () => showCommand(command)),
+          ),
+          el("span", { className: "under", textContent: "commands" }),
+          ...commands.common.map((command) =>
+            item(`common:${command.name}`, command.name, command.usage.split(" | ")[0].slice(command.name.length).trim(), el("span", { className: "u no", textContent: ">" }), command.help, () => showCommon(command)),
+          ),
         );
         $("filter").addEventListener("input", () => {
           const wanted = $("filter").value.trim().toLowerCase();
-          for (const button of list.children) button.hidden = !button.dataset.search.includes(wanted);
+          for (const button of list.querySelectorAll("button")) button.hidden = !button.dataset.search.includes(wanted);
         });
         if (scenarios.length) showScenario(scenarios[0]);
+        else if (commands.radio.length) showCommand(commands.radio[0]);
         await loadRuns();
       }
 
@@ -2461,7 +2654,7 @@
         if (ask !== asked) return;
         suggestions = found;
         suggested = Math.min(suggested, Math.max(0, suggestions.length - 1));
-        box.hidden = !suggestions.length || document.activeElement !== input;
+        box.hidden = !suggestions.length || document.activeElement !== input || browsing;
         box.replaceChildren(
           ...suggestions.map((c, at) => {
             const item = el(
@@ -2516,6 +2709,10 @@
           openNode();
           return null;
         }
+        if (name === "help" || name === "?") {
+          openHelp(rest.join(" "));
+          return null;
+        }
         if (name === "drawer") {
           setDrawer(!drawerOpen());
           return null;
@@ -2531,6 +2728,10 @@
       $("cmd").addEventListener("submit", async (event) => {
         event.preventDefault();
         const input = $("cmd-line");
+        // A way gone to with the arrows: taken, then done.
+        const picked = chosen && !$("suggest").hidden ? suggestions[suggested] : null;
+        if (picked && picked.line !== input.value) input.value = picked.line;
+        chosen = false;
         const line = input.value.trim();
         if (!line) return;
         if (entered.at(-1) !== line) entered.push(line);
@@ -2548,8 +2749,15 @@
       });
       // The ways a word was being gone round with Tab, until one types.
       let cycling = null;
+      // Whether a way was gone to with the arrows, for Enter to take; and
+      // whether what was typed before is being gone through, for the arrows
+      // to go on through it.
+      let chosen = false;
+      let browsing = false;
       $("cmd-line").addEventListener("input", () => {
         cycling = null;
+        chosen = false;
+        browsing = false;
         suggested = 0;
         suggest();
       });
@@ -2572,11 +2780,23 @@
           if (!usable.length) return;
           cycling = { lines: usable.map((c) => c.line), at: event.shiftKey ? usable.length - 1 : 0 };
           complete(usable[cycling.at]);
+        } else if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !browsing && !$("suggest").hidden && suggestions.length) {
+          // The ways shown, gone through with the arrows; Enter takes one.
+          event.preventDefault();
+          const step = event.key === "ArrowDown" ? 1 : -1;
+          suggested = chosen ? (suggested + step + suggestions.length) % suggestions.length : step > 0 ? 0 : suggestions.length - 1;
+          chosen = true;
+          const items = [...$("suggest").children];
+          items.forEach((item, at) => item.classList.toggle("on", at === suggested));
+          items[suggested]?.scrollIntoView({ block: "nearest" });
         } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          // With none shown: what was typed before.
           if (!entered.length) return;
           event.preventDefault();
           cycling = null;
+          chosen = false;
           back = event.key === "ArrowUp" ? Math.min(back + 1, entered.length) : Math.max(back - 1, 0);
+          browsing = back > 0;
           input.value = back ? entered[entered.length - back] : "";
           suggest();
         } else if (event.key === "Escape") {
