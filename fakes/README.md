@@ -72,9 +72,9 @@ for each section of its settings (a map for its place), its channels (and,
 on Meshtastic, their link), and its file as JSON for what the forms do not
 hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
 
-- **`/scenarios`** lists what the radio can have set up, each scenario with
-  what it takes, by name, in order, what it sets up and whether it can be
-  undone; `POST /scenarios/{name}` sets one up, given what it takes as a
+- **`/scenarios`** lists what the radio can have set up, by name, each
+  scenario with what it takes, by name, in order, what it sets up, whether
+  it can be undone and whether it is one of the user's own (`own`); `POST /scenarios/{name}` sets one up, given what it takes as a
   JSON object, and says what it did. A scenario brings what it needs, nodes
   of its own among it, and counts on nothing the radio has; what it brings
   is marked as its run's. `/scenarios/runs` has those set up that can be
@@ -299,7 +299,8 @@ The radios' own scenarios are such files, in
 [`scenarios/meshcore`](scenarios/meshcore), built into them: to read as
 examples. Another can be written as a TOML, in the directory `[fake]
 scenarios` names (where the node's file is, if not whole), and set up as
-those of the radio are: listed, with `run`, through the API and the panel. Its `name`
+those of the radio are: with `run`, through the API and the panel, which
+lists them first, apart, the only group open the first time. Its `name`
 and `help`; what undoing it takes away, in `undo`; what it takes, each an
 `[[arg]]` with its `name`, `type` (`slot`, `integer` and `decimal` with
 their `min` and `max`, `choice` with its `values`, `word`, `text`, `node`

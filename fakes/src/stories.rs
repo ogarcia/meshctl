@@ -131,6 +131,14 @@ impl Lines {
 static STORIES: OnceLock<Vec<(&'static Scenario, Story)>> = OnceLock::new();
 /// The radio's scenarios: those of its code, and those from files.
 static ALL: OnceLock<&'static [Scenario]> = OnceLock::new();
+/// The names of those from the directory given: the user's own.
+static OWN: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Whether a scenario is one of the user's own, from the directory given,
+/// rather than one the radio brings.
+pub fn own(name: &str) -> bool {
+    OWN.get().is_some_and(|own| own.iter().any(|n| n == name))
+}
 
 fn leak(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
@@ -270,9 +278,9 @@ pub fn check(text: &str) -> Result<Vec<String>, String> {
 /// directory if one is given, once, before any is asked for; what is wrong
 /// with one of them, by its file.
 pub fn load(builtin: &[(&str, &str)], dir: Option<&Path>) -> Result<(), String> {
-    let mut texts: Vec<(String, String)> = builtin
+    let mut texts: Vec<(String, String, bool)> = builtin
         .iter()
-        .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
+        .map(|(name, text)| ((*name).to_owned(), (*text).to_owned(), false))
         .collect();
     if let Some(dir) = dir {
         let mut files: Vec<_> = std::fs::read_dir(dir)
@@ -285,11 +293,12 @@ pub fn load(builtin: &[(&str, &str)], dir: Option<&Path>) -> Result<(), String> 
         for path in files {
             let text = std::fs::read_to_string(&path)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
-            texts.push((path.display().to_string(), text));
+            texts.push((path.display().to_string(), text, true));
         }
     }
     let mut stories = Vec::new();
-    for (file, text) in texts {
+    let mut own = Vec::new();
+    for (file, text, mine) in texts {
         let story: Story = toml::from_str(&text).map_err(|error| format!("{file}: {error}"))?;
         let scenario = story
             .declared()
@@ -300,15 +309,19 @@ pub fn load(builtin: &[(&str, &str)], dir: Option<&Path>) -> Result<(), String> 
         {
             return Err(format!("{file}: a scenario {} already", scenario.name));
         }
+        if mine {
+            own.push(scenario.name.to_owned());
+        }
         stories.push((&*Box::leak(Box::new(scenario)), story));
     }
+    let _ = OWN.set(own);
     STORIES
         .set(stories)
         .map_err(|_| "scenarios read twice".to_owned())
 }
 
-/// The radio's scenarios: those of its code, then those from files, but one
-/// of a name its code has.
+/// The radio's scenarios, by name: those of its code and those from files,
+/// but none of a name its code has.
 pub fn scenarios(code: &'static [Scenario]) -> &'static [Scenario] {
     ALL.get_or_init(|| {
         let mut all: Vec<Scenario> = code.to_vec();
@@ -317,6 +330,8 @@ pub fn scenarios(code: &'static [Scenario]) -> &'static [Scenario] {
                 all.push(**scenario);
             }
         }
+        // By name: anyone may add their own, and that order holds for all.
+        all.sort_by_key(|s| s.name.to_lowercase());
         Box::leak(all.into_boxed_slice())
     })
 }

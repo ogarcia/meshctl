@@ -1211,8 +1211,8 @@
           el("h3", { textContent: "the radio's own" }),
           ...commands.radio.map((c) => entry(c.usage, c.help)),
           el("h3", { textContent: "scenarios, with run" }),
-          el("p", { className: "note", textContent: "A scenario brings the nodes it needs and is undone whole, with undo; a command is done at once." }),
-          ...commands.scenarios.map((s) => entry(s.usage, `${s.help} Undone: ${s.undo}.`)),
+          el("p", { className: "note", textContent: "A scenario brings the nodes it needs and is undone whole, with undo; a command is done at once. Your own first, from the [fake] scenarios directory." }),
+          ...[...commands.scenarios.filter((s) => s.own), ...commands.scenarios.filter((s) => !s.own)].map((s) => entry(s.usage, `${s.own ? "(yours) " : ""}${s.help} Undone: ${s.undo}.`)),
           el("h3", { textContent: "writing them" }),
           entry("<nodes>", commands.nodes),
           entry("<chat>", commands.chats),
@@ -1282,9 +1282,12 @@
           });
           return button;
         };
-        // A group each, folded or not as it was left.
-        // The first time, only the scenarios open.
-        const folded = keptJson("folded-groups") || { radio: true, common: true };
+        // The user's own scenarios first, and those the radio brings after.
+        const mine = scenarios.filter((s) => s.own);
+        const brought = scenarios.filter((s) => !s.own);
+        // A group each, folded or not as it was left. The first time, only
+        // the user's own open, or the scenarios if they have none.
+        const folded = keptJson("folded-groups") || (mine.length ? { scenarios: true, radio: true, common: true } : { radio: true, common: true });
         const group = (id, label, items) => {
           const box = el("details", { open: !folded[id] }, el("summary", { className: "under" }, el("span", { textContent: label }), el("span", { className: "count", textContent: items.length })), ...items);
           box.dataset.group = id;
@@ -1296,16 +1299,14 @@
           });
           return box;
         };
+        const scenarioItem = (scenario) => {
+          const yes = scenario.undo.can === "yes";
+          const mark = el("span", { className: `u${yes ? "" : " no"}`, textContent: yes ? "↺" : "—", title: yes ? "Can be undone" : "No undo" });
+          return item(`scenario:${scenario.name}`, scenario.name, scenario.usage, mark, scenario.help, () => showScenario(scenario));
+        };
         list.replaceChildren(
-          group(
-            "scenarios",
-            "scenarios",
-            scenarios.map((scenario) => {
-              const yes = scenario.undo.can === "yes";
-              const mark = el("span", { className: `u${yes ? "" : " no"}`, textContent: yes ? "↺" : "—", title: yes ? "Can be undone" : "No undo" });
-              return item(`scenario:${scenario.name}`, scenario.name, scenario.usage, mark, scenario.help, () => showScenario(scenario));
-            }),
-          ),
+          ...(mine.length ? [group("mine", "my scenarios", mine.map(scenarioItem))] : []),
+          group("scenarios", "scenarios", brought.map(scenarioItem)),
           group(
             "radio",
             "radio commands",
@@ -1326,7 +1327,8 @@
         const pick = $("do-pick");
         const options = (label, items) => el("optgroup", { label }, ...items.map(([key, text]) => el("option", { value: key, textContent: text })));
         pick.replaceChildren(
-          options("scenarios", scenarios.map((s) => [`scenario:${s.name}`, s.name])),
+          ...(mine.length ? [options("my scenarios", mine.map((s) => [`scenario:${s.name}`, s.name]))] : []),
+          options("scenarios", brought.map((s) => [`scenario:${s.name}`, s.name])),
           options("radio commands", commands.radio.map((c) => [`radio:${c.name}`, c.name])),
           options("commands", commands.common.map((c) => [`common:${c.name}`, c.name])),
         );
@@ -1344,7 +1346,7 @@
             box.open = wanted !== "" || !folded[box.dataset.group];
           }
         });
-        if (scenarios.length) showScenario(scenarios[0]);
+        if (scenarios.length) showScenario(mine[0] || brought[0]);
         else if (commands.radio.length) showCommand(commands.radio[0]);
         await loadRuns();
       }

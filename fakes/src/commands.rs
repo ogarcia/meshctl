@@ -425,6 +425,7 @@ pub fn listed(fake: &dyn Fake) -> Value {
             "usage": format!("run {}", s.usage()),
             "help": s.help,
             "undo": match s.undo { scenarios::Undo::Yes(what) | scenarios::Undo::No(what) => what },
+            "own": crate::stories::own(s.name),
             "args": args(s),
         })).collect::<Vec<_>>(),
         "nodes": PICKED,

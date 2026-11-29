@@ -154,6 +154,9 @@ struct ScenarioDoc {
     /// it takes away; `{"can": "no", "what": …}`, why not.
     #[schema(value_type = Object)]
     undo: crate::scenarios::Undo,
+    /// Whether it is one of the user's own, from the `[fake] scenarios`
+    /// directory, rather than one the radio brings.
+    own: bool,
 }
 
 /// One of an action's arguments.
@@ -184,6 +187,7 @@ impl From<&Scenario> for ScenarioDoc {
             help: action.help.into(),
             usage: action.usage(),
             undo: action.undo,
+            own: crate::stories::own(action.name),
             args: action
                 .args
                 .iter()
