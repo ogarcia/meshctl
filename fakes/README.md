@@ -177,7 +177,8 @@ answers nothing. Neither is special (see [Its nodes](#its-nodes)).
 
 As the firmware does, the radio drops positions and telemetry sent within
 10 seconds of the last, waypoints within 10 too, traceroutes within 30 and
-texts within 2. Admin requests to a node it does not see, or one that does
+texts within 2, a reaction among them: a text it answers with a routing
+error, `RATE_LIMIT_EXCEEDED`, and the rest without a word. Admin requests to a node it does not see, or one that does
 not answer, go unanswered: the radio gives up on them after two seconds.
 
 | Scenario | What it sets up | Undone, what goes |

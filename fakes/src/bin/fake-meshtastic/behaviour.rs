@@ -436,7 +436,8 @@ impl Radio {
     }
 
     /// Whether a client sent on a paced port too soon after the last time,
-    /// as the firmware counts it: it drops such a packet without a word.
+    /// as the firmware counts it (PhoneAPI.cpp): it drops such a packet,
+    /// answering only a text, and a traceroute with a notification.
     pub fn too_soon(&mut self, port: i32) -> bool {
         let interval = match PortNum::try_from(port) {
             Ok(PortNum::TracerouteApp) => Duration::from_secs(30),
@@ -463,10 +464,11 @@ impl Radio {
     pub fn ask(&mut self, packet: &MeshPacket, data: &pb::Data) -> Option<(Duration, MeshPacket)> {
         use pb::telemetry::Variant as T;
         if self.too_soon(data.portnum) {
-            // A waypoint is refused out loud, as the firmware does: a
-            // routing error for it, at once.
-            if data.portnum == PortNum::WaypointApp as i32 {
-                meshctl_fakes::say!("waypoint sent too soon: refused");
+            // A text, a reaction among them, is refused out loud, as the
+            // firmware does: a routing error for it, at once. A position,
+            // a waypoint or telemetry, without a word.
+            if data.portnum == PortNum::TextMessageApp as i32 {
+                meshctl_fakes::say!("text sent too soon: refused");
                 let routing = pb::Routing {
                     variant: Some(pb::routing::Variant::ErrorReason(
                         pb::routing::Error::RateLimitExceeded as i32,
