@@ -208,9 +208,9 @@ impl Fake for Api {
 
     fn radio_schema(&self) -> Value {
         json!({"fields": [
-            {"key": "battery", "label": "Battery, in millivolts (empty, it wanders)", "type": "integer",
+            {"key": "battery", "label": "Battery, in millivolts", "type": "integer",
              "min": 0, "max": 5000, "default": null, "secret": false, "repeated": false,
-             "help": "4200 or more, as on USB; under 2000, as with none it can measure"},
+             "help": "4200 or more, as on USB; under 2000, as with none it can measure; null, it wanders"},
             {"key": "busy", "label": "Channel busier, in percent", "type": "integer",
              "min": 0, "max": 95, "default": 0, "secret": false, "repeated": false},
             {"key": "echoes", "label": "Repeaters heard passing on what it sends on a channel",

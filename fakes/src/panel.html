@@ -492,6 +492,15 @@
       }
       :root[data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6); }
       .fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .fields.one { grid-template-columns: minmax(0, 1fr); }
+      /* A slider and its box on one line, under its name, one over another. */
+      .fields .slider { display: grid; grid-template-columns: minmax(0, 1fr) 6.5em; gap: 4px 12px; align-items: center; font-size: 12px; color: var(--muted); }
+      .fields .slider input[type="number"] { color: var(--text); }
+      .fields .slider .name { grid-column: 1 / -1; }
+      .fields .slider input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--accent); }
+      .fields .slider input:disabled { opacity: 0.4; }
+      .fields .slider .unset { grid-column: 1 / -1; display: flex; flex-direction: row; justify-self: start; align-items: center; gap: 6px; color: var(--muted); }
+      .fields .slider .unset input { width: auto; flex: none; }
 
       /* Dialogs and forms. */
       dialog {
@@ -1085,11 +1094,14 @@
           form.dataset.made = "yes";
           const schema = await api("/radio/schema");
           if (!schema.fields.length) return;
-          const controls = schema.fields.map((f) => control(f, radio[f.key === "battery" && "battery_mv" in radio ? "battery_mv" : f.key]));
+          const controls = schema.fields.map((f) => {
+            const value = radio[f.key === "battery" && "battery_mv" in radio ? "battery_mv" : f.key];
+            return f.type === "integer" || f.type === "decimal" ? slider(f, value) : control(f, value);
+          });
           const status = el("span", { className: "said" });
           form.replaceChildren(
             el("h3", { textContent: "how it goes" }),
-            el("div", { className: "fields" }, ...controls.map((c) => c.node)),
+            el("div", { className: "fields one" }, ...controls.map((c) => c.node)),
             el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "change" }), status),
           );
           form.hidden = false;
@@ -1744,6 +1756,42 @@
       const under = (object, path) => path.reduce((o, key) => (o && typeof o === "object" ? o[key] : undefined), object);
       const nest = (path, value) => path.reduceRight((inner, key) => ({ [key]: inner }), value);
       const bare = (v) => (typeof v === "string" && v.startsWith("base64:") ? v.slice(7) : v);
+
+      // A number between its least and most as a slider, with a box beside
+      // it to type it in, each following the other; one that may be left
+      // unset (its default none), with a box to leave it so, as the battery
+      // left to wander.
+      function slider(field, value) {
+        const decimal = field.type === "decimal";
+        const step = decimal ? 0.1 : field.max - field.min > 1000 ? 10 : 1;
+        const start = value ?? field.default ?? field.min;
+        const range = el("input", { type: "range", min: field.min, max: field.max, step, value: start, ariaLabel: field.label });
+        const box = el("input", { type: "number", min: field.min, max: field.max, step: decimal ? "any" : 1, value: value ?? "", ariaLabel: field.label });
+        range.addEventListener("input", () => (box.value = range.value));
+        box.addEventListener("input", () => {
+          if (box.value !== "") range.value = box.value;
+        });
+        const label = el("div", { className: "slider" }, el("span", { className: "name", textContent: field.label + (field.unit ? ` (${field.unit})` : "") }), range, box);
+        if (field.help) label.title = field.help;
+        let unset = null;
+        if (field.default === null) {
+          // Unset: neither is used, and it says so.
+          unset = el("input", { type: "checkbox", checked: value === null || value === undefined });
+          const loose = () => {
+            range.disabled = box.disabled = unset.checked;
+            if (!unset.checked && box.value === "") box.value = range.value;
+          };
+          unset.addEventListener("change", loose);
+          loose();
+          label.append(el("label", { className: "unset" }, unset, "wanders"));
+        }
+        const read = () => {
+          if (unset?.checked) return null;
+          if (box.value === "") return undefined;
+          return decimal ? parseFloat(box.value) : parseInt(box.value, 10);
+        };
+        return { field, node: label, read };
+      }
 
       // A field's control, and how its value is read back from it.
       function control(field, value) {
