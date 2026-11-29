@@ -4,7 +4,7 @@
 //! The radio's clients, each on a TCP link of its own: what they send it,
 //! and what it sends them.
 
-use crate::radio::{Event, ME, NEIGHBOUR, Radio};
+use crate::radio::{Event, ME, Radio};
 use meshctl_proto::frame::{self, FrameParser};
 use meshctl_proto::meshtastic::{
     self as pb, AdminMessage, FromRadio, MeshPacket, PortNum, ToRadio, from_radio, mesh_packet,
@@ -87,11 +87,15 @@ pub async fn serve(
                             packet.to,
                             data.portnum
                         );
-                        // The neighbour answers what it is asked, in its own
-                        // time, to every client, as heard over the air.
+                        // The node asked answers, in its own time, to every
+                        // client, as heard over the air.
                         let answer = radio.lock().unwrap().ask(&packet, &data);
                         if let Some((delay, reply)) = answer {
-                            meshctl_fakes::say!("neighbour answers in {} ms", delay.as_millis());
+                            meshctl_fakes::say!(
+                                "!{:08x} answers in {} ms",
+                                reply.from,
+                                delay.as_millis()
+                            );
                             let sender = sender.clone();
                             tokio::spawn(async move {
                                 tokio::time::sleep(delay).await;
@@ -103,9 +107,12 @@ pub async fn serve(
                     let Ok(admin) = AdminMessage::decode(data.payload.as_slice()) else {
                         continue;
                     };
-                    // To any other node, over the air: nobody answers, and
-                    // the radio gives up soon, as after its tries.
-                    if packet.to != ME && packet.to != NEIGHBOUR {
+                    // To a node the radio does not see, or one not reached,
+                    // over the air: nobody answers, and the radio gives up
+                    // soon, as after its tries.
+                    let answer = (packet.to != ME)
+                        .then(|| radio.lock().unwrap().node_admin(&packet, admin.clone()));
+                    if matches!(answer, Some(None)) {
                         meshctl_fakes::say!("admin to !{:08x}: nobody answers", packet.to);
                         let gave_up = MeshPacket {
                             from: ME,
@@ -131,9 +138,8 @@ pub async fn serve(
                         });
                         continue;
                     }
-                    // To the neighbour, over the air: it answers in its time.
-                    if packet.to == NEIGHBOUR {
-                        let answer = radio.lock().unwrap().neighbour_admin(&packet, admin);
+                    // To a node reached, over the air: it answers in its time.
+                    if let Some(answer) = answer {
                         if let Some((delay, reply)) = answer {
                             let sender = sender.clone();
                             tokio::spawn(async move {

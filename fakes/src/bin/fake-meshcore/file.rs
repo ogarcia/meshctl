@@ -125,6 +125,9 @@ pub struct Fake {
     /// an action, as the API takes it, `action` its name.
     #[serde(default)]
     pub start: Vec<toml::Table>,
+    /// The contacts it keeps, `[[fake.node]]` each, in place of those it
+    /// keeps when told none; `node = []`, none.
+    pub node: Option<Vec<crate::made::Given>>,
 }
 
 impl NodeFile {
@@ -208,6 +211,9 @@ impl NodeFile {
         if let Some(model) = &self.fake.model {
             radio.model.clone_from(model);
         }
+        if let Some(contacts) = &self.fake.node {
+            crate::made::from_file(radio, contacts)?;
+        }
         if let Some(firmware) = &self.fake.firmware {
             radio.firmware.clone_from(firmware);
         }
@@ -251,6 +257,17 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
     }
     fake.insert("model".into(), radio.model.clone().into());
     fake.insert("firmware".into(), radio.firmware.clone().into());
+    // Its contacts, but the crowd's, which the scenario makes again.
+    fake.insert(
+        "node".into(),
+        radio
+            .contacts
+            .iter()
+            .filter(|contact| contact.key[0] != 0xcc)
+            .map(crate::made::given)
+            .collect::<Vec<_>>()
+            .into(),
+    );
     json!({
         "name": radio.name,
         "lat": f64::from(radio.lat) / 1e6,
@@ -456,7 +473,11 @@ firmware = "v1.19.0"
         let file: NodeFile = toml::from_str(text).unwrap();
         let start =
             meshctl_fakes::actions::lines(crate::actions::ACTIONS, &file.fake.start).unwrap();
-        assert_eq!(start.len(), 2);
+        assert_eq!(start.len(), 1);
+        // Its own three; the crowd's come with what it does as it starts.
+        assert_eq!(radio.contacts.len(), 3);
+        assert!(radio.contacts[2].ways.strict);
+        assert_eq!(radio.contacts[1].ways.admin_password, "puerto");
         assert_eq!(radio.name, "Nodo de laboratorio");
         assert_eq!(radio.channels[2].0, "Laboratorio");
         assert_eq!(radio.battery_mv, Some(3900));

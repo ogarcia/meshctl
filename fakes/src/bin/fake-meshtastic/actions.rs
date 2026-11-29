@@ -7,10 +7,6 @@
 use meshctl_fakes::actions::{Action, Arg, Kind};
 
 const SLOT: Arg = Arg::new("slot", Kind::Slot, "The channel's slot, 0 to 7.");
-const ON_OFF: Kind = Kind::Choice {
-    values: &["on", "off"],
-};
-
 pub const ACTIONS: &[Action] = &[
     Action {
         name: "hear",
@@ -129,45 +125,6 @@ pub const ACTIONS: &[Action] = &[
         name: "storeforward",
         help: "The repeater heard as a Store & Forward router: its heartbeat and its statistics.",
         args: &[],
-    },
-    Action {
-        name: "answers",
-        help: "How the neighbour answers: always within one to six seconds; sometimes, four times \
-               in ten not at all and otherwise within up to 26 seconds; or never.",
-        args: &[Arg::new(
-            "how",
-            Kind::Choice {
-                values: &["always", "sometimes", "never"],
-            },
-            "How.",
-        )],
-    },
-    Action {
-        name: "limits",
-        help: "Whether the neighbour keeps from answering too often.",
-        args: &[Arg::new("limits", ON_OFF, "On or off.")],
-    },
-    Action {
-        name: "admin",
-        help: "Whether the neighbour takes the radio's key as an admin key.",
-        args: &[Arg::new(
-            "key",
-            Kind::Choice {
-                values: &["allow", "deny"],
-            },
-            "Allowed or denied.",
-        )],
-    },
-    Action {
-        name: "firmware",
-        help: "Whether the neighbour's firmware is one from before status messages.",
-        args: &[Arg::new(
-            "firmware",
-            Kind::Choice {
-                values: &["old", "new"],
-            },
-            "Old or new.",
-        )],
     },
     Action {
         name: "drop",

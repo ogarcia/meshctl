@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! The other nodes of its mesh: Ana, a contact; Sala Coruña, a room; and
-//! the repeaters: their consoles, their status and what they hear.
+//! What the other nodes of its mesh do, as their kind has it: a room's
+//! posts, a repeater's console, their status and what they hear.
 
 use crate::radio::{Contact, Event, ME, Radio};
 use meshctl_fakes::{now, random};
@@ -23,22 +23,27 @@ pub fn room_post(room: &Contact, author: [u8; 4], at: u32, text: &str) -> Vec<u8
     frame
 }
 
-/// The posts of Sala Coruña the radio does not have yet, queued as the room
+/// The posts of a room the radio does not have yet, queued as the room
 /// would send them to it, logged in, but not its own; and the newest kept
 /// as had.
-pub fn room_sync(radio: &mut Radio) -> usize {
-    let Some(room) = radio.contact_named("Sala Coruña").cloned() else {
+pub fn room_sync(radio: &mut Radio, key: &[u8; 32]) -> usize {
+    let Some(room) = radio.contacts.iter().find(|c| c.key == *key).cloned() else {
         return 0;
     };
-    let new: Vec<_> = radio
-        .room_posts
+    let new: Vec<_> = room
+        .ways
+        .posts
         .iter()
-        .filter(|(author, _, at)| *at > radio.room_synced && author[..] != ME[..4])
+        .filter(|(author, _, at)| *at > room.ways.synced && author[..] != ME[..4])
         .cloned()
         .collect();
+    let mut synced = room.ways.synced;
     for (author, text, at) in &new {
         radio.queued.push_back(room_post(&room, *author, *at, text));
-        radio.room_synced = radio.room_synced.max(*at);
+        synced = synced.max(*at);
+    }
+    if let Some(kept) = radio.keyed(key) {
+        kept.ways.synced = synced;
     }
     new.len()
 }
@@ -58,7 +63,7 @@ pub fn console(radio: &mut Radio, data: &[u8], events: &broadcast::Sender<Event>
         return vec![vec![0x01, 2]];
     };
     let command = String::from_utf8_lossy(text).trim().to_owned();
-    let admin = radio.logins.get(&to.name) == Some(&3);
+    let admin = to.ways.answers && to.ways.login == Some(3);
     meshctl_fakes::say!(
         "console of {:?}: {command:?}, {}",
         to.name,

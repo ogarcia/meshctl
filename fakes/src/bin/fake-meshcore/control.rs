@@ -8,7 +8,7 @@ use crate::frames::{
     reaction_hash, region_key, rx_log,
 };
 use crate::nodes::room_sync;
-use crate::radio::{Contact, Event, MAX_CONTACTS, ME, Radio, key};
+use crate::radio::{Contact, Event, MAX_CONTACTS, ME, Radio, Ways, key};
 use meshctl_core::meshcore::raw;
 use meshctl_fakes::{now, random};
 use std::sync::Mutex;
@@ -140,38 +140,27 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
             if text.is_empty() {
                 return "usage: post <text>".into();
             }
-            // Ana, or someone the radio does not know, by turns.
-            let author = if radio.room_posts.len().is_multiple_of(2) {
-                key_prefix(&key(0x41))
-            } else {
-                key_prefix(&key(0x77))
+            // In the first room it keeps: by a companion it keeps, or
+            // someone it does not know, by turns.
+            let Some(at) = radio.first_of_kind(3) else {
+                return "no room kept".into();
             };
-            radio.room_posts.push((author, text, now()));
-            if radio.room_access.is_some() && room_sync(&mut radio) > 0 {
+            let companion = radio
+                .first_of_kind(1)
+                .map(|c| key_prefix(&radio.contacts[c].key));
+            let room = &mut radio.contacts[at];
+            let author = match companion {
+                Some(companion) if room.ways.posts.len().is_multiple_of(2) => companion,
+                _ => key_prefix(&key(0x77)),
+            };
+            room.ways.posts.push((author, text, now()));
+            let (key, logged) = (room.key, room.ways.login.is_some());
+            if logged && room_sync(&mut radio, &key) > 0 {
                 let _ = events.send(Event::Push(vec![0x83]));
                 "posted, and sent to the radio".into()
             } else {
                 "posted, kept until the radio logs in".into()
             }
-        }
-        Some("room") => {
-            let word = words.next();
-            radio.room_strict = word == Some("strict");
-            radio.room_missing = word == Some("missing");
-            format!(
-                "the room {}",
-                if radio.room_missing {
-                    "is listed, but the radio does not find it to log in to"
-                } else if radio.room_strict {
-                    "says nothing to a wrong password"
-                } else {
-                    "lets in to read with a wrong password"
-                }
-            )
-        }
-        Some("answers") => {
-            radio.answers = words.next() != Some("off");
-            format!("answers {}", if radio.answers { "given" } else { "none" })
         }
         Some("busy") => {
             let Some(percent) = words.next().and_then(|w| w.parse::<u32>().ok()) else {
@@ -224,26 +213,33 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
             let Some(emoji) = words.next() else {
                 return "usage: dmreact <emoji>".into();
             };
-            let (Some(ana), Some((text, at))) =
-                (radio.contact_named("Ana").cloned(), radio.with_ana.clone())
-            else {
-                return "nothing said with Ana".into();
+            // The first companion it keeps, to the latest between them.
+            let companion = radio.first_of_kind(1).map(|c| radio.contacts[c].clone());
+            let Some(companion) = companion else {
+                return "no companion kept".into();
+            };
+            let Some((text, at)) = companion.ways.said.clone() else {
+                return format!("nothing said with {}", companion.name);
             };
             let reaction = format!("{emoji}\n{}", reaction_hash(&text, at));
-            radio.queued.push_back(direct_message(&ana, &reaction));
+            radio
+                .queued
+                .push_back(direct_message(&companion, &reaction));
             let _ = events.send(Event::Push(vec![0x83]));
-            format!("Ana reacts {emoji}")
+            format!("{} reacts {emoji}", companion.name)
         }
         Some("dm") => {
             let text = words.collect::<Vec<_>>().join(" ");
             if text.is_empty() {
                 return "usage: dm <text>".into();
             }
-            let Some(ana) = radio.contact_named("Ana").cloned() else {
-                return "Ana is gone".into();
+            // The first companion it keeps.
+            let Some(first) = radio.first_of_kind(1) else {
+                return "no companion kept".into();
             };
             let at = now();
-            radio.with_ana = Some((text.clone(), at));
+            radio.contacts[first].ways.said = Some((text.clone(), at));
+            let ana = radio.contacts[first].clone();
             radio.queued.push_back(direct_message_at(&ana, at, &text));
             // Straight from her, sealed to the radio's key: whom it is to and
             // from, and what cannot be read here.
@@ -253,7 +249,7 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
             packet.extend(payload);
             let _ = events.send(Event::Push(rx_log(9, -70, &packet)));
             let _ = events.send(Event::Push(vec![0x83]));
-            "Ana writes".into()
+            format!("{} writes", ana.name)
         }
         // A node not known before advertises, of the kind asked for, a
         // companion if none, its advert flooded through Monte.
@@ -282,6 +278,7 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
                 lat: 43_350_000 + i32::try_from(random(40_000)).unwrap_or(0),
                 lon: -8_420_000 + i32::try_from(random(40_000)).unwrap_or(0),
                 last_modified: at,
+                ways: Ways::of_kind(kind),
             };
             // Heard raw, its advert flooded: through Torre and Monte, and
             // through Monte alone, the copy that came the shortest way.

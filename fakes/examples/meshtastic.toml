@@ -75,6 +75,30 @@ firmware = "2.7.15.fake"
 action = "crowd"
 nodes = 50
 
-[[fake.start]]
-action = "answers"
-how = "sometimes"
+# The nodes it sees, each with how it behaves; left out, a neighbour and a
+# repeater; `node = []`, none. None is special: what answers when asked,
+# what takes the radio's key to be administered, is each node's own.
+[[fake.node]]
+id = "!0badcafe"
+long_name = "Vecino del laboratorio"
+short_name = "VEC"
+hw_model = "WISMESH_TAG"
+role = "ROUTER"
+hops_away = 0
+snr = 7.5
+# always, sometimes or never: as reached, or not.
+answers = "sometimes"
+admin = true
+
+[[fake.node]]
+id = "!0dec0de5"
+long_name = "Repetidor del monte"
+short_name = "MONT"
+hw_model = "RAK4631"
+role = "ROUTER"
+unmessagable = true
+hops_away = 2
+lat = 43.389
+lon = -8.399
+alt = 380
+answers = "never"

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! The nodes the radio sees, as the API keeps them: the neighbour and the
-//! repeater, built in, as the radio's behaviour and its scenarios use them;
-//! the crowd's; those made through the API; and the contacts a client
-//! added. Made or changed, a node is heard saying who it is and where, as
-//! a real one is; gone, a client learns of it only when it reads the
-//! radio's nodes again, as a real radio tells it nothing.
+//! The nodes the radio sees, as its file and the API give them: who each
+//! is, how it is heard, and how it behaves. None is special: what answers,
+//! what takes the radio's key, is each node's own. Made or changed, a node
+//! is heard saying who it is and where, as a real one is; gone, a client
+//! learns of it only when it reads the radio's nodes again, as a real radio
+//! tells it nothing. The contacts a client added are listed too, to forget.
 
-use crate::radio::{BROADCAST, Event, NEIGHBOUR, REPEATER, Radio, fresh_id};
+use crate::behaviour::{Answers, Origin, Peer};
+use crate::radio::{BROADCAST, Event, ME, Radio, fresh_id};
 use meshctl_fakes::api::Refusal;
 use meshctl_fakes::now;
 use meshctl_proto::meshtastic::{self as pb, MeshPacket, PortNum, config, mesh_packet};
@@ -18,19 +19,24 @@ use serde_json::{Value, json};
 use std::sync::atomic::AtomicU32;
 use tokio::sync::broadcast;
 
-/// Where the numbers of the nodes made through the API start.
+/// Where the numbers of the nodes made without one start.
 const MADE: u32 = 0x0e00_0000;
 
-/// A node as the API is given it: what it is, said, and how it is heard.
-#[derive(Debug, Default, Deserialize)]
+/// A node as the file and the API give it: who it is, how it is heard, how
+/// it behaves.
+#[derive(Debug, Default, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Given {
+    /// Its number, `!1234abcd`; the next free one if not given.
+    pub id: Option<String>,
     pub long_name: Option<String>,
     pub short_name: Option<String>,
     /// As the protobufs name the models, `HELTEC_V3`.
     pub hw_model: Option<String>,
     /// As the protobufs name the roles, `CLIENT`.
     pub role: Option<String>,
+    /// Whether it says nobody reads what is sent to it, as a repeater.
+    pub unmessagable: Option<bool>,
     /// How many hops away it is heard; none, not known.
     pub hops_away: Option<u32>,
     pub via_mqtt: Option<bool>,
@@ -41,10 +47,17 @@ pub struct Given {
     pub lon: Option<f64>,
     /// In metres.
     pub alt: Option<i32>,
+    /// `always`, `sometimes` or `never`: as reached, or not.
+    pub answers: Option<String>,
+    /// Whether it keeps from answering the same too often.
+    pub limits: Option<bool>,
+    /// Whether it takes the radio's key as an admin key.
+    pub admin: Option<bool>,
+    /// `new`, or `old`: from before status messages.
+    pub firmware: Option<String>,
 }
 
-/// What the nodes made through the API are made of, field by field, as
-/// `/node/schema` says a node's file.
+/// What a node is made of, field by field, as `/node/schema` says a file.
 pub fn schema() -> Value {
     let names = |name: &str| -> Vec<String> {
         meshctl_proto::descriptors()
@@ -53,10 +66,15 @@ pub fn schema() -> Value {
             .unwrap_or_default()
     };
     let field = |key: &str, label: &str, kind: &str, default: Value| json!({"key": key, "label": label, "type": kind, "default": default, "secret": false, "repeated": false});
-    let mut model = field("hw_model", "Model", "enum", json!("UNSET"));
-    model["values"] = names("meshtastic.HardwareModel").into();
-    let mut role = field("role", "Role", "enum", json!("CLIENT"));
-    role["values"] = names("meshtastic.Config.DeviceConfig.Role").into();
+    let choice = |key: &str, label: &str, values: Vec<String>, default: &str| {
+        let mut out = field(key, label, "enum", json!(default));
+        out["values"] = values.into();
+        out
+    };
+    let bulk = |mut field: Value| {
+        field["bulk"] = true.into();
+        field
+    };
     let mut hops = field(
         "hops_away",
         "Hops away (empty, not known)",
@@ -65,31 +83,39 @@ pub fn schema() -> Value {
     );
     hops["min"] = 0.into();
     hops["max"] = 7.into();
-    // What many can be given at once: not their names, nor where they are.
-    for bulk in [&mut model, &mut role, &mut hops] {
-        bulk["bulk"] = true.into();
-    }
-    let mut mqtt = field("via_mqtt", "Heard through MQTT", "boolean", json!(false));
-    let mut snr = field("snr", "SNR, in dB", "decimal", json!(0));
-    mqtt["bulk"] = true.into();
-    snr["bulk"] = true.into();
+    let words = |values: &[&str]| values.iter().map(|v| (*v).to_owned()).collect::<Vec<_>>();
     json!({"fields": [
+        field("id", "Number, as !1234abcd (empty, the next free one)", "string", json!("")),
         field("long_name", "Long name", "string", json!("")),
         field("short_name", "Short name", "string", json!("")),
-        model,
-        role,
-        hops,
-        mqtt,
-        snr,
+        bulk(choice("hw_model", "Model", names("meshtastic.HardwareModel"), "UNSET")),
+        bulk(choice("role", "Role", names("meshtastic.Config.DeviceConfig.Role"), "CLIENT")),
+        bulk(field("unmessagable", "Reads no messages", "boolean", json!(false))),
+        bulk(hops),
+        bulk(field("via_mqtt", "Heard through MQTT", "boolean", json!(false))),
+        bulk(field("snr", "SNR, in dB", "decimal", json!(0))),
         field("lat", "Latitude", "decimal", Value::Null),
         field("lon", "Longitude", "decimal", Value::Null),
         field("alt", "Altitude, in metres", "integer", Value::Null),
+        bulk(choice("answers", "Answers what it is asked", words(&["always", "sometimes", "never"]), "always")),
+        bulk(field("limits", "Keeps from answering too often", "boolean", json!(true))),
+        bulk(field("admin", "Takes the radio's key as an admin key", "boolean", json!(false))),
+        bulk(choice("firmware", "Firmware", words(&["new", "old"]), "new")),
     ]})
 }
 
+/// The node an id names, `!1234abcd` or its number.
+pub fn number(id: &str) -> Option<u32> {
+    match id.strip_prefix('!') {
+        Some(hex) => u32::from_str_radix(hex, 16).ok(),
+        None => id.parse().ok(),
+    }
+}
+
 impl Given {
-    /// A node as this says it: what is not given, as a new node has it.
-    fn node(&self, num: u32) -> Result<pb::NodeInfo, String> {
+    /// A node as this says it, with this number: what is not given, as a
+    /// new node has it.
+    pub fn peer(&self, num: u32) -> Result<Peer, String> {
         let model = match &self.hw_model {
             Some(name) => pb::HardwareModel::from_str_name(name)
                 .ok_or_else(|| format!("hw_model: no such model: {name}"))?,
@@ -132,7 +158,17 @@ impl Given {
         if short_name.chars().count() > 4 {
             return Err("short_name: four letters at most".into());
         }
-        Ok(pb::NodeInfo {
+        let answers = match &self.answers {
+            Some(name) => Answers::named(name)
+                .ok_or_else(|| format!("answers: always, sometimes or never, not {name}"))?,
+            None => Answers::Always,
+        };
+        let old_firmware = match self.firmware.as_deref() {
+            None | Some("new") => false,
+            Some("old") => true,
+            Some(other) => return Err(format!("firmware: new or old, not {other}")),
+        };
+        let info = pb::NodeInfo {
             num,
             user: Some(pb::User {
                 id: format!("!{num:08x}"),
@@ -140,6 +176,7 @@ impl Given {
                 short_name,
                 hw_model: model as i32,
                 role: role as i32,
+                is_unmessagable: self.unmessagable.filter(|u| *u),
                 // Made up, as all of it: no private key goes with it.
                 public_key: num.to_be_bytes().repeat(8),
                 ..Default::default()
@@ -150,29 +187,20 @@ impl Given {
             hops_away: self.hops_away,
             via_mqtt: self.via_mqtt.unwrap_or(false),
             ..Default::default()
+        };
+        Ok(Peer {
+            answers,
+            limits: self.limits.unwrap_or(true),
+            admin: self.admin.unwrap_or(false),
+            old_firmware,
+            ..Peer::made(info)
         })
     }
 }
 
-/// What kind of node a number is, on this radio.
-fn kind(radio: &Radio, num: u32) -> Option<&'static str> {
-    if num == NEIGHBOUR || num == REPEATER {
-        Some("built_in")
-    } else if radio.crowd.iter().any(|n| n.num == num) {
-        Some(if crate::crowd::generated(num) {
-            "crowd"
-        } else {
-            "made"
-        })
-    } else if radio.contacts.contains_key(&num) {
-        Some("contact")
-    } else {
-        None
-    }
-}
-
-/// A node as `/nodes` lists it.
-pub fn shown(radio: &Radio, info: &pb::NodeInfo, kind: &str) -> Value {
+/// A node as `/nodes` lists it, and as a file and the API give it: every
+/// field `Given` has, and its `origin`, `num` and whether a favourite.
+pub fn shown(radio: &Radio, peer: Option<&Peer>, info: &pb::NodeInfo, origin: &str) -> Value {
     let user = info.user.as_ref();
     let name = |value: i32, of: &str| {
         meshctl_proto::descriptors()
@@ -182,14 +210,15 @@ pub fn shown(radio: &Radio, info: &pb::NodeInfo, kind: &str) -> Value {
     };
     let position = info.position.as_ref();
     let degrees = |value: Option<i32>| value.map(|v| f64::from(v) / 1e7);
-    json!({
+    let mut out = json!({
         "id": format!("!{:08x}", info.num),
         "num": info.num,
-        "origin": kind,
+        "origin": origin,
         "long_name": user.map(|u| u.long_name.clone()),
         "short_name": user.map(|u| u.short_name.clone()),
         "hw_model": user.and_then(|u| name(u.hw_model, "meshtastic.HardwareModel")),
         "role": user.and_then(|u| name(u.role, "meshtastic.Config.DeviceConfig.Role")),
+        "unmessagable": user.and_then(|u| u.is_unmessagable).unwrap_or(false),
         "hops_away": info.hops_away,
         "via_mqtt": info.via_mqtt,
         "snr": info.snr,
@@ -197,35 +226,59 @@ pub fn shown(radio: &Radio, info: &pb::NodeInfo, kind: &str) -> Value {
         "lon": position.and_then(|p| degrees(p.longitude_i)),
         "alt": position.and_then(|p| p.altitude),
         "favorite": radio.favorites.contains(&info.num),
-    })
-}
-
-/// Every node the radio sees, but those a client had it forget.
-pub fn all(radio: &Radio) -> Vec<Value> {
-    let mut nodes = radio
-        .configuration(0)
-        .into_iter()
-        .filter_map(|variant| match variant {
-            pb::from_radio::PayloadVariant::NodeInfo(info) => Some(info),
-            _ => None,
-        });
-    let mut out = Vec::new();
-    // Its own node, first among them, is not one it sees.
-    nodes.next();
-    for info in nodes {
-        if let Some(kind) = kind(radio, info.num) {
-            out.push(shown(radio, &info, kind));
-        }
+    });
+    if let Some(peer) = peer {
+        out["answers"] = peer.answers.name().into();
+        out["limits"] = peer.limits.into();
+        out["admin"] = peer.admin.into();
+        out["firmware"] = if peer.old_firmware { "old" } else { "new" }.into();
     }
     out
 }
 
-/// The node an id names, `!1234abcd` or its number.
-pub fn number(id: &str) -> Option<u32> {
-    match id.strip_prefix('!') {
-        Some(hex) => u32::from_str_radix(hex, 16).ok(),
-        None => id.parse().ok(),
+/// A node as a file gives it again: what `shown` says of it that `Given`
+/// takes, nothing not set.
+pub fn given(radio: &Radio, peer: &Peer) -> Value {
+    let mut node = shown(radio, Some(peer), &peer.info, "made");
+    if let Some(fields) = node.as_object_mut() {
+        for key in ["num", "origin", "favorite"] {
+            fields.remove(key);
+        }
+        fields.retain(|_, value| !value.is_null());
     }
+    node
+}
+
+/// Every node the radio sees, but those a client had it forget; and the
+/// contacts a client added.
+pub fn all(radio: &Radio) -> Vec<Value> {
+    let mut out: Vec<Value> = radio
+        .nodes
+        .iter()
+        .filter(|peer| !radio.removed.contains(&peer.num()))
+        .map(|peer| {
+            let origin = match peer.origin {
+                Origin::Made => "made",
+                Origin::Crowd => "crowd",
+            };
+            shown(radio, Some(peer), &peer.info, origin)
+        })
+        .collect();
+    out.extend(
+        radio
+            .contacts
+            .iter()
+            .filter(|(num, _)| !radio.removed.contains(num))
+            .map(|(num, user)| {
+                let info = pb::NodeInfo {
+                    num: *num,
+                    user: Some(user.clone()),
+                    ..Default::default()
+                };
+                shown(radio, None, &info, "contact")
+            }),
+    );
+    out
 }
 
 /// A node heard saying who it is, and where, as a real one is now and then.
@@ -263,65 +316,104 @@ fn announce(info: &pb::NodeInfo, events: &broadcast::Sender<Event>) {
     }
 }
 
+/// Whether a number is taken: the radio's own, a node's, a contact's.
+fn taken(radio: &Radio, num: u32) -> bool {
+    num == ME || num == BROADCAST || radio.peer(num).is_some() || radio.contacts.contains_key(&num)
+}
+
+/// The number a node is given, or the next free one.
+fn number_for(radio: &Radio, given: &Given) -> Result<u32, String> {
+    match &given.id {
+        Some(id) => {
+            let num = number(id).ok_or_else(|| format!("id: not a node's number: {id}"))?;
+            if taken(radio, num) {
+                return Err(format!("id: !{num:08x} is taken"));
+            }
+            Ok(num)
+        }
+        None => Ok((MADE..)
+            .find(|num| !taken(radio, *num) && !radio.removed.contains(num))
+            .unwrap_or(MADE)),
+    }
+}
+
+/// The nodes a file gives, in place of those the radio has.
+pub fn from_file(radio: &mut Radio, nodes: &[Given]) -> Result<(), String> {
+    radio.nodes.clear();
+    for (at, given) in nodes.iter().enumerate() {
+        let num = number_for(radio, given).map_err(|why| format!("fake.node[{at}]: {why}"))?;
+        let peer = given
+            .peer(num)
+            .map_err(|why| format!("fake.node[{at}]: {why}"))?;
+        radio.nodes.push(peer);
+    }
+    Ok(())
+}
+
 /// Makes a node; its id.
 pub fn add(
     radio: &mut Radio,
     given: &Given,
     events: &broadcast::Sender<Event>,
 ) -> Result<String, String> {
-    let num = (MADE..)
-        .find(|num| kind(radio, *num).is_none() && !radio.removed.contains(num))
-        .unwrap_or(MADE);
-    let info = given.node(num)?;
-    announce(&info, events);
-    radio.crowd.push(info);
+    let num = number_for(radio, given)?;
+    let peer = given.peer(num)?;
+    announce(&peer.info, events);
+    radio.nodes.push(peer);
     Ok(format!("!{num:08x}"))
 }
 
-/// Has a node be as given, wholly: one of the crowd's or made, or a
-/// client's contact, which then is heard as any other.
+/// Has a node be as given, wholly, but its number: one the radio sees, or a
+/// client's contact, which then is one it sees.
 pub fn change(
     radio: &mut Radio,
     num: u32,
     given: &Given,
     events: &broadcast::Sender<Event>,
 ) -> Result<(), Refusal> {
-    match kind(radio, num) {
-        None => Err(Refusal::NotFound(format!("no node !{num:08x}"))),
-        Some("built_in") => Err(Refusal::Invalid(
-            "the neighbour and the repeater are built in: the radio's behaviour uses them".into(),
-        )),
-        Some(_) => {
-            let info = given.node(num).map_err(Refusal::Invalid)?;
-            announce(&info, events);
-            radio.contacts.remove(&num);
-            match radio.crowd.iter_mut().find(|n| n.num == num) {
-                Some(kept) => *kept = info,
-                None => radio.crowd.push(info),
-            }
-            Ok(())
-        }
+    if let Some(id) = &given.id
+        && number(id) != Some(num)
+    {
+        return Err(Refusal::Invalid(
+            "id: a node's number does not change".into(),
+        ));
     }
+    let mut peer = given.peer(num).map_err(Refusal::Invalid)?;
+    if radio.peer(num).is_none() {
+        if radio.contacts.remove(&num).is_none() {
+            return Err(Refusal::NotFound(format!("no node !{num:08x}")));
+        }
+        announce(&peer.info, events);
+        radio.nodes.push(peer);
+        return Ok(());
+    }
+    if let Some(kept) = radio.peer_mut(num) {
+        // Its origin, and what its admin changed, are its own still.
+        peer.origin = kept.origin;
+        peer.settings = kept.settings.take().map(|mut settings| {
+            settings.owner = peer.info.user.clone().unwrap_or_default();
+            settings
+        });
+        announce(&peer.info, events);
+        *kept = peer;
+    }
+    Ok(())
 }
 
 /// Forgets a node.
 pub fn remove(radio: &mut Radio, num: u32) -> Result<(), Refusal> {
-    match kind(radio, num) {
-        None => Err(Refusal::NotFound(format!("no node !{num:08x}"))),
-        Some("built_in") => Err(Refusal::Invalid(
-            "the neighbour and the repeater are built in: the radio's behaviour uses them".into(),
-        )),
-        Some(_) => {
-            radio.crowd.retain(|n| n.num != num);
-            radio.contacts.remove(&num);
-            Ok(())
-        }
+    let before = radio.nodes.len();
+    radio.nodes.retain(|peer| peer.num() != num);
+    if radio.nodes.len() == before && radio.contacts.remove(&num).is_none() {
+        return Err(Refusal::NotFound(format!("no node !{num:08x}")));
     }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::radio::NEIGHBOUR;
 
     #[test]
     fn a_node_is_made_changed_and_forgotten() {
@@ -334,6 +426,7 @@ mod tests {
             hops_away: Some(2),
             lat: Some(43.36),
             lon: Some(-8.41),
+            admin: Some(true),
             ..Given::default()
         };
         let id = add(&mut radio, &given, &events).unwrap();
@@ -345,28 +438,46 @@ mod tests {
         let node = listed.iter().find(|n| n["num"] == num).unwrap();
         assert_eq!(node["origin"], "made");
         assert_eq!(node["role"], "ROUTER");
+        assert_eq!(node["admin"], true);
         assert_eq!(node["lat"], 43.36);
         let renamed = Given {
             long_name: Some("Otro".into()),
+            answers: Some("never".into()),
             ..Given::default()
         };
         change(&mut radio, num, &renamed, &events).unwrap();
         let node = all(&radio).into_iter().find(|n| n["num"] == num).unwrap();
         assert_eq!(node["long_name"], "Otro");
-        // Wholly as given: no place now.
+        assert_eq!(node["answers"], "never");
+        // Wholly as given: no place now, no admin key.
         assert!(node["lat"].is_null());
+        assert_eq!(node["admin"], false);
         remove(&mut radio, num).unwrap();
         assert!(all(&radio).iter().all(|n| n["num"] != num));
         assert!(matches!(remove(&mut radio, num), Err(Refusal::NotFound(_))));
-        assert!(matches!(
-            remove(&mut radio, NEIGHBOUR),
-            Err(Refusal::Invalid(_))
-        ));
+        // None is special: the default neighbour goes as any other.
+        remove(&mut radio, NEIGHBOUR).unwrap();
+    }
+
+    #[test]
+    fn a_node_can_be_given_its_number() {
+        let mut radio = Radio::new();
+        let (events, _heard) = broadcast::channel(16);
+        let given = Given {
+            id: Some("!0000beef".into()),
+            ..Given::default()
+        };
+        assert_eq!(add(&mut radio, &given, &events).unwrap(), "!0000beef");
+        assert!(
+            add(&mut radio, &given, &events)
+                .unwrap_err()
+                .contains("taken")
+        );
     }
 
     #[test]
     fn what_a_node_is_given_wrong_is_said() {
-        let wrong = |given: Given| given.node(1).unwrap_err();
+        let wrong = |given: Given| given.peer(1).unwrap_err();
         assert!(
             wrong(Given {
                 role: Some("BOSS".into()),
@@ -394,6 +505,20 @@ mod tests {
                 ..Given::default()
             })
             .contains("hops_away")
+        );
+        assert!(
+            wrong(Given {
+                answers: Some("maybe".into()),
+                ..Given::default()
+            })
+            .contains("answers")
+        );
+        assert!(
+            wrong(Given {
+                firmware: Some("ancient".into()),
+                ..Given::default()
+            })
+            .contains("firmware")
         );
     }
 }

@@ -67,6 +67,29 @@ firmware = "v1.18.0-fake"
 action = "crowd"
 contacts = 30
 
-[[fake.start]]
-action = "room"
-room = "strict"
+# The contacts it keeps, each with how it behaves, as its kind has it; left
+# out, Ana, two repeaters, a room and a sensor; `node = []`, none. None is
+# special: any room is a room, any repeater a repeater.
+[[fake.node]]
+name = "Compañera"
+kind = "chat"
+path_len = 0
+lat = 43.365
+lon = -8.405
+
+[[fake.node]]
+name = "Repetidor del puerto"
+kind = "repeater"
+path_len = 1
+admin_password = "puerto"
+lat = 43.371
+lon = -8.395
+
+[[fake.node]]
+name = "Sala del laboratorio"
+kind = "room"
+path_len = 2
+admin_password = "admin"
+guest_password = "lab"
+# Says nothing to a wrong password, rather than letting in to read.
+strict = true

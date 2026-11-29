@@ -15,11 +15,11 @@
 
 mod actions;
 mod api;
+mod behaviour;
 mod control;
 mod crowd;
 mod file;
 mod link;
-mod neighbour;
 mod nodes;
 mod radio;
 mod schema;

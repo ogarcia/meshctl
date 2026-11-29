@@ -4,7 +4,7 @@
 //! The radio: what it is set to, as it would keep it, and what it hands
 //! its clients.
 
-use crate::neighbour::{Answers, NeighbourSettings, neighbour};
+use crate::behaviour::Peer;
 use meshctl_fakes::now;
 use meshctl_proto::descriptors;
 use meshctl_proto::meshtastic::{
@@ -19,7 +19,7 @@ use std::time::Instant;
 pub const ME: u32 = 0x1234_abcd;
 pub const PASSKEY: [u8; 8] = [7; 8];
 /// What the neighbour gives out to change its settings.
-pub const NEIGHBOUR_PASSKEY: [u8; 8] = [9; 8];
+pub const NODE_PASSKEY: [u8; 8] = [9; 8];
 pub const BROADCAST: u32 = 0xffff_ffff;
 /// The node of its mesh heard directly, who `hear` has speak.
 pub const NEIGHBOUR: u32 = 0x0bad_cafe;
@@ -41,12 +41,6 @@ pub struct Radio {
     pub configs: BTreeMap<String, pb::Config>,
     pub modules: BTreeMap<String, pb::ModuleConfig>,
     pub channels: BTreeMap<i32, pb::Channel>,
-    /// How the neighbour answers what it is asked.
-    pub answers: Answers,
-    /// Whether the neighbour keeps from answering too often, as nodes do.
-    pub limits: bool,
-    /// When the neighbour last answered, by port.
-    pub answered: BTreeMap<i32, Instant>,
     /// When a client last sent on a paced port, which the radio takes no
     /// more often than the firmware does.
     pub paced: BTreeMap<i32, Instant>,
@@ -63,15 +57,9 @@ pub struct Radio {
     pub told: Option<pb::Position>,
     /// Contacts a client added, as nodes it keeps.
     pub contacts: BTreeMap<u32, pb::User>,
-    /// Whether the neighbour takes the radio's key as an admin key.
-    pub admin_key: bool,
-    /// Whether the neighbour's firmware is one from before status messages:
-    /// asked for its own, it answers nothing.
-    pub old_firmware: bool,
-    /// The neighbour's own settings, once asked as its admin.
-    pub neighbour: Option<NeighbourSettings>,
-    /// Many other nodes heard, as `crowd` has them.
-    pub crowd: Vec<pb::NodeInfo>,
+    /// The nodes it sees, each with how it behaves: those made, and the
+    /// crowd's.
+    pub nodes: Vec<Peer>,
     /// The firmware it says it runs.
     pub firmware: String,
     /// Its canned messages, split by `|`.
@@ -200,9 +188,6 @@ impl Radio {
             configs,
             modules,
             channels,
-            answers: Answers::Always,
-            limits: true,
-            answered: BTreeMap::new(),
             paced: BTreeMap::new(),
             favorites: std::collections::BTreeSet::new(),
             removed: std::collections::BTreeSet::new(),
@@ -210,10 +195,7 @@ impl Radio {
             fixed: None,
             told: None,
             contacts: BTreeMap::new(),
-            admin_key: true,
-            old_firmware: false,
-            neighbour: None,
-            crowd: Vec::new(),
+            nodes: crate::behaviour::defaults(),
             firmware: "0.0.0.fake".into(),
             canned_messages: String::new(),
             ringtone: String::new(),
@@ -243,43 +225,14 @@ impl Radio {
                 position: self.fixed.or(self.told),
                 ..Default::default()
             }),
-            V::NodeInfo(pb::NodeInfo {
-                num: NEIGHBOUR,
-                user: Some(neighbour()),
-                hops_away: Some(0),
-                is_favorite: self.favorites.contains(&NEIGHBOUR),
-                ..Default::default()
-            }),
-            // A repeater two hops away, which tells nobody reads messages
-            // sent to it.
-            V::NodeInfo(pb::NodeInfo {
-                num: REPEATER,
-                user: Some(pb::User {
-                    id: format!("!{REPEATER:08x}"),
-                    long_name: "Fake repeater".into(),
-                    short_name: "RPT".into(),
-                    hw_model: pb::HardwareModel::Rak4631 as i32,
-                    role: config::device_config::Role::Router as i32,
-                    public_key: (33..=64).collect(),
-                    is_unmessagable: Some(true),
-                    ..Default::default()
-                }),
-                // On a hill near the neighbour, to be on the map.
-                position: Some(pb::Position {
-                    latitude_i: Some(404_310_000),
-                    longitude_i: Some(-37_150_000),
-                    altitude: Some(780),
-                    location_source: pb::position::LocSource::LocManual as i32,
-                    precision_bits: 32,
-                    ..Default::default()
-                }),
-                hops_away: Some(2),
-                last_heard: now() - 600,
-                is_favorite: self.favorites.contains(&REPEATER),
-                ..Default::default()
-            }),
         ];
-        out.extend(self.crowd.iter().cloned().map(V::NodeInfo));
+        // The nodes it sees, each as it keeps it.
+        out.extend(self.nodes.iter().map(|peer| {
+            V::NodeInfo(pb::NodeInfo {
+                is_favorite: self.favorites.contains(&peer.num()),
+                ..peer.info.clone()
+            })
+        }));
         // The contacts added to it, as nodes not heard yet.
         out.extend(self.contacts.iter().map(|(num, user)| {
             V::NodeInfo(pb::NodeInfo {

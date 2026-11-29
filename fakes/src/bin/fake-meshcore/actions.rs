@@ -25,7 +25,7 @@ pub const ACTIONS: &[Action] = &[
     },
     Action {
         name: "dm",
-        help: "Ana writes to the radio directly.",
+        help: "The first companion the radio keeps writes to it directly.",
         args: &[Arg::new("text", Kind::Text, "What she writes.")],
     },
     Action {
@@ -35,25 +35,13 @@ pub const ACTIONS: &[Action] = &[
     },
     Action {
         name: "dmreact",
-        help: "Ana reacts to the latest between her and the radio.",
+        help: "The first companion the radio keeps reacts to the latest between them.",
         args: &[Arg::new("emoji", Kind::Word, "The reaction.")],
     },
     Action {
         name: "post",
-        help: "Someone posts in Sala Coruña: Ana, or someone the radio does not know, by turns.",
+        help: "Someone posts in the first room the radio keeps: its first companion, or someone it does not know, by turns.",
         args: &[Arg::new("text", Kind::Text, "What they post.")],
-    },
-    Action {
-        name: "room",
-        help: "Sala Coruña listed but not found to log in to; saying nothing to a wrong password; \
-               or letting them in to read.",
-        args: &[Arg::new(
-            "room",
-            Kind::Choice {
-                values: &["missing", "strict", "open"],
-            },
-            "Missing, strict or open.",
-        )],
     },
     Action {
         name: "advert",
@@ -84,11 +72,6 @@ pub const ACTIONS: &[Action] = &[
         name: "trace",
         help: "Someone else's trace heard going by, raw, along Monte, Torre and Monte again.",
         args: &[],
-    },
-    Action {
-        name: "answers",
-        help: "Whether pings come back and requests are answered.",
-        args: &[Arg::new("answers", ON_OFF, "On or off.")],
     },
     Action {
         name: "busy",

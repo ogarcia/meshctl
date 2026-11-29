@@ -102,11 +102,6 @@ fn place(index: u32) -> Option<(i32, i32)> {
     Some(((lat * 1e7).round() as i32, (lon * 1e7).round() as i32))
 }
 
-/// Whether a node is one of the crowd's.
-pub fn generated(num: u32) -> bool {
-    (FIRST..FIRST + MOST).contains(&num)
-}
-
 /// The crowd's nodes, `count` of them, up to `MOST`.
 pub fn crowd(count: u32) -> Vec<pb::NodeInfo> {
     let heard_now = now();

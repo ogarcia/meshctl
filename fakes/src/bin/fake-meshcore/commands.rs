@@ -11,7 +11,7 @@ use crate::frames::{
 };
 use crate::nodes::{console, node_neighbours, node_series, node_status, node_telemetry, room_sync};
 use crate::radio::{
-    Contact, Event, GPS_AT, MAX_CONTACTS, ME, REPEAT_FREQUENCIES, Radio, SendScope, key,
+    Contact, Event, GPS_AT, MAX_CONTACTS, ME, REPEAT_FREQUENCIES, Radio, SendScope, Ways, key,
 };
 use meshctl_core::meshcore::raw;
 use meshctl_fakes::{now, random};
@@ -46,14 +46,12 @@ pub fn answer(
             if data.first() == Some(&1) {
                 return console(&mut radio, data, events);
             }
-            // To Ana: kept, for her to react to.
+            // Kept with whoever it is to, for them to react to.
             if let (Some(at), Some(prefix), Some(text)) =
                 (u32_in(data, 2), data.get(6..12), data.get(12..))
-                && radio
-                    .contact_named("Ana")
-                    .is_some_and(|ana| &ana.key[..6] == prefix)
+                && let Some(to) = radio.contacts.iter_mut().find(|c| &c.key[..6] == prefix)
             {
-                radio.with_ana = Some((String::from_utf8_lossy(text).into_owned(), at));
+                to.ways.said = Some((String::from_utf8_lossy(text).into_owned(), at));
             }
             let Some(prefix) = data.get(6..12) else {
                 return vec![vec![0x01, 2]];
@@ -72,15 +70,18 @@ pub fn answer(
             let mut sent = vec![0x06, 0];
             sent.extend(tag);
             sent.extend(8_000u32.to_le_bytes());
-            // To Sala Coruña: a post, taken and acknowledged only from one
-            // let in to write; from any other, not even acknowledged.
-            if to.name == "Sala Coruña" {
-                if radio.room_access.is_some_and(|acl| acl >= 2)
+            // To a room: a post, taken and acknowledged only from one let in
+            // to write; from any other, not even acknowledged.
+            if to.kind == 3 {
+                if to.ways.answers
+                    && to.ways.login.is_some_and(|acl| acl >= 2)
                     && let (Some(at), Some(text)) = (u32_in(data, 2), data.get(12..))
                 {
                     let text = String::from_utf8_lossy(text).into_owned();
-                    meshctl_fakes::say!("posted to the room: {text}");
-                    radio.room_posts.push((key_prefix(&ME), text, at));
+                    meshctl_fakes::say!("posted to {}: {text}", to.name);
+                    if let Some(room) = radio.keyed(&to.key) {
+                        room.ways.posts.push((key_prefix(&ME), text, at));
+                    }
                     let events = events.clone();
                     tokio::spawn(async move {
                         tokio::time::sleep(Duration::from_millis(900)).await;
@@ -93,9 +94,9 @@ pub fn answer(
                 }
                 return vec![sent];
             }
-            // Delivered after a moment, and now and then answered; with
-            // answers off, never acknowledged.
-            if !radio.answers {
+            // Delivered after a moment, and now and then answered; to one
+            // that does not answer, never acknowledged.
+            if !to.ways.answers {
                 return vec![sent];
             }
             let events = events.clone();
@@ -117,10 +118,12 @@ pub fn answer(
             });
             vec![sent]
         }
-        // SEND_LOGIN: a key, then a password. Sala Coruña takes `admin` as
-        // its admin's and `sala` as its guests', and lets in to read any
-        // other unless strict, when it says nothing; then sends the posts
-        // the radio does not have. Any other node answers no.
+        // SEND_LOGIN: a key, then a password. A room takes its admin's and
+        // its guests' passwords, and lets in to read any other unless strict,
+        // when it says nothing; then sends the posts the radio does not
+        // have. A repeater or a sensor takes its admin's, and its guests' (by
+        // default none) as a guest's. Any other node answers no; one that
+        // does not answer, nothing.
         0x1a => {
             let Some(key) = key_in(data) else {
                 return error(6);
@@ -128,7 +131,7 @@ pub fn answer(
             let Some(to) = radio
                 .contacts
                 .iter()
-                .find(|c| c.key == key && !(radio.room_missing && c.name == "Sala Coruña"))
+                .find(|c| c.key == key && !c.ways.missing)
                 .cloned()
             else {
                 return error(2);
@@ -139,18 +142,21 @@ pub fn answer(
             let mut sent = vec![0x06, u8::from(to.path_len < 0)];
             sent.extend(tag);
             sent.extend(4_000u32.to_le_bytes());
-            let room = to.name == "Sala Coruña";
-            // A repeater or a sensor takes `admin` as its admin's password,
-            // and no password as a guest's, as one with no guest password set
-            // does; to any other it says nothing.
+            let room = to.kind == 3;
             let repeater = matches!(to.kind, 2 | 4);
-            let acl = match password.as_str() {
-                "admin" if room || repeater => Some(3),
-                "sala" if room => Some(2),
-                _ if room && !radio.room_strict => Some(0),
-                "" if repeater => Some(0),
-                _ if room || repeater => None,
-                _ => Some(0xff),
+            let ways = &to.ways;
+            let acl = if !ways.answers {
+                None
+            } else if (room || repeater) && password == ways.admin_password {
+                Some(3)
+            } else if room && !ways.guest_password.is_empty() && password == ways.guest_password {
+                Some(2)
+            } else if (room && !ways.strict) || (repeater && password == ways.guest_password) {
+                Some(0)
+            } else if room || repeater {
+                None
+            } else {
+                Some(0xff)
             };
             let clock = radio.clock();
             let events = events.clone();
@@ -165,13 +171,10 @@ pub fn answer(
                     });
                 }
                 Some(acl) => {
-                    let waiting = if room {
-                        radio.room_access = Some(acl);
-                        room_sync(&mut radio)
-                    } else {
-                        radio.logins.insert(to.name.clone(), acl);
-                        0
-                    };
+                    if let Some(logged) = radio.keyed(&key) {
+                        logged.ways.login = Some(acl);
+                    }
+                    let waiting = if room { room_sync(&mut radio, &key) } else { 0 };
                     tokio::spawn(async move {
                         tokio::time::sleep(Duration::from_millis(900)).await;
                         let mut taken = vec![0x85, u8::from(acl == 3)];
@@ -228,19 +231,16 @@ pub fn answer(
             }
             if regions && !flood && matches!(to.kind, 2 | 3) {
                 let events = events.clone();
-                // Each its own: the room only scoped, the tower on time.
-                let (said, behind): (&[u8], u32) = match to.name.as_str() {
-                    "Sala Coruña" => (b"coruna,galicia,", 86_400 * 3),
-                    "Repetidor Torre" => (b"*,galicia,", 0),
-                    _ => (b"*,europe,galicia", 86_400 * 900),
-                };
+                // Each its own, and its clock as far behind as it is.
+                let said = to.ways.regions.clone().into_bytes();
+                let behind = to.ways.behind;
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(600 + random(1_200))).await;
                     let mut answer = vec![0x8c, 0];
                     answer.extend(tag);
                     // A repeater's clock, behind as real ones often are.
                     answer.extend((now() - behind).to_le_bytes());
-                    answer.extend(said);
+                    answer.extend(&said);
                     answer.extend([0; 4]);
                     let _ = events.send(Event::Push(answer));
                 });
@@ -289,14 +289,10 @@ pub fn answer(
             let mut sent = vec![0x06, u8::from(to.path_len < 0)];
             sent.extend(tag);
             sent.extend(3_000u32.to_le_bytes());
-            let acl = if to.name == "Sala Coruña" {
-                radio.room_access
-            } else {
-                radio.logins.get(&to.name).copied()
-            };
+            let acl = to.ways.login;
             let what = data.get(32).copied().unwrap_or(0);
             meshctl_fakes::say!("request {what:#04x} to {:?}, logged in as {acl:?}", to.name);
-            let answer = match (acl.filter(|_| radio.answers), what) {
+            let answer = match (acl.filter(|_| to.ways.answers), what) {
                 (None, _) => None,
                 (Some(_), 0x01) => Some(node_status(&to, to.kind == 3)),
                 (Some(acl), 0x03) => Some(node_telemetry(acl == 3)),
@@ -311,10 +307,13 @@ pub fn answer(
                 }
                 (Some(3), 0x05) => {
                     let mut list = Vec::new();
+                    // The radio, its admin, and a companion it keeps, a guest.
                     list.extend(&ME[..6]);
                     list.push(3);
-                    list.extend(&self::key(0x41)[..6]);
-                    list.push(0);
+                    if let Some(guest) = radio.first_of_kind(1) {
+                        list.extend(&radio.contacts[guest].key[..6]);
+                        list.push(0);
+                    }
                     Some(list)
                 }
                 _ => None,
@@ -341,9 +340,10 @@ pub fn answer(
             let Some(key) = data.get(1..).and_then(key_in) else {
                 return error(6);
             };
-            if !radio.contacts.iter().any(|c| c.key == key) {
+            let Some(sought) = radio.contacts.iter().find(|c| c.key == key) else {
                 return error(2);
-            }
+            };
+            let answers = sought.ways.answers;
             let tag: [u8; 4] = u32::try_from(random(u64::from(u32::MAX)))
                 .unwrap_or(1)
                 .to_le_bytes();
@@ -351,7 +351,7 @@ pub fn answer(
             sent.extend(tag);
             sent.extend(4_000u32.to_le_bytes());
             meshctl_fakes::say!("path discovery to {:02x?}", &key[..4]);
-            if radio.answers {
+            if answers {
                 let events = events.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(1_500 + random(1_000))).await;
@@ -384,8 +384,8 @@ pub fn answer(
                 && radio
                     .contacts
                     .iter()
-                    .any(|c| c.path_len == 0 && c.key[..size] == path[..]);
-            let back = radio.answers && (pinged || hops >= 3 && hops % 2 == 1);
+                    .any(|c| c.path_len == 0 && c.ways.answers && c.key[..size] == path[..]);
+            let back = pinged || hops >= 3 && hops % 2 == 1;
             meshctl_fakes::say!(
                 "trace along {path:02x?}, {}",
                 if back { "back" } else { "lost" }
@@ -806,6 +806,12 @@ pub fn answer(
                 lat: i32_in(data, 135).unwrap_or(0),
                 lon: i32_in(data, 139).unwrap_or(0),
                 last_modified: u32_in(data, 143).unwrap_or(at),
+                // As it behaved, if kept already; as its kind does, if new.
+                ways: radio
+                    .contacts
+                    .iter()
+                    .find(|c| c.key == key)
+                    .map_or_else(|| Ways::of_kind(data[32]), |c| c.ways.clone()),
             };
             meshctl_fakes::say!(
                 "contact {:?} kept{}",

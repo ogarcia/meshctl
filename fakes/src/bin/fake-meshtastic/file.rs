@@ -77,6 +77,9 @@ pub struct Fake {
     /// an action, as the API takes it, `action` its name.
     #[serde(default)]
     pub start: Vec<toml::Table>,
+    /// The nodes it sees, `[[fake.node]]` each, in place of those it sees
+    /// when told none; `node = []`, none.
+    pub node: Option<Vec<crate::nodes::Given>>,
 }
 
 impl NodeFile {
@@ -125,6 +128,9 @@ impl NodeFile {
             let model = pb::HardwareModel::from_str_name(model)
                 .ok_or_else(|| format!("fake.hw_model: no such model: {model}"))?;
             radio.owner.hw_model = model as i32;
+        }
+        if let Some(nodes) = &self.fake.node {
+            crate::nodes::from_file(radio, nodes)?;
         }
         if let Some(firmware) = &self.fake.firmware {
             radio.firmware.clone_from(firmware);
@@ -182,6 +188,17 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
         fake.insert("hw_model".into(), model.as_str_name().into());
     }
     fake.insert("firmware".into(), radio.firmware.clone().into());
+    // Its nodes, but the crowd's, which the scenario makes again.
+    fake.insert(
+        "node".into(),
+        radio
+            .nodes
+            .iter()
+            .filter(|peer| peer.origin == crate::behaviour::Origin::Made)
+            .map(|peer| crate::nodes::given(radio, peer))
+            .collect::<Vec<_>>()
+            .into(),
+    );
     file.insert("fake".into(), Value::Object(fake));
     Value::Object(file)
 }
@@ -479,8 +496,11 @@ firmware = "2.7.15"
         let file: NodeFile = toml::from_str(text).unwrap();
         let start =
             meshctl_fakes::actions::lines(crate::actions::ACTIONS, &file.fake.start).unwrap();
-        assert_eq!(start.len(), 2);
+        assert_eq!(start.len(), 1);
         assert_eq!(radio.owner.short_name, "LAB1");
+        assert_eq!(radio.nodes.len(), 2);
+        assert!(radio.nodes[0].admin);
+        assert_eq!(radio.nodes[1].answers, crate::behaviour::Answers::Never);
         assert_eq!(radio.channels[&1].settings.as_ref().unwrap().name, "Lab");
         assert_eq!(radio.firmware, "2.7.15.fake");
     }

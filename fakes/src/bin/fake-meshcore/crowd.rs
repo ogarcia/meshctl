@@ -6,7 +6,7 @@
 //! full. Made the same for the same number, so that what is seen once is
 //! seen again.
 
-use crate::radio::Contact;
+use crate::radio::{Contact, Ways};
 
 /// Where the crowd is about: A Coruña, where the rest of its mesh is.
 const CENTRE: (f64, f64) = (43.37, -8.40);
@@ -109,6 +109,11 @@ pub fn crowd(count: u32, at: u32) -> Vec<Contact> {
                 // Changed when last heard, as the firmware marks it: what
                 // meshctl takes for when it was heard.
                 last_modified: heard,
+                // Heard, all of them, but none answers.
+                ways: Ways {
+                    answers: false,
+                    ..Ways::of_kind(kind)
+                },
             }
         })
         .collect()

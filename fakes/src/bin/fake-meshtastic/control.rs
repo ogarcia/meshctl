@@ -4,7 +4,7 @@
 //! The control port: lines that play what another app or the mesh would
 //! do to the radio.
 
-use crate::neighbour::{Answers, history};
+use crate::behaviour::{Answers, Origin, Peer, history};
 use crate::radio::{BROADCAST, Event, ME, NEIGHBOUR, REPEATER, Radio, fresh_id};
 use meshctl_fakes::{now, random};
 use meshctl_proto::meshtastic::{self as pb, MeshPacket, PortNum, mesh_packet};
@@ -331,14 +331,16 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
                 return format!("usage: crowd <nodes, up to {}>", crate::crowd::MOST);
             };
             let mut radio = radio.lock().unwrap();
-            // In place of the crowd before; the nodes made through the API
-            // stay.
-            radio
-                .crowd
-                .retain(|node| !crate::crowd::generated(node.num));
+            // In place of the crowd before; the nodes made stay.
+            radio.nodes.retain(|peer| peer.origin != Origin::Crowd);
             let crowd = crate::crowd::crowd(count);
             let told = crowd.len();
-            radio.crowd.extend(crowd);
+            // Heard, all of them, but none answers what it is asked.
+            radio.nodes.extend(crowd.into_iter().map(|info| Peer {
+                origin: Origin::Crowd,
+                answers: Answers::Never,
+                ..Peer::made(info)
+            }));
             drop(radio);
             let _ = events.send(Event::Drop);
             format!("a crowd of {told}; dropped to have them read")
@@ -634,38 +636,6 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
             });
             format!("{count} packets of the neighbour's last {hours} hours, on their way")
         }
-        Some("answers") => {
-            let answers = match words.next() {
-                Some("always") => Answers::Always,
-                Some("sometimes") => Answers::Sometimes,
-                Some("never") => Answers::Never,
-                _ => return "usage: answers always|sometimes|never".into(),
-            };
-            radio.lock().unwrap().answers = answers;
-            format!("the neighbour answers: {answers:?}")
-        }
-        Some("limits") => {
-            let limits = match words.next() {
-                Some("on") => true,
-                Some("off") => false,
-                _ => return "usage: limits on|off".into(),
-            };
-            let mut radio = radio.lock().unwrap();
-            radio.limits = limits;
-            radio.answered.clear();
-            format!("the neighbour keeps from answering too often: {limits}")
-        }
-        Some("firmware") => {
-            let old = match words.next() {
-                Some("old") => true,
-                Some("new") => false,
-                _ => return "usage: firmware old|new".into(),
-            };
-            radio.lock().unwrap().old_firmware = old;
-            format!("the neighbour's firmware has status messages: {}", !old)
-        }
-        // A Store & Forward router heard, as the firmware's beats on the
-        // mesh: its heartbeat, and its statistics, broadcast.
         Some("storeforward") => {
             use pb::store_and_forward::{Heartbeat, RequestResponse, Statistics, Variant};
             let said = [
@@ -715,15 +685,6 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
                 let _ = events.send(Event::Heard(packet));
             }
             "the repeater beats as a Store & Forward router, and tells its statistics".into()
-        }
-        Some("admin") => {
-            let allowed = match words.next() {
-                Some("allow") => true,
-                Some("deny") => false,
-                _ => return "usage: admin allow|deny".into(),
-            };
-            radio.lock().unwrap().admin_key = allowed;
-            format!("the neighbour takes the radio's key as an admin key: {allowed}")
         }
         _ => meshctl_fakes::actions::usage(crate::actions::ACTIONS),
     }

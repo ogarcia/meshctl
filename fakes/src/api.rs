@@ -59,8 +59,8 @@ pub trait Fake: Send + Sync + 'static {
     fn clear_channel(&self, slot: u8) -> Result<(), String>;
     /// How it is now.
     fn radio(&self) -> Value;
-    /// The nodes it knows, each with its `id` and its `origin`: `built_in`
-    /// (as its behaviour uses them, not to be changed) or another.
+    /// The nodes it knows, each with its `id`, its `origin` and how it
+    /// behaves.
     fn nodes(&self) -> Vec<Value>;
     /// What a node is made of, field by field, as `schema` says a file.
     fn node_schema(&self) -> Value;
@@ -290,9 +290,10 @@ async fn radio(State(fake): State<Shared>) -> Json<Value> {
 
 /// The nodes the radio knows
 ///
-/// Each with its `id` and its `origin`: `built_in`, as the radio's behaviour
-/// and its scenarios use them, not to be changed; `crowd`, of that
-/// scenario; `made`, through the API; on Meshtastic, `contact`, a client's.
+/// Each with its `id` and its `origin`: `made`, by the node's file, the API
+/// or as the radio starts; `crowd`, of that scenario; on Meshtastic,
+/// `contact`, a client's. And how it behaves: what it answers, its admin
+/// key or passwords, as `/nodes/schema` says. None is special.
 #[utoipa::path(get, path = "/nodes", tag = "nodes",
     responses((status = 200, body = Vec<Object>)))]
 async fn nodes(State(fake): State<Shared>) -> Json<Vec<Value>> {
@@ -362,7 +363,7 @@ async fn node_by_id(State(fake): State<Shared>, Path(id): Path<String>) -> Respo
     responses(
         (status = 204, description = "Changed"),
         (status = 404, description = "No such node", body = Error),
-        (status = 422, description = "Built in, or not a node, as said", body = Error),
+        (status = 422, description = "Not a node, as said", body = Error),
     ))]
 async fn change_node(
     State(fake): State<Shared>,
@@ -389,7 +390,7 @@ async fn change_node(
     responses(
         (status = 204, description = "Changed"),
         (status = 404, description = "No such node", body = Error),
-        (status = 422, description = "Built in, or not a node, as said", body = Error),
+        (status = 422, description = "Not a node, as said", body = Error),
     ))]
 async fn patch_seen_node(
     State(fake): State<Shared>,
@@ -451,7 +452,6 @@ async fn patch_seen_node(
     responses(
         (status = 204, description = "Forgotten"),
         (status = 404, description = "No such node", body = Error),
-        (status = 422, description = "Built in", body = Error),
     ))]
 async fn remove_node(State(fake): State<Shared>, Path(id): Path<String>) -> Response {
     match fake.remove_node(&id) {

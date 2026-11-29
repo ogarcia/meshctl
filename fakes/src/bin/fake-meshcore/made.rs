@@ -1,34 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! The contacts the radio keeps, as the API keeps them: Ana, the room, the
-//! repeaters and the sensor, built in, as the radio's behaviour and its
-//! scenarios use them; the crowd's; and those made through the API. Made
+//! The contacts the radio keeps, as its file and the API give them: who
+//! each is, how it is reached, and how it behaves, as its kind has it. None
+//! is special: a room is a room, a repeater a repeater, by its kind. Made
 //! or changed, a contact is told to the radio's clients as an advert is;
 //! gone, as the firmware tells them one deleted.
 
 use crate::file::hex;
-use crate::radio::{Contact, Event, MAX_CONTACTS, Radio};
+use crate::radio::{Contact, Event, MAX_CONTACTS, Radio, Ways};
 use meshctl_fakes::api::Refusal;
 use meshctl_fakes::now;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-/// The first bytes of the built-in contacts' keys: Ana, Monte, the room,
-/// the sensor, Torre.
-const BUILT_IN: [u8; 5] = [0x41, 0x52, 0x53, 0x54, 0x55];
 /// The first byte of the crowd's keys.
 const CROWD: u8 = 0xcc;
-/// The first byte of the keys of those made through the API.
+/// The first byte of the keys of those made without one.
 const MADE: u8 = 0xee;
 
 const KINDS: [&str; 4] = ["chat", "repeater", "room", "sensor"];
 
-/// A contact as the API is given it.
-#[derive(Debug, Default, Deserialize)]
+/// A contact as the file and the API give it.
+#[derive(Debug, Default, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Given {
+    /// Its key, in hex; one made up if not given.
+    pub id: Option<String>,
     pub name: Option<String>,
     /// `chat`, `repeater`, `room` or `sensor`.
     pub kind: Option<String>,
@@ -38,11 +37,26 @@ pub struct Given {
     pub lat: Option<f64>,
     pub lon: Option<f64>,
     pub favorite: Option<bool>,
+    /// Whether it answers: acknowledges, pings, requests, logins.
+    pub answers: Option<bool>,
+    /// Its admin's password: a repeater's, a room's, a sensor's.
+    pub admin_password: Option<String>,
+    /// Its guests' password: a room's to write; a repeater's or a sensor's
+    /// to come in as a guest, none if empty.
+    pub guest_password: Option<String>,
+    /// A room that says nothing to a wrong password.
+    pub strict: Option<bool>,
+    /// Listed but not found to log in to.
+    pub missing: Option<bool>,
 }
 
-/// What a contact made through the API is made of, field by field.
+/// What a contact is made of, field by field.
 pub fn schema() -> Value {
     let field = |key: &str, label: &str, kind: &str, default: Value| json!({"key": key, "label": label, "type": kind, "default": default, "secret": false, "repeated": false});
+    let bulk = |mut field: Value| {
+        field["bulk"] = true.into();
+        field
+    };
     let mut kind = field("kind", "Kind", "enum", json!("chat"));
     kind["values"] = json!(KINDS);
     let mut path = field(
@@ -53,24 +67,39 @@ pub fn schema() -> Value {
     );
     path["min"] = 0.into();
     path["max"] = 63.into();
-    // What many can be given at once: not their names, nor where they are.
-    let mut favorite = field("favorite", "Favourite", "boolean", json!(false));
-    for bulk in [&mut kind, &mut path, &mut favorite] {
-        bulk["bulk"] = true.into();
-    }
     json!({"fields": [
+        field("id", "Key, in hex (empty, one made up)", "string", json!("")),
         field("name", "Name", "string", json!("")),
-        kind,
-        path,
+        bulk(kind),
+        bulk(path),
         field("lat", "Latitude", "decimal", Value::Null),
         field("lon", "Longitude", "decimal", Value::Null),
-        favorite,
+        bulk(field("favorite", "Favourite", "boolean", json!(false))),
+        bulk(field("answers", "Answers: acknowledges, pings, requests, logins", "boolean", json!(true))),
+        field("admin_password", "Admin's password (a repeater, a room, a sensor)", "string", json!("")),
+        field("guest_password", "Guests' password (empty, none)", "string", json!("")),
+        bulk(field("strict", "A room that says nothing to a wrong password", "boolean", json!(false))),
+        bulk(field("missing", "Listed but not found to log in to", "boolean", json!(false))),
     ]})
 }
 
+/// A key from its hex.
+fn key_of(id: &str) -> Option<[u8; 32]> {
+    let id = id.trim().to_lowercase();
+    if id.len() != 64 {
+        return None;
+    }
+    let mut key = [0u8; 32];
+    for (byte, pair) in key.iter_mut().zip(id.as_bytes().chunks(2)) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(key)
+}
+
 impl Given {
-    /// A contact with this key, as this says it.
-    fn contact(&self, key: [u8; 32]) -> Result<Contact, String> {
+    /// A contact with this key, as this says it; what it does not say, as
+    /// its kind has it, or, changing one, as `before` had it.
+    fn contact(&self, key: [u8; 32], before: Option<&Ways>) -> Result<Contact, String> {
         let kind = match &self.kind {
             Some(name) => KINDS
                 .iter()
@@ -78,6 +107,7 @@ impl Given {
                 .ok_or_else(|| format!("kind: one of {}", KINDS.join(", ")))?,
             None => 0,
         };
+        let kind = u8::try_from(kind + 1).unwrap_or(1);
         let name = self
             .name
             .clone()
@@ -99,10 +129,22 @@ impl Given {
             (None, None) => (0, 0),
             _ => return Err("lat, lon: both, within -90 to 90 and -180 to 180, or none".into()),
         };
+        // What it did as the radio kept it (logged in, its posts), but what
+        // it is given anew.
+        let mut ways = before.cloned().unwrap_or_else(|| Ways::of_kind(kind));
+        let fresh = Ways::of_kind(kind);
+        ways.answers = self.answers.unwrap_or(fresh.answers);
+        ways.admin_password = self.admin_password.clone().unwrap_or(fresh.admin_password);
+        ways.guest_password = self.guest_password.clone().unwrap_or(fresh.guest_password);
+        ways.strict = self.strict.unwrap_or(false);
+        ways.missing = self.missing.unwrap_or(false);
+        if ways.regions.is_empty() {
+            ways.regions = fresh.regions;
+        }
         let at = now();
         Ok(Contact {
             key,
-            kind: u8::try_from(kind + 1).unwrap_or(1),
+            kind,
             flags: u8::from(self.favorite.unwrap_or(false)),
             path_len: self.path_len.unwrap_or(-1),
             name,
@@ -110,38 +152,52 @@ impl Given {
             lat,
             lon,
             last_modified: at,
+            ways,
         })
     }
 }
 
-/// What kind of contact a key is.
-fn kind(key: &[u8; 32]) -> &'static str {
-    match key[0] {
-        first if BUILT_IN.contains(&first) && *key == crate::radio::key(first) => "built_in",
-        CROWD => "crowd",
-        _ => "made",
-    }
+/// Where a contact comes from: the crowd's, or made.
+fn origin(key: &[u8; 32]) -> &'static str {
+    if key[0] == CROWD { "crowd" } else { "made" }
+}
+
+/// A contact as `/nodes` lists it, and, but `origin` and `last_advert`, as
+/// the file and the API give it.
+fn shown(contact: &Contact) -> Value {
+    let placed = contact.lat != 0 || contact.lon != 0;
+    json!({
+        "id": hex(&contact.key),
+        "origin": origin(&contact.key),
+        "name": contact.name,
+        "kind": KINDS.get(usize::from(contact.kind.max(1)) - 1).copied().unwrap_or("chat"),
+        "path_len": (contact.path_len >= 0).then_some(contact.path_len),
+        "lat": placed.then(|| f64::from(contact.lat) / 1e6),
+        "lon": placed.then(|| f64::from(contact.lon) / 1e6),
+        "favorite": contact.flags & 1 != 0,
+        "answers": contact.ways.answers,
+        "admin_password": contact.ways.admin_password,
+        "guest_password": contact.ways.guest_password,
+        "strict": contact.ways.strict,
+        "missing": contact.ways.missing,
+        "last_advert": contact.last_advert,
+    })
 }
 
 /// Every contact the radio keeps, as `/nodes` lists them.
 pub fn all(radio: &Radio) -> Vec<Value> {
-    radio
-        .contacts
-        .iter()
-        .map(|contact| {
-            json!({
-                "id": hex(&contact.key),
-                "origin": kind(&contact.key),
-                "name": contact.name,
-                "kind": KINDS.get(usize::from(contact.kind.max(1)) - 1).copied().unwrap_or("chat"),
-                "path_len": (contact.path_len >= 0).then_some(contact.path_len),
-                "lat": (contact.lat != 0 || contact.lon != 0).then(|| f64::from(contact.lat) / 1e6),
-                "lon": (contact.lat != 0 || contact.lon != 0).then(|| f64::from(contact.lon) / 1e6),
-                "favorite": contact.flags & 1 != 0,
-                "last_advert": contact.last_advert,
-            })
-        })
-        .collect()
+    radio.contacts.iter().map(shown).collect()
+}
+
+/// A contact as a file gives it again.
+pub fn given(contact: &Contact) -> Value {
+    let mut out = shown(contact);
+    if let Some(fields) = out.as_object_mut() {
+        fields.remove("origin");
+        fields.remove("last_advert");
+        fields.retain(|_, value| !value.is_null());
+    }
+    out
 }
 
 /// The contact an id names: its key in hex, or enough of its start to tell
@@ -171,6 +227,43 @@ fn advertised(key: &[u8; 32], events: &broadcast::Sender<Event>) {
     let _ = events.send(Event::Push(push));
 }
 
+/// The key a contact is given, or one made up, its first four bytes, its
+/// number, its own.
+fn key_for(radio: &Radio, given: &Given) -> Result<[u8; 32], String> {
+    if let Some(id) = &given.id {
+        let key = key_of(id).ok_or_else(|| format!("id: a key is 64 hex digits, not {id}"))?;
+        if radio.contacts.iter().any(|c| c.key[..4] == key[..4]) {
+            return Err(format!("id: {} is taken", hex(&key[..4])));
+        }
+        return Ok(key);
+    }
+    let mut key = crate::radio::key(MADE);
+    let mut serial = u32::try_from(radio.contacts.len()).unwrap_or(0);
+    loop {
+        key[1..5].copy_from_slice(&serial.to_be_bytes());
+        if !radio.contacts.iter().any(|c| c.key[..4] == key[..4]) {
+            return Ok(key);
+        }
+        serial += 1;
+    }
+}
+
+/// The contacts a file gives, in place of those the radio keeps.
+pub fn from_file(radio: &mut Radio, contacts: &[Given]) -> Result<(), String> {
+    if contacts.len() > usize::from(MAX_CONTACTS) {
+        return Err(format!("fake.node: {MAX_CONTACTS} at most"));
+    }
+    radio.contacts.clear();
+    for (at, given) in contacts.iter().enumerate() {
+        let key = key_for(radio, given).map_err(|why| format!("fake.node[{at}]: {why}"))?;
+        let contact = given
+            .contact(key, None)
+            .map_err(|why| format!("fake.node[{at}]: {why}"))?;
+        radio.contacts.push(contact);
+    }
+    Ok(())
+}
+
 /// Makes a contact; its id.
 pub fn add(
     radio: &mut Radio,
@@ -180,17 +273,8 @@ pub fn add(
     if radio.contacts.len() >= usize::from(MAX_CONTACTS) {
         return Err(format!("the radio is full: {MAX_CONTACTS} contacts"));
     }
-    let made = radio.contacts.iter().filter(|c| c.key[0] == MADE).count();
-    let mut key = crate::radio::key(MADE);
-    let mut serial = u32::try_from(made).unwrap_or(0);
-    loop {
-        key[1..5].copy_from_slice(&serial.to_be_bytes());
-        if !radio.contacts.iter().any(|c| c.key[..4] == key[..4]) {
-            break;
-        }
-        serial += 1;
-    }
-    let contact = given.contact(key)?;
+    let key = key_for(radio, given)?;
+    let contact = given.contact(key, None)?;
     radio.contacts.push(contact);
     advertised(&key, events);
     Ok(hex(&key))
@@ -205,12 +289,17 @@ pub fn change(
 ) -> Result<(), Refusal> {
     let at = find(radio, id)?;
     let key = radio.contacts[at].key;
-    if kind(&key) == "built_in" {
+    if let Some(id) = &given.id
+        && key_of(id) != Some(key)
+    {
         return Err(Refusal::Invalid(
-            "Ana, the room, the repeaters and the sensor are built in: the radio's behaviour uses them".into(),
+            "id: a contact's key does not change".into(),
         ));
     }
-    radio.contacts[at] = given.contact(key).map_err(Refusal::Invalid)?;
+    let before = radio.contacts[at].ways.clone();
+    radio.contacts[at] = given
+        .contact(key, Some(&before))
+        .map_err(Refusal::Invalid)?;
     advertised(&key, events);
     Ok(())
 }
@@ -222,13 +311,7 @@ pub fn remove(
     events: &broadcast::Sender<Event>,
 ) -> Result<(), Refusal> {
     let at = find(radio, id)?;
-    let key = radio.contacts[at].key;
-    if kind(&key) == "built_in" {
-        return Err(Refusal::Invalid(
-            "Ana, the room, the repeaters and the sensor are built in: the radio's behaviour uses them".into(),
-        ));
-    }
-    radio.contacts.remove(at);
+    let key = radio.contacts.remove(at).key;
     let mut deleted = vec![0x8f];
     deleted.extend(key);
     let _ = events.send(Event::Push(deleted));
@@ -249,6 +332,7 @@ mod tests {
             path_len: Some(1),
             lat: Some(43.36),
             lon: Some(-8.41),
+            admin_password: Some("clave".into()),
             ..Given::default()
         };
         let id = add(&mut radio, &given, &events).unwrap();
@@ -257,6 +341,7 @@ mod tests {
         let contact = listed.iter().find(|c| c["id"] == id.as_str()).unwrap();
         assert_eq!(contact["origin"], "made");
         assert_eq!(contact["kind"], "repeater");
+        assert_eq!(contact["admin_password"], "clave");
         // Found by enough of its key.
         let renamed = Given {
             name: Some("Otro".into()),
@@ -276,16 +361,32 @@ mod tests {
             remove(&mut radio, &id, &events),
             Err(Refusal::NotFound(_))
         ));
+        // None is special: Ana goes as any other.
         let ana = hex(&crate::radio::key(0x41));
-        assert!(matches!(
-            remove(&mut radio, &ana, &events),
-            Err(Refusal::Invalid(_))
-        ));
+        remove(&mut radio, &ana, &events).unwrap();
+    }
+
+    #[test]
+    fn a_room_made_is_a_room() {
+        let mut radio = Radio::new();
+        let (events, _told) = broadcast::channel(16);
+        let given = Given {
+            name: Some("Sala nueva".into()),
+            kind: Some("room".into()),
+            ..Given::default()
+        };
+        let id = add(&mut radio, &given, &events).unwrap();
+        let room = all(&radio)
+            .into_iter()
+            .find(|c| c["id"] == id.as_str())
+            .unwrap();
+        assert_eq!(room["admin_password"], "admin");
+        assert_eq!(room["guest_password"], "guest");
     }
 
     #[test]
     fn what_a_contact_is_given_wrong_is_said() {
-        let wrong = |given: Given| given.contact([1; 32]).unwrap_err();
+        let wrong = |given: Given| given.contact([1; 32], None).unwrap_err();
         assert!(
             wrong(Given {
                 kind: Some("toaster".into()),

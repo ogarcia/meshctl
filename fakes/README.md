@@ -72,12 +72,10 @@ link), and its file as JSON for what the forms do not hold.
   secret), for a form to be made of it: a Meshtastic radio's from the
   protobufs, so that it follows them.
 - **`/radio`** is how it is besides what it is set to: its clients, how
-  many nodes it knows, how its neighbours answer, its battery.
-- **`/nodes`** are the nodes it sees, each with its `origin`: `built_in`
-  (the neighbour and the repeater; Ana, the room, the repeaters and the
-  sensor), which its behaviour and scenarios use and are not to be
-  changed; `crowd`; `made`, through the API; on Meshtastic, `contact`, a
-  client's. `POST /nodes` makes one, and on `/nodes/{id}`, `PUT` has one be
+  many nodes it knows, its battery.
+- **`/nodes`** are the nodes it sees, each with its `origin` (`made`, by
+  its file, the API or as it starts; `crowd`; on Meshtastic, `contact`, a
+  client's) and how it behaves (see [Its nodes](#its-nodes)). `POST /nodes` makes one, and on `/nodes/{id}`, `PUT` has one be
   wholly as given, `PATCH` changes only what it is given (`null` takes a
   field away) and `DELETE` forgets one, as `/nodes/schema` says a node;
   it marks `bulk` the fields many can be given at once. Made
@@ -93,24 +91,15 @@ configuration and every module the protobufs know, answers admin requests
 with a passkey, and takes in what it is told to change, so that reading it
 back shows it.
 
-Its mesh:
-
-- **Fake neighbour** (`NBR`, `!0badcafe`), a router heard directly, answers
-  what it is asked for after a few seconds: who it is, where, its device
-  telemetry, environment and local stats (it has no power sensors, so
-  `NO_RESPONSE` to that), its neighbours, and traceroutes. As a node does,
-  it keeps from answering its node info more than once a minute, and its
-  position or neighbours once in three.
-- **Fake repeater** (`RPT`, `!0dec0de5`), further away, takes no messages.
-
-Administered over the mesh, the neighbour keeps its own list of nodes as
-the firmware does: a contact sent to it a favourite but on a Client Base;
-a favourite, or anything but a block, only of a node it knows.
+Told no nodes, it sees two: **Fake neighbour** (`NBR`, `!0badcafe`), a
+router heard directly, which answers and takes the radio's key; and **Fake
+repeater** (`RPT`, `!0dec0de5`), two hops away, which reads no messages and
+answers nothing. Neither is special (see [Its nodes](#its-nodes)).
 
 As the firmware does, the radio drops positions and telemetry sent within
 10 seconds of the last, waypoints within 10 too, traceroutes within 30 and
-texts within 2. Admin requests to any node but the neighbour go unanswered:
-the radio gives up on them after two seconds.
+texts within 2. Admin requests to a node it does not see, or one that does
+not answer, go unanswered: the radio gives up on them after two seconds.
 
 | Action | What happens |
 | --- | --- |
@@ -130,10 +119,6 @@ the radio gives up on them after two seconds.
 | `unwaypoint <id>` | A waypoint, by its id in hex, deleted for everyone by whoever shared it: sent again, expired. |
 | `history <hours>` | The neighbour's telemetry and signal over the last so many hours, as heard then, for charts to show. |
 | `storeforward` | The repeater heard as a Store & Forward router: its heartbeat, every 15 minutes and the main one, and its statistics, broadcast. |
-| `answers always\|sometimes\|never` | How the neighbour answers. Always is within one to six seconds; sometimes, four times in ten not at all and otherwise within up to 26 seconds. |
-| `limits on\|off` | Whether the neighbour keeps from answering too often. |
-| `admin allow\|deny` | Whether the neighbour takes the radio's key as an admin key. Allowed, it answers admin requests sealed to it with its settings, the radio's own as they were but for who it is, after a few seconds, and takes changes to them, with the passkey it gave out; denied, it says the key is not one of its own, as the firmware does. |
-| `firmware old\|new` | Whether the neighbour's firmware is one from before status messages: old, asked for its own as its admin, it answers nothing, as such a firmware does. |
 | `drop` | The link to every client drops, which reads it all anew. |
 
 ## fake-meshcore
@@ -153,35 +138,62 @@ flood scope are kept as the firmware keeps them. It has a GPS, off at first:
 on, it says it is at the Tower of Hercules, whatever it was told, until it
 is off again.
 
-Its contacts, around A Coruña:
-
-- **Ana**, a companion. After a direct message to her, the radio says it was
-  delivered, and now and then she answers.
-- **Sala Coruña**, a room. It takes `admin` as its admin's password and
-  `sala` as its guests'; after a login it sends the posts the radio does not
-  have, and takes the radio's own only if it was let in to write.
-- **Repetidor Monte** and **Repetidor Torre**, repeaters. They take `admin`
-  as their admin's password and none as a guest's, and say nothing to any
-  other; logged in, their console answers.
-- **Sensor Faro**, a sensor.
+Told no contacts, it keeps five, around A Coruña: **Ana**, a companion;
+**Repetidor Monte** and **Repetidor Torre**, repeaters; **Sala Coruña**, a
+room with posts of its own, `sala` its guests' password; and **Sensor
+Faro**, a sensor. None is special (see [Its nodes](#its-nodes)).
 
 | Action | What happens |
 | --- | --- |
 | `hear <slot> [<name>\|]<text>` | Someone writes that on a channel, as MeshCore clients do, `NAME: text`: the one named, or anyone. |
-| `dm <text>` | Ana writes to the radio directly. |
+| `dm <text>` | The first companion it keeps writes to the radio directly. |
 | `react <slot> <emoji>` | Someone reacts to the latest said on a channel, as MeshCore One does. |
-| `dmreact <emoji>` | Ana reacts to the latest between her and the radio. |
-| `post <text>` | Someone posts in Sala Coruña: Ana, or someone the radio does not know, by turns; sent to the radio once logged in. |
-| `room missing` | The room is listed but not found to log in to, as a splitter in between may list a contact the radio no longer has. |
-| `room strict\|open` | The room says nothing to a wrong password, as one that lets nobody in to read; or lets them in to read again. |
+| `dmreact <emoji>` | The first companion it keeps reacts to the latest between them. |
+| `post <text>` | Someone posts in the first room it keeps: its first companion, or someone the radio does not know, by turns; sent to the radio once logged in. |
 | `advert [chat\|repeater\|room\|sensor]` | A node not known before advertises, a companion if no kind is given, flooded: one copy through Torre and Monte, another through Monte alone. With no way to it known, as the firmware adds it. The radio takes it as the firmware does: only told of, not added, if its kind is not added by itself or it is further than the hops allowed; added if there is room; in place of the contact changed longest ago, never a favourite, if full and allowed to overwrite one, saying that one is gone; and if not, told of, and the radio says it is full. |
 | `crowd <contacts>` | Many contacts, about A Coruña, as many as asked for and the radio has room for, up to its 350 in all: six in ten companions, a quarter repeaters, the rest sensors and rooms; one in ten nowhere; a path known to most; heard minutes, days, weeks or more than a month ago. The same for the same number. The link drops to have them read; `crowd 0`, none. |
 | `trace` | Someone else's trace heard going by, raw, along Monte, Torre and Monte again. |
-| `answers on\|off` | Whether pings come back and requests are answered. |
 | `busy <percent>` | The channel that much busier than it was, as the radio's airtime says, up to 95%; `busy 0`, as it was. |
 | `battery <millivolts>` | The radio's battery at that voltage, as it says when asked: 4200 or more, as on USB; under 2000, as with none it can measure. `random`, as it goes, a little different each time. |
 | `echoes on\|off` | Whether repeaters are heard passing on what the radio sends on a channel; off, as when none heard it. |
 | `drop` | The link to every client drops, which reads it all anew. |
+
+## Its nodes
+
+The nodes a radio sees, in its file's `[[fake.node]]` and through the API,
+are ordinary: none is special, and each behaves as it is set to. Told
+none, a radio sees its defaults; `node = []`, none at all.
+
+- **fake-meshtastic**: each node says who it is (`long_name`,
+  `short_name`, `hw_model`, `role`, `unmessagable`), how it is heard
+  (`hops_away`, `via_mqtt`, `snr`, where it is) and how it behaves:
+  - `answers`, `always`, `sometimes` or `never`, as a node reached, now and
+    then, or not at all: what it is asked for (who it is, where, its device
+    telemetry, environment and local stats, its neighbours, traceroutes
+    through the nodes nearer than it), direct messages acknowledged, admin
+    requests. Within one to six seconds; sometimes, four times in ten not at
+    all and otherwise within up to 26 seconds.
+  - `limits`: whether it keeps from answering its node info more than once
+    a minute, and its position or neighbours once in three, as a node does.
+  - `admin`: whether it takes the radio's key as an admin key. Then it
+    answers admin requests sealed to it with settings of its own, the
+    radio's as they were but for who it is, and takes changes to them with
+    the passkey it gave out, keeping its own list of nodes as the firmware
+    does; else it says the key is not one of its own.
+  - `firmware`, `new` or `old`: from before status messages, asked for its
+    own as its admin, it answers nothing.
+- **fake-meshcore**: each contact says who it is (`name`, `kind`), how it is
+  reached (`path_len`, where it is, `favorite`) and how it behaves, as its
+  kind has it: a **companion** acknowledges direct messages and now and
+  then answers; a **room** takes its `admin_password` and its
+  `guest_password` (to write), lets in to read with any other unless
+  `strict`, and after a login sends the posts the radio does not have; a
+  **repeater** or a **sensor** takes its `admin_password`, and its
+  `guest_password` (none, by default) as a guest's, and logged in as its
+  admin, its console answers. `answers` off, it does none of it; `missing`,
+  it is listed but not found to log in to, as behind a splitter.
+
+The scenarios do not count on any of them: what they need, they bring.
 
 ## A node's file
 
@@ -228,14 +240,15 @@ Each radio is a binary in `src/bin`, in modules:
 - **fake-meshtastic**: `radio` (what it is set to, and what it hands its
   clients), `file` (the node's file), `actions` (what can be done to it),
   `api` (it, as the API reaches it), `schema` (its file, field by field),
-  `nodes` (the nodes it sees, made and changed), `neighbour` (who it is
-  and how it answers), `crowd` (many nodes), `link` (its clients),
-  `control` (the actions done).
+  `nodes` (the nodes it sees, made and changed), `behaviour` (how each
+  answers what it is asked, and is administered), `crowd` (many nodes),
+  `link` (its clients), `control` (the actions done).
 - **fake-meshcore**: `radio` (what it has and is set to), `file` (the
   node's file), `actions` (what can be done to it), `api` (it, as the API
-  reaches it), `made` (its contacts, made and changed), `commands` (what it answers each command), `frames` (the
-  frames it sends, made, and what is read from those it gets), `nodes`
-  (Ana, the room, the repeaters and the sensor), `crowd` (many contacts),
+  reaches it), `made` (its contacts, made and changed), `commands` (what it
+  answers each command), `frames` (the frames it sends, made, and what is
+  read from those it gets), `nodes` (what its contacts do as their kind
+  has it: a room's posts, a repeater's console), `crowd` (many contacts),
   `link` (its clients), `control` (the actions done).
 
 ## What to know

@@ -192,15 +192,9 @@ impl Fake for Api {
             "name": radio.owner.long_name,
             "short_name": radio.owner.short_name,
             "position": position,
-            "crowd": radio.crowd.len(),
+            "nodes": radio.nodes.len(),
             "contacts": radio.contacts.len(),
             "favorites": radio.favorites.len(),
-            "neighbour": {
-                "answers": format!("{:?}", radio.answers).to_lowercase(),
-                "limits": radio.limits,
-                "admin_key": radio.admin_key,
-                "old_firmware": radio.old_firmware,
-            },
         })
     }
 

@@ -169,13 +169,7 @@ impl Fake for Api {
             "queued": radio.queued.len(),
             "busy": busy,
             "busy_secs": crate::control::busy_secs(&mut radio),
-            "answers": radio.answers,
             "echoes": radio.echoes,
-            "room": {
-                "strict": radio.room_strict,
-                "missing": radio.room_missing,
-                "logged_in": radio.room_access.is_some(),
-            },
         })
     }
 

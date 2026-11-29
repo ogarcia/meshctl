@@ -281,7 +281,6 @@
             <option value="made">Made here</option>
             <option value="crowd">The crowd's</option>
             <option value="contact">A client's contacts</option>
-            <option value="built_in">Built in</option>
           </select>
           <span class="gap"></span>
           <span class="said" id="nodes-said"></span>
@@ -631,7 +630,7 @@
       const nodePicker = picker({
         box: $("nodes"),
         idOf: (n) => n.id,
-        canPick: (n) => n.origin !== "built_in",
+        canPick: () => true,
         // Always there, so that the list does not move as the first is picked.
         onChange: (ids) => {
           $("node-selbar").classList.toggle("idle", !ids.length);
@@ -792,6 +791,10 @@
       async function nodeForm(node) {
         nodeSchema ??= await api("/nodes/schema");
         const controls = nodeSchema.fields.map((f) => control(f, node?.[f.key]));
+        // A node's number or key, its own for good once made.
+        for (const c of controls) {
+          if (node && c.field.key === "id") c.node.querySelector("input").readOnly = true;
+        }
         const status = el("span", { className: "said" });
         const form = $("seen-form");
         $("seen-title").textContent = node ? `Change ${node.long_name || node.name || node.id}` : "Add a node";

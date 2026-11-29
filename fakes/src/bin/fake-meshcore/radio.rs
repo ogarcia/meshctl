@@ -46,6 +46,62 @@ pub struct Contact {
     pub lat: i32,
     pub lon: i32,
     pub last_modified: u32,
+    /// How it behaves, as its kind has it.
+    pub ways: Ways,
+}
+
+/// How a contact behaves: whether it answers, and as its kind has it, its
+/// passwords, a room's posts, what the radio logged in to it as.
+#[derive(Debug, Clone, Default)]
+pub struct Ways {
+    /// Whether it answers: acknowledges, pings, requests, logins; as one
+    /// reached, or not.
+    pub answers: bool,
+    /// Its admin's password: a repeater's, a room's, a sensor's.
+    pub admin_password: String,
+    /// Its guests' password: a room's lets in to write; a repeater's or a
+    /// sensor's, in as a guest, none if empty.
+    pub guest_password: String,
+    /// A room that says nothing to a wrong password, rather than letting in
+    /// to read.
+    pub strict: bool,
+    /// Listed by the radio but not found to log in to, as when a splitter
+    /// in between keeps contacts of its own.
+    pub missing: bool,
+    /// What the radio logged in to it as, by its access list's bits.
+    pub login: Option<u8>,
+    /// A room's posts: who wrote each, by the first four bytes of their
+    /// key, what, and when by its clock.
+    pub posts: Vec<([u8; 4], String, u32)>,
+    /// The newest of a room's posts the radio has, as it tells the room on
+    /// logging in.
+    pub synced: u32,
+    /// The latest said between it and the radio, and when.
+    pub said: Option<(String, u32)>,
+    /// The regions a repeater or a room says it serves, and how far behind
+    /// its clock is.
+    pub regions: String,
+    pub behind: u32,
+}
+
+impl Ways {
+    /// As a contact of a kind behaves when nothing else is said: it answers;
+    /// a repeater, a room or a sensor takes `admin` as its admin's password,
+    /// a room `guest` as its guests'.
+    pub fn of_kind(kind: u8) -> Self {
+        let mut ways = Self {
+            answers: true,
+            ..Self::default()
+        };
+        if matches!(kind, 2..=4) {
+            ways.admin_password = "admin".into();
+            ways.regions = "*,galicia,".into();
+        }
+        if kind == 3 {
+            ways.guest_password = "guest".into();
+        }
+        ways
+    }
 }
 
 /// What the radio is set to, and what it holds.
@@ -79,29 +135,8 @@ pub struct Radio {
     pub send_scope: Option<SendScope>,
     /// The latest said on each channel, by whom, and by its sender's clock.
     pub said: std::collections::HashMap<u8, (String, String, u32)>,
-    /// The latest said between Ana and the radio, and when.
-    pub with_ana: Option<(String, u32)>,
     /// Whether repeaters are heard passing on what is sent on a channel.
     pub echoes: bool,
-    /// Whether pings come back and requests are answered.
-    pub answers: bool,
-    /// Sala Coruña's posts, its own among them: who wrote each, by the first
-    /// four bytes of their key, what, and when by its clock.
-    pub room_posts: Vec<([u8; 4], String, u32)>,
-    /// What the radio logged in to Sala Coruña as, by its access list's
-    /// bits; none until it does.
-    pub room_access: Option<u8>,
-    /// The newest of its posts the radio has, as it tells the room on
-    /// logging in, which sends it only those after.
-    pub room_synced: u32,
-    /// Whether the room lets in to read one with a wrong password, or does
-    /// not answer it.
-    pub room_strict: bool,
-    /// Whether the radio lists the room but does not find it to log in to,
-    /// as when a splitter in between keeps contacts of its own.
-    pub room_missing: bool,
-    /// What the radio logged in to each repeater as, by its name.
-    pub logins: std::collections::HashMap<String, u8>,
     /// Its clock, as an offset from the host's: it goes only forward.
     pub clock_offset: i64,
     /// When it started, for its uptime.
@@ -165,6 +200,7 @@ impl Radio {
             lat,
             lon,
             last_modified: at - 600,
+            ways: Ways::of_kind(kind),
         };
         let mut channels = vec![(String::new(), [0u8; 16]); usize::from(MAX_CHANNELS)];
         // Galicia's, as a radio there has them: the first after the preset
@@ -209,42 +245,12 @@ impl Radio {
             told: None,
             send_scope: None,
             said: std::collections::HashMap::new(),
-            with_ana: None,
             echoes: true,
-            answers: true,
-            room_posts: vec![
-                (
-                    key_prefix(&key(0x53)),
-                    "Bienvenidos a Sala Coruña".into(),
-                    at - 7200,
-                ),
-                (
-                    key_prefix(&key(0x41)),
-                    "¿Alguien para la quedada del sábado?".into(),
-                    at - 3600,
-                ),
-                (
-                    key_prefix(&key(0x77)),
-                    "Yo me apunto, llevo la antena nueva".into(),
-                    at - 1800,
-                ),
-            ],
-            room_access: None,
-            room_synced: 0,
-            room_strict: false,
-            room_missing: false,
-            logins: std::collections::HashMap::new(),
             clock_offset: -3600,
             started: at,
             busy: (0, at, 0),
             battery_mv: None,
-            contacts: vec![
-                contact(0x41, 1, 0, "Ana", 43_365_000, -8_405_000),
-                contact(0x52, 2, 1, "Repetidor Monte", 43_340_000, -8_380_000),
-                contact(0x53, 3, 2, "Sala Coruña", 43_370_000, -8_396_000),
-                contact(0x55, 2, 0, "Repetidor Torre", 43_386_000, -8_406_000),
-                contact(0x54, 4, -1, "Sensor Faro", 43_385_800, -8_406_400),
-            ],
+            contacts: defaults(at, contact),
             channels,
             queued: VecDeque::new(),
             adverts: 0,
@@ -258,7 +264,49 @@ impl Radio {
         u32::try_from(i64::from(now()) + self.clock_offset).unwrap_or(0)
     }
 
-    pub fn contact_named(&self, name: &str) -> Option<&Contact> {
-        self.contacts.iter().find(|c| c.name == name)
+    /// The first contact of a kind it keeps: 1 chat, 2 repeater, 3 room, 4
+    /// sensor.
+    pub fn first_of_kind(&self, kind: u8) -> Option<usize> {
+        self.contacts.iter().position(|c| c.kind == kind)
     }
+
+    /// A contact it keeps, by its key.
+    pub fn keyed(&mut self, key: &[u8; 32]) -> Option<&mut Contact> {
+        self.contacts.iter_mut().find(|c| c.key == *key)
+    }
+}
+
+/// The contacts a radio keeps when it is told none, around A Coruña: Ana, a
+/// companion; Monte and Torre, repeaters; Sala Coruña, a room with posts of
+/// its own; and a sensor. None is special: what each does is its kind's.
+fn defaults(at: u32, contact: impl Fn(u8, u8, i8, &str, i32, i32) -> Contact) -> Vec<Contact> {
+    let ana = contact(0x41, 1, 0, "Ana", 43_365_000, -8_405_000);
+    let mut monte = contact(0x52, 2, 1, "Repetidor Monte", 43_340_000, -8_380_000);
+    // Its clock far behind, as real ones often are, and regions of its own.
+    monte.ways.regions = "*,europe,galicia".into();
+    monte.ways.behind = 86_400 * 900;
+    let mut room = contact(0x53, 3, 2, "Sala Coruña", 43_370_000, -8_396_000);
+    room.ways.guest_password = "sala".into();
+    room.ways.regions = "coruna,galicia,".into();
+    room.ways.behind = 86_400 * 3;
+    room.ways.posts = vec![
+        (
+            key_prefix(&key(0x53)),
+            "Bienvenidos a Sala Coruña".into(),
+            at - 7200,
+        ),
+        (
+            key_prefix(&key(0x41)),
+            "¿Alguien para la quedada del sábado?".into(),
+            at - 3600,
+        ),
+        (
+            key_prefix(&key(0x77)),
+            "Yo me apunto, llevo la antena nueva".into(),
+            at - 1800,
+        ),
+    ];
+    let torre = contact(0x55, 2, 0, "Repetidor Torre", 43_386_000, -8_406_000);
+    let sensor = contact(0x54, 4, -1, "Sensor Faro", 43_385_800, -8_406_400);
+    vec![ana, monte, room, torre, sensor]
 }
