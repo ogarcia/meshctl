@@ -85,6 +85,9 @@ pub struct Peer {
     pub answered: BTreeMap<i32, Instant>,
     /// What it says of itself, its status message, if anything.
     pub status: Option<String>,
+    /// The way to it a traceroute finds, node by node, if fixed; if not,
+    /// the nearer nodes, as many as it is hops away.
+    pub route: Option<Vec<u32>>,
     /// The scenario's run that brought it, if one did.
     pub run: Option<u32>,
 }
@@ -102,6 +105,7 @@ impl Peer {
             settings: None,
             answered: BTreeMap::new(),
             status: None,
+            route: None,
             run: None,
         }
     }
@@ -702,23 +706,29 @@ impl Radio {
                 .encode_to_vec(),
             ),
             PortNum::TracerouteApp => {
-                // Its way there through as many nodes as it is hops away, the
-                // nearer first; made up if the radio sees none so near.
-                let mut relays: Vec<&Peer> = self
-                    .nodes
-                    .iter()
-                    .filter(|other| {
-                        other.num() != num && other.info.hops_away.is_some_and(|h| h < hops)
-                    })
-                    .collect();
-                relays.sort_by_key(|other| other.info.hops_away);
-                let mut route: Vec<u32> = relays.iter().map(|other| other.num()).collect();
-                route.truncate(hops as usize);
-                while route.len() < hops as usize {
-                    route.push(0x0dec_0d00 + route.len() as u32);
-                }
+                // Its way there as fixed; or through as many nodes as it is
+                // hops away, the nearer first, made up if the radio sees
+                // none so near.
+                let fixed = self.peer(num).and_then(|peer| peer.route.clone());
+                let route = fixed.unwrap_or_else(|| {
+                    let mut relays: Vec<&Peer> = self
+                        .nodes
+                        .iter()
+                        .filter(|other| {
+                            other.num() != num && other.info.hops_away.is_some_and(|h| h < hops)
+                        })
+                        .collect();
+                    relays.sort_by_key(|other| other.info.hops_away);
+                    let mut route: Vec<u32> = relays.iter().map(|other| other.num()).collect();
+                    route.truncate(hops as usize);
+                    while route.len() < hops as usize {
+                        route.push(0x0dec_0d00 + route.len() as u32);
+                    }
+                    route
+                });
+                let legs = u32::try_from(route.len()).unwrap_or(0);
                 let snrs = |base: f32| -> Vec<i32> {
-                    (0..=hops)
+                    (0..=legs)
                         .map(|_| ((base + random(40) as f32 / 10.0 - 2.0) * 4.0) as i32)
                         .collect()
                 };

@@ -132,6 +132,12 @@ pub enum Kind {
     Word,
     /// Text, spaces and all: only the last argument.
     Text,
+    /// A node the radio sees, by its id, as the line has it: the commands
+    /// take it by its id, short name or name.
+    Node,
+    /// Nodes it sees, by their ids, a space between: only the last
+    /// argument, as text is.
+    Nodes,
 }
 
 impl Arg {
@@ -207,9 +213,15 @@ impl Arg {
                 Value::Number(n) => Ok(n.to_string()),
                 _ => Err(wrong("a word, with no spaces")),
             },
-            Kind::Text => match value.as_str() {
+            Kind::Text | Kind::Nodes => match value.as_str() {
                 Some(text) if !text.contains('\n') => Ok(text.to_owned()),
                 _ => Err(wrong("text, on one line")),
+            },
+            Kind::Node => match value.as_str() {
+                Some(id) if !id.is_empty() && !id.contains(char::is_whitespace) => {
+                    Ok(id.to_owned())
+                }
+                _ => Err(wrong("a node, by its id")),
             },
         }
     }

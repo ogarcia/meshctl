@@ -227,14 +227,22 @@ pub fn control(
                 "a crowd of {told}, {all} contacts of {MAX_CONTACTS}; dropped to have them read"
             )
         }
-        // Someone else's trace heard, raw: along three hops, by two bytes
-        // of each, two of its hops gone; then the last.
+        // Someone else's trace heard, raw: along the repeaters given, three
+        // made up if none, by two bytes of each, all its hops but one gone;
+        // then the last.
         Some("trace") => {
+            let given: Option<Vec<[u8; 32]>> = words.map(crate::made::key_of).collect();
+            let Some(mut hops) = given else {
+                return "trace: the repeaters on the way, by their keys".into();
+            };
+            if hops.is_empty() {
+                hops = vec![key(0x52), key(0x55), key(0x52)];
+            }
             let tag = u32::try_from(random(u64::from(u32::MAX))).unwrap_or(7);
             let mut payload = tag.to_le_bytes().to_vec();
             payload.extend([0; 4]);
             payload.push(0x01);
-            for hop in [key(0x52), key(0x55), key(0x52)] {
+            for hop in &hops {
                 payload.extend(&hop[..2]);
             }
             let leg = |snrs: &[i8]| {
@@ -244,14 +252,19 @@ pub fn control(
                 packet.extend(&payload);
                 packet
             };
-            let _ = events.send(Event::Push(rx_log(7, -88, &leg(&[5, -3]))));
-            let last = leg(&[5, -3, 8]);
+            // An SNR heard at each hop, in dB, from -10 to 10 or so.
+            let snrs: Vec<i8> = hops
+                .iter()
+                .map(|_| i8::try_from(random(21)).unwrap_or(0) - 10)
+                .collect();
+            let _ = events.send(Event::Push(rx_log(7, -88, &leg(&snrs[..snrs.len() - 1]))));
+            let last = leg(&snrs);
             let events = events.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(700)).await;
                 let _ = events.send(Event::Push(rx_log(4, -97, &last)));
             });
-            "a trace goes by".into()
+            format!("a trace goes by, along {} repeaters", hops.len())
         }
         Some("drop") => {
             let _ = events.send(Event::Drop);

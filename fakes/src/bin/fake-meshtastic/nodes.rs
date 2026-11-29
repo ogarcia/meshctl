@@ -57,6 +57,9 @@ pub struct Given {
     pub firmware: Option<String>,
     /// What it says of itself, its status message.
     pub status: Option<String>,
+    /// The way to it a traceroute finds, node by node, by their ids; none,
+    /// the nearer nodes.
+    pub route: Option<Vec<String>>,
 }
 
 /// What a node is made of, field by field, as `/node/schema` says a file.
@@ -72,6 +75,10 @@ pub fn schema() -> Value {
         let mut out = field(key, label, "enum", json!(default));
         out["values"] = values.into();
         out
+    };
+    let repeated = |mut field: Value| {
+        field["repeated"] = true.into();
+        field
     };
     let bulk = |mut field: Value| {
         field["bulk"] = true.into();
@@ -104,6 +111,7 @@ pub fn schema() -> Value {
         bulk(field("admin", "Takes the radio's key as an admin key", "boolean", json!(false))),
         bulk(choice("firmware", "Firmware", words(&["new", "old"]), "new")),
         field("status", "Status message, what it says of itself", "string", json!("")),
+        repeated(field("route", "Route a traceroute finds, node ids in order (none, the nearer)", "string", json!([]))),
     ]})
 }
 
@@ -195,12 +203,25 @@ impl Given {
         if status.as_ref().is_some_and(|s| s.len() > 80) {
             return Err("status: 80 bytes at most".into());
         }
+        let route = match &self.route {
+            None => None,
+            Some(ids) if ids.is_empty() => None,
+            Some(ids) => Some(
+                ids.iter()
+                    .map(|id| number(id).ok_or_else(|| format!("route: {id}, not a node's id")))
+                    .collect::<Result<Vec<u32>, String>>()?,
+            ),
+        };
+        if route.as_ref().is_some_and(|route| route.len() > 7) {
+            return Err("route: seven nodes at most".into());
+        }
         Ok(Peer {
             answers,
             limits: self.limits.unwrap_or(true),
             admin: self.admin.unwrap_or(false),
             old_firmware,
             status,
+            route,
             ..Peer::made(info)
         })
     }
@@ -241,6 +262,16 @@ pub fn shown(radio: &Radio, peer: Option<&Peer>, info: &pb::NodeInfo, origin: &s
         out["admin"] = peer.admin.into();
         out["firmware"] = if peer.old_firmware { "old" } else { "new" }.into();
         out["status"] = peer.status.clone().into();
+        out["route"] = peer
+            .route
+            .as_ref()
+            .map(|route| {
+                route
+                    .iter()
+                    .map(|num| format!("!{num:08x}"))
+                    .collect::<Vec<_>>()
+            })
+            .into();
     }
     out
 }

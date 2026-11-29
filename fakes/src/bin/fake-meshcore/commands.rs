@@ -355,8 +355,9 @@ pub fn answer(
         // A contact heard straight whose hash is the path passes it back
         // with the SNR it heard the radio at; anything else, nothing.
         // SEND_PATH_DISCOVERY_REQ: flooded; the way found comes back after
-        // a while, there through Monte and Torre, back through Torre, by two
-        // bytes of each; none comes when answers are off.
+        // a while, there by the contact's route, through Monte and Torre if
+        // it has none, and back the other way round, by two bytes of each;
+        // none comes when answers are off.
         0x34 => {
             let Some(key) = data.get(1..).and_then(key_in) else {
                 return error(6);
@@ -365,6 +366,13 @@ pub fn answer(
                 return error(2);
             };
             let answers = sought.ways.answers;
+            // Its way as fixed, or through Monte and Torre; back, the
+            // other way round.
+            let there: Vec<[u8; 32]> = sought
+                .ways
+                .route
+                .clone()
+                .unwrap_or_else(|| vec![self::key(0x52), self::key(0x55)]);
             let tag: [u8; 4] = u32::try_from(random(u64::from(u32::MAX)))
                 .unwrap_or(1)
                 .to_le_bytes();
@@ -376,13 +384,17 @@ pub fn answer(
                 let events = events.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(1_500 + random(1_000))).await;
+                    // Each way its length, by two bytes a hop, and the hops.
                     let mut push = vec![0x8d, 0];
                     push.extend(&key[..6]);
-                    push.push(0x42);
-                    push.extend(&self::key(0x52)[..2]);
-                    push.extend(&self::key(0x55)[..2]);
-                    push.push(0x41);
-                    push.extend(&self::key(0x55)[..2]);
+                    push.push(0x40 | u8::try_from(there.len()).unwrap_or(0));
+                    for hop in &there {
+                        push.extend(&hop[..2]);
+                    }
+                    push.push(0x40 | u8::try_from(there.len()).unwrap_or(0));
+                    for hop in there.iter().rev() {
+                        push.extend(&hop[..2]);
+                    }
                     let _ = events.send(Event::Push(push));
                 });
             }

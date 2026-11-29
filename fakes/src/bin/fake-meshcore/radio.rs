@@ -82,6 +82,9 @@ pub struct Ways {
     /// its clock is.
     pub regions: String,
     pub behind: u32,
+    /// The way to it a path discovery finds, repeater by repeater, by their
+    /// keys, if fixed; if not, through Monte and Torre.
+    pub route: Option<Vec<[u8; 32]>>,
     /// The scenario's run that brought it, if one did.
     pub run: Option<u32>,
 }

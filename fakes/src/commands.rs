@@ -36,34 +36,16 @@ const COMMANDS: &[Command] = &[
         what: "a node reacts to the last message there",
     },
     Command {
-        name: "set",
-        usage: "set <nodes> <field>=<value>…",
-        what: "changes those nodes, only the fields given; null takes one away",
-    },
-    Command {
-        name: "add",
-        usage: "add <field>=<value>…",
-        what: "makes a node",
-    },
-    Command {
-        name: "forget",
-        usage: "forget <nodes>",
-        what: "forgets those nodes",
-    },
-    Command {
-        name: "nodes",
-        usage: "nodes [<nodes>]",
-        what: "the nodes, or those picked",
-    },
-    Command {
         name: "node",
-        usage: "node name <long> [<short>] | pos <lat> <lon> [<alt>] | <path>=<value>…",
-        what: "changes the node it is",
+        usage: "node <nodes> <field>=<value>… | add <field>=<value>… | forget <nodes> | list [<nodes>]",
+        what: "the nodes it sees: changes those picked (only the fields given; null takes one away), \
+               makes one, forgets or lists them",
     },
     Command {
         name: "radio",
-        usage: "radio <field>=<value>…",
-        what: "changes how it goes; null, left to wander",
+        usage: "radio name <long> [<short>] | pos <lat> <lon> [<alt>] | <field>=<value>…",
+        what: "the node it is: its names, where it is, how it goes (battery=55; null, left to \
+               wander) or any of its file (config.lora.hopLimit=5)",
     },
     Command {
         name: "clear",
@@ -87,7 +69,7 @@ const COMMANDS: &[Command] = &[
     },
 ];
 
-/// How nodes are picked, as `set`, `forget` and `nodes` take them.
+/// How nodes are picked, as `node` takes them.
 const PICKED: &str = "<nodes>: a node by its id, short name or name; a glob (C0*); \
                       a field:value (role:ROUTER, origin:crowd); or * for all";
 
@@ -329,20 +311,18 @@ pub fn run(fake: &dyn Fake, line: &str) -> Result<String, String> {
         "undo" => undo(fake, rest),
         "say" => say(fake, rest),
         "react" => react(fake, rest),
-        "set" => set(fake, rest),
-        "add" => {
-            let given = fields(rest, false)?;
-            fake.add_node(Value::Object(given))
-                .map(|id| format!("made {id}"))
-        }
-        "forget" => forget(fake, rest),
-        "nodes" => Ok(list(fake, rest)),
-        "node" => node(fake, rest),
-        "radio" => {
-            let given = fields(rest, false)?;
-            fake.change_radio(Value::Object(given))
-                .map(|()| "changed".into())
-        }
+        "node" => match rest {
+            [what, rest @ ..] if what == "add" => {
+                let given = routed(fake, fields(rest, false)?)?;
+                fake.add_node(Value::Object(given))
+                    .map(|id| format!("made {id}"))
+            }
+            [what, rest @ ..] if what == "forget" => forget(fake, rest),
+            [what, rest @ ..] if what == "list" => Ok(list(fake, rest)),
+            [] => Err("node <nodes> <field>=<value>… | add … | forget <nodes> | list".into()),
+            rest => set(fake, rest),
+        },
+        "radio" => radio(fake, rest),
         "clear" => {
             let [word] = rest else {
                 return Err("clear <chat>".into());
@@ -364,7 +344,7 @@ pub fn run(fake: &dyn Fake, line: &str) -> Result<String, String> {
         }
         name => {
             if let Some(command) = scenarios::find(fake.commands(), name) {
-                let line = written_line(command, rest)?;
+                let line = written_line(fake, command, rest)?;
                 // A run of its own, which nothing keeps: no undo.
                 Ok(fake.act(&line, scenarios::next_run()))
             } else if scenarios::find(fake.scenarios(), name).is_some() {
@@ -375,7 +355,7 @@ pub fn run(fake: &dyn Fake, line: &str) -> Result<String, String> {
         }
     }?;
     // Told as done, but what only shows.
-    if !matches!(first.as_str(), "help" | "nodes") {
+    if first != "help" && !(first == "node" && rest.first().is_some_and(|w| w == "list")) {
         crate::say!("command: {line} -> {said}");
     }
     Ok(said)
@@ -394,13 +374,30 @@ fn help(fake: &dyn Fake) -> String {
 
 /// The line `act` does for a scenario or a command of the radio's, given
 /// what it takes in order; or what is wrong with it.
-fn written_line(scenario: &Scenario, rest: &[String]) -> Result<String, String> {
+fn written_line(fake: &dyn Fake, scenario: &Scenario, rest: &[String]) -> Result<String, String> {
+    let last = |kind: Kind| matches!(kind, Kind::Text | Kind::Nodes);
     let mut given = Map::new();
     for (at, arg) in scenario.args.iter().enumerate() {
-        let raw = if matches!(arg.kind, Kind::Text) {
-            (at < rest.len()).then(|| rest[at..].join(" "))
-        } else {
-            rest.get(at).cloned()
+        let raw = match arg.kind {
+            Kind::Text => (at < rest.len()).then(|| rest[at..].join(" ")),
+            // Its nodes, each a word of its own, `via` in between if wished.
+            Kind::Nodes => (at < rest.len())
+                .then(|| {
+                    rest[at..]
+                        .iter()
+                        .filter(|w| *w != "via")
+                        .map(|w| {
+                            one(fake, w).map(|n| n["id"].as_str().unwrap_or_default().to_owned())
+                        })
+                        .collect::<Result<Vec<_>, _>>()
+                        .map(|ids| ids.join(" "))
+                })
+                .transpose()?,
+            Kind::Node => rest
+                .get(at)
+                .map(|w| one(fake, w).map(|n| n["id"].as_str().unwrap_or_default().to_owned()))
+                .transpose()?,
+            _ => rest.get(at).cloned(),
         };
         let Some(raw) = raw.filter(|raw| !raw.is_empty()) else {
             continue;
@@ -411,9 +408,7 @@ fn written_line(scenario: &Scenario, rest: &[String]) -> Result<String, String> 
         };
         given.insert(arg.name.to_owned(), typed);
     }
-    if rest.len() > scenario.args.len()
-        && !scenario.args.iter().any(|a| matches!(a.kind, Kind::Text))
-    {
+    if rest.len() > scenario.args.len() && !scenario.args.iter().any(|a| last(a.kind)) {
         return Err(format!("{}: takes {}", scenario.name, scenario.usage()));
     }
     scenario.line(&given)
@@ -421,7 +416,7 @@ fn written_line(scenario: &Scenario, rest: &[String]) -> Result<String, String> 
 
 /// A scenario, given what it takes in order, as the API sets it up.
 fn set_up(fake: &dyn Fake, scenario: &Scenario, rest: &[String]) -> Result<String, String> {
-    let line = written_line(scenario, rest)?;
+    let line = written_line(fake, scenario, rest)?;
     let (run, said) = scenarios::set_up(fake.scenarios(), &line, |line, run| fake.act(line, run));
     crate::say!("scenario: {line} -> {said}");
     Ok(match run {
@@ -512,11 +507,26 @@ fn react(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
     Ok(format!("{} reacted {emoji} in {id}", said.name))
 }
 
+/// A node's `route` as a line gives it, nodes by their names, by commas,
+/// as the API takes it: their ids.
+fn routed(fake: &dyn Fake, mut given: Map<String, Value>) -> Result<Map<String, Value>, String> {
+    if let Some(Value::String(route)) = given.get("route").cloned() {
+        let ids = route
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(|name| one(fake, name).map(|node| node["id"].clone()))
+            .collect::<Result<Vec<Value>, String>>()?;
+        given.insert("route".into(), Value::Array(ids));
+    }
+    Ok(given)
+}
+
 fn set(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
     let [picked, rest @ ..] = rest else {
-        return Err("set <nodes> <field>=<value>…".into());
+        return Err("node <nodes> <field>=<value>…".into());
     };
-    let given = fields(rest, false)?;
+    let given = routed(fake, fields(rest, false)?)?;
     let nodes = pick(fake, picked);
     if nodes.is_empty() {
         return Err(format!("no node {picked}"));
@@ -541,7 +551,7 @@ fn set(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
 
 fn forget(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
     let [picked] = rest else {
-        return Err("forget <nodes>".into());
+        return Err("node forget <nodes>".into());
     };
     let nodes = pick(fake, picked);
     if nodes.is_empty() {
@@ -567,7 +577,11 @@ fn list(fake: &dyn Fake, rest: &[String]) -> String {
                 .as_str()
                 .or(node["name"].as_str())
                 .unwrap_or_default();
-            format!("{} {name}", handle(node))
+            // Its short name, then its name; a name alone if it has none.
+            match node["short_name"].as_str() {
+                Some(_) => format!("{} {name}", handle(node)),
+                None => handle(node),
+            }
         })
         .collect();
     let more = nodes.len().saturating_sub(shown.len());
@@ -583,7 +597,9 @@ fn list(fake: &dyn Fake, rest: &[String]) -> String {
     )
 }
 
-fn node(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
+/// The node it is: its names, where it is, or fields, each of how it goes
+/// if its state has it, of its file if not, by its path.
+fn radio(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
     let file = match rest {
         [what, long, short @ ..] if what == "name" => {
             let mut file = Map::new();
@@ -605,7 +621,7 @@ fn node(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
             let (lat, lon, alt) = match numbers.as_slice() {
                 [lat, lon] => (*lat, *lon, None),
                 [lat, lon, alt] => (*lat, *lon, Some(*alt)),
-                _ => return Err("node pos <lat> <lon> [<alt>]".into()),
+                _ => return Err("radio pos <lat> <lon> [<alt>]".into()),
             };
             let mut place = Map::new();
             place.insert("lat".into(), lat.into());
@@ -621,7 +637,26 @@ fn node(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
                 place
             }
         }
-        given => fields(given, true)?,
+        given => {
+            // How it goes, as its state says, apart from its file.
+            let schema = fake.radio_schema();
+            let state: Vec<&str> = schema["fields"]
+                .as_array()
+                .map(|f| f.iter().filter_map(|f| f["key"].as_str()).collect())
+                .unwrap_or_default();
+            let (goes, file): (Vec<String>, Vec<String>) =
+                given.iter().cloned().partition(|word| {
+                    word.split_once('=')
+                        .is_some_and(|(key, _)| state.contains(&key))
+                });
+            if !goes.is_empty() {
+                fake.change_radio(Value::Object(fields(&goes, false)?))?;
+            }
+            if file.is_empty() {
+                return Ok("changed".into());
+            }
+            fields(&file, true)?
+        }
     };
     fake.change(Value::Object(file), false)
         .map(|()| "changed".into())
@@ -668,7 +703,7 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
             }
             ("run", [name, rest @ ..]) => {
                 if let Some(scenario) = scenarios::find(fake.scenarios(), name) {
-                    args(scenario, rest.len(), &mut options);
+                    args(fake, scenario, rest.len(), &mut options);
                 }
             }
             ("say" | "react" | "clear", []) => chats(fake, &mut options),
@@ -687,22 +722,26 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
                 options.push(("as".into(), "as <node>".into(), "who reacts".into()))
             }
             ("react", [_, _, r#as]) if r#as == "as" => nodes(fake, &mut options),
-            ("set" | "forget" | "nodes", []) => {
-                options.push(("*".into(), "*".into(), "every node".into()));
-                for origin in ["made", "crowd", "added"] {
-                    options.push((
-                        format!("origin:{origin}"),
-                        format!("origin:{origin}"),
-                        "those of that origin".into(),
-                    ));
-                }
-                nodes(fake, &mut options);
-                options.push(hint("<nodes>", PICKED));
-            }
-            ("set", [_, ..]) => keys(&fake.node_schema(), &partial, &mut options),
-            ("add", _) => keys(&fake.node_schema(), &partial, &mut options),
-            ("radio", _) => keys(&fake.radio_schema(), &partial, &mut options),
             ("node", []) => {
+                options.push((
+                    "add".into(),
+                    "add <field>=<value>…".into(),
+                    "makes a node".into(),
+                ));
+                options.push((
+                    "forget".into(),
+                    "forget <nodes>".into(),
+                    "forgets those".into(),
+                ));
+                options.push(("list".into(), "list [<nodes>]".into(), "lists them".into()));
+                picks(fake, &mut options);
+            }
+            ("node", [what]) if what == "forget" || what == "list" => picks(fake, &mut options),
+            ("node", [what, ..]) if what == "add" => {
+                keys(&fake.node_schema(), &partial, &mut options);
+            }
+            ("node", [_, ..]) => keys(&fake.node_schema(), &partial, &mut options),
+            ("radio", []) => {
                 options.push((
                     "name".into(),
                     "name <long> [<short>]".into(),
@@ -713,10 +752,14 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
                     "pos <lat> <lon> [<alt>]".into(),
                     "where it is".into(),
                 ));
+                keys(&fake.radio_schema(), &partial, &mut options);
                 options.push(hint(
                     "<path>=<value>",
                     "any of its file, as config.lora.hopLimit=5",
                 ));
+            }
+            ("radio", [what, ..]) if what != "name" && what != "pos" => {
+                keys(&fake.radio_schema(), &partial, &mut options);
             }
             ("undo", []) => {
                 for run in scenarios::runs().iter().rev() {
@@ -729,7 +772,7 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
             }
             (name, rest) => {
                 if let Some(command) = scenarios::find(fake.commands(), name) {
-                    args(command, rest.len(), &mut options);
+                    args(fake, command, rest.len(), &mut options);
                 }
             }
         },
@@ -760,8 +803,20 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
 
 /// What the argument there of a scenario or command takes: its slots or
 /// its words, or what it is.
-fn args(scenario: &Scenario, at: usize, options: &mut Vec<(String, String, String)>) {
-    let Some(arg) = scenario.args.get(at) else {
+fn args(
+    fake: &dyn Fake,
+    scenario: &Scenario,
+    at: usize,
+    options: &mut Vec<(String, String, String)>,
+) {
+    // Nodes, the last of them, go on as long as wished.
+    let arg = scenario.args.get(at).or_else(|| {
+        scenario
+            .args
+            .last()
+            .filter(|arg| matches!(arg.kind, Kind::Nodes))
+    });
+    let Some(arg) = arg else {
         return;
     };
     match arg.kind {
@@ -775,6 +830,7 @@ fn args(scenario: &Scenario, at: usize, options: &mut Vec<(String, String, Strin
                 options.push(((*v).into(), (*v).into(), arg.help.into()));
             }
         }
+        Kind::Node | Kind::Nodes => nodes(fake, options),
         _ => options.push((String::new(), format!("<{}>", arg.name), arg.help.into())),
     }
 }
@@ -797,6 +853,20 @@ fn chats(fake: &dyn Fake, options: &mut Vec<(String, String, String)>) {
             format!("{} messages", c["count"]),
         ));
     }
+}
+
+/// The ways nodes are picked: all, by origin, or one by one.
+fn picks(fake: &dyn Fake, options: &mut Vec<(String, String, String)>) {
+    options.push(("*".into(), "*".into(), "every node".into()));
+    for origin in ["made", "crowd", "added"] {
+        options.push((
+            format!("origin:{origin}"),
+            format!("origin:{origin}"),
+            "those of that origin".into(),
+        ));
+    }
+    nodes(fake, options);
+    options.push((String::new(), "<nodes>".into(), PICKED.into()));
 }
 
 /// The nodes, as a line names them, the first of them.

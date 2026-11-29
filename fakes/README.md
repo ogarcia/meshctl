@@ -72,13 +72,15 @@ tiles OpenStreetMap's.
   radio's own commands (`crowd 60`, in the tables below), or a command:
   `say #1 as HOP1 hola` (a node says something; a conversation is
   `#slot`, `#channel` or `@node`; on a MeshCore channel, `as` takes any
-  name), `react #1 👍 as HOP1` (to the last message there), `set C0*
-  answers=always` (only the fields given, as `PATCH /nodes/{id}`),
-  `add long_name=Ana short_name=ANA`, `forget origin:crowd`,
-  `nodes role:ROUTER`, `node name "Nodo nuevo" NN`, `node pos 43.36 -8.41
-  [alt]`, `node config.lora.hopLimit=5` (any of its file, by its path),
-  `radio battery=55` (`null`, left to wander), `clear #1`, `undo [run]` and
-  `help`. Nodes are picked by id, short name or name, a glob (`C0*`), a
+  name), `react #1 👍 as HOP1` (to the last message there); `node` for
+  the nodes it sees: `node C0* answers=always` (only the fields given, as
+  `PATCH /nodes/{id}`; `route=VEC,MONT` by their names), `node add
+  long_name=Ana short_name=ANA`, `node forget origin:crowd`, `node list
+  role:ROUTER`; `radio` for the node it is: `radio name "Nodo nuevo" NN`,
+  `radio pos 43.36 -8.41 [alt]`, `radio battery=55` (how it goes, as
+  `/radio/schema` says; `null`, left to wander) or `radio
+  config.lora.hopLimit=5` (any of its file, by its path), the two mixed if
+  wished; `clear #1`, `undo [run]` and `help`. Nodes are picked by id, short name or name, a glob (`C0*`), a
   `field:value` or `*`; a value is JSON if it reads as such, the word if
   not; what has spaces goes in quotes. It answers what it did, or why
   not. `GET /command/complete?line=…` says how a line may go on: each way
@@ -168,6 +170,7 @@ And its own commands, done at once, with no undo:
 | --- | --- |
 | `crowd <nodes>` | Many nodes heard, up to 1,000, about Madrid: at every distance up to 40 km, one in ten nowhere and one in twelve on the same spot as the one before; of every role and many models; directly, up to seven hops away, not known how far, or through MQTT; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
 | `telemetry` | The radio tells its clients its own device telemetry and how it hears the mesh, as it does now and then. |
+| `trace <node> [via <nodes>]` | A node traces its way to the radio, as a traceroute does, through the nodes given or the nearer ones, as many as it is hops away; the radio's clients hear it. |
 | `drop` | The link to every client drops, which reads it all anew. |
 
 ## fake-meshcore
@@ -202,7 +205,7 @@ And its own commands, done at once, with no undo:
 | --- | --- |
 | `advert [chat\|repeater\|room\|sensor]` | A node not known before advertises, a companion if no kind is given, flooded: one copy through two repeaters, another through one. With no way to it known, as the firmware adds it. The radio takes it as the firmware does: only told of, not added, if its kind is not added by itself or it is further than the hops allowed; added if there is room; in place of the contact changed longest ago, never a favourite, if full and allowed to overwrite one, saying that one is gone; and if not, told of, and the radio says it is full. |
 | `crowd <contacts>` | Many contacts, about A Coruña, as many as asked for and the radio has room for, up to its 350 in all: six in ten companions, a quarter repeaters, the rest sensors and rooms; one in ten nowhere; a path known to most; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
-| `trace` | Someone else's trace heard going by, raw, along three hops. |
+| `trace [<repeaters>]` | Someone else's trace heard going by, raw, along the repeaters given (by name, `via` between if wished), three made up if none. |
 | `drop` | The link to every client drops, which reads it all anew. |
 
 How it goes, rather than what it is set to, is changed through `PATCH
@@ -237,6 +240,9 @@ none, a radio sees its defaults; `node = []`, none at all.
     does; else it says the key is not one of its own.
   - `firmware`, `new` or `old`: from before status messages, asked for its
     own as its admin, it answers nothing.
+  - `route`, the nodes a traceroute to it goes through, by their ids, in
+    order, and back the other way round; none, the nearer nodes, as many
+    as it is hops away.
 - **fake-meshcore**: each contact says who it is (`name`, `kind`), how it is
   reached (`path_len`, where it is, `favorite`) and how it behaves, as its
   kind has it: a **companion** acknowledges direct messages and now and
@@ -246,7 +252,9 @@ none, a radio sees its defaults; `node = []`, none at all.
   **repeater** or a **sensor** takes its `admin_password`, and its
   `guest_password` (none, by default) as a guest's, and logged in as its
   admin, its console answers. `answers` off, it does none of it; `missing`,
-  it is listed but not found to log in to, as behind a splitter.
+  it is listed but not found to log in to, as behind a splitter. Its
+  `route`, the keys of the repeaters a path discovery to it finds, in
+  order, and back the other way round; none, through Monte and Torre.
 
 The scenarios do not count on any of them: what they need, they bring.
 

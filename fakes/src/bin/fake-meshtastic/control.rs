@@ -509,6 +509,80 @@ pub fn control(
             }
             "its own telemetry and stats, told".into()
         }
+        // A node traces its way to the radio: the traceroute heard, as it
+        // came, through the nodes given or the nearer ones. The radio's
+        // clients hear it.
+        Some("trace") => {
+            let Some(from) = words.next().and_then(number) else {
+                return "usage: trace <node> [<nodes on the way>]".into();
+            };
+            let given: Option<Vec<u32>> = words.map(number).collect();
+            let Some(given) = given else {
+                return "trace: the nodes on the way, by their ids".into();
+            };
+            let radio = lock();
+            let Some(peer) = radio.peer(from) else {
+                return format!("trace: no node !{from:08x}");
+            };
+            let name = peer
+                .info
+                .user
+                .as_ref()
+                .map_or_else(|| format!("!{from:08x}"), |u| u.long_name.clone());
+            let route = if given.is_empty() {
+                let hops = peer.info.hops_away.unwrap_or(0);
+                let mut nearer: Vec<&Peer> = radio
+                    .nodes
+                    .iter()
+                    .filter(|other| {
+                        other.num() != from && other.info.hops_away.is_some_and(|h| h < hops)
+                    })
+                    .collect();
+                nearer.sort_by_key(|other| std::cmp::Reverse(other.info.hops_away));
+                nearer
+                    .iter()
+                    .take(hops as usize)
+                    .map(|other| other.num())
+                    .collect()
+            } else {
+                given
+            };
+            drop(radio);
+            let hops = u32::try_from(route.len()).unwrap_or(7).min(7);
+            // Each leg's SNR in quarters of a dB, the last the radio's.
+            let snrs = (0..=hops)
+                .map(|_| -40 + random(80) as i32)
+                .collect::<Vec<_>>();
+            static NEXT_ID: AtomicU32 = AtomicU32::new(0x6800_0000);
+            let packet = MeshPacket {
+                from,
+                to: ME,
+                id: fresh_id(&NEXT_ID),
+                rx_time: Some(now()),
+                rx_snr: snrs.last().map_or(0.0, |s| *s as f32 / 4.0),
+                hop_start: 7,
+                hop_limit: 7 - hops,
+                payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
+                    portnum: PortNum::TracerouteApp as i32,
+                    payload: pb::RouteDiscovery {
+                        route: route.clone(),
+                        snr_towards: snrs,
+                        ..Default::default()
+                    }
+                    .encode_to_vec(),
+                    want_response: true,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            let _ = events.send(Event::Heard(packet));
+            let way: Vec<String> = route.iter().map(|n| format!("!{n:08x}")).collect();
+            if way.is_empty() {
+                format!("{name} traces the radio, straight")
+            } else {
+                format!("{name} traces the radio, through {}", way.join(", "))
+            }
+        }
         Some("drop") => {
             let _ = events.send(Event::Drop);
             "dropped".into()

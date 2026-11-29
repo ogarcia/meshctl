@@ -48,11 +48,18 @@ pub struct Given {
     pub strict: Option<bool>,
     /// Listed but not found to log in to.
     pub missing: Option<bool>,
+    /// The way to it a path discovery finds, by the keys of the repeaters
+    /// on it, in hex; none, through Monte and Torre.
+    pub route: Option<Vec<String>>,
 }
 
 /// What a contact is made of, field by field.
 pub fn schema() -> Value {
     let field = |key: &str, label: &str, kind: &str, default: Value| json!({"key": key, "label": label, "type": kind, "default": default, "secret": false, "repeated": false});
+    let repeated = |mut field: Value| {
+        field["repeated"] = true.into();
+        field
+    };
     let bulk = |mut field: Value| {
         field["bulk"] = true.into();
         field
@@ -80,11 +87,12 @@ pub fn schema() -> Value {
         field("guest_password", "Guests' password (empty, none)", "string", json!("")),
         bulk(field("strict", "A room that says nothing to a wrong password", "boolean", json!(false))),
         bulk(field("missing", "Listed but not found to log in to", "boolean", json!(false))),
+        repeated(field("route", "Route a path discovery finds, repeater keys in order (none, Monte and Torre)", "string", json!([]))),
     ]})
 }
 
 /// A key from its hex.
-fn key_of(id: &str) -> Option<[u8; 32]> {
+pub fn key_of(id: &str) -> Option<[u8; 32]> {
     let id = id.trim().to_lowercase();
     if id.len() != 64 {
         return None;
@@ -138,6 +146,18 @@ impl Given {
         ways.guest_password = self.guest_password.clone().unwrap_or(fresh.guest_password);
         ways.strict = self.strict.unwrap_or(false);
         ways.missing = self.missing.unwrap_or(false);
+        ways.route = match &self.route {
+            None => None,
+            Some(keys) if keys.is_empty() => None,
+            Some(keys) => Some(
+                keys.iter()
+                    .map(|id| key_of(id).ok_or_else(|| format!("route: {id}, not a contact's key")))
+                    .collect::<Result<Vec<_>, String>>()?,
+            ),
+        };
+        if ways.route.as_ref().is_some_and(|route| route.len() > 8) {
+            return Err("route: eight repeaters at most".into());
+        }
         if ways.regions.is_empty() {
             ways.regions = fresh.regions;
         }
@@ -180,6 +200,7 @@ fn shown(contact: &Contact) -> Value {
         "guest_password": contact.ways.guest_password,
         "strict": contact.ways.strict,
         "missing": contact.ways.missing,
+        "route": contact.ways.route.as_ref().map(|route| route.iter().map(|key| hex(key)).collect::<Vec<_>>()),
         "last_advert": contact.last_advert,
     })
 }

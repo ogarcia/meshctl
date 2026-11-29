@@ -200,6 +200,8 @@ impl From<&Scenario> for ScenarioDoc {
                         ),
                         Kind::Word => ("word", None, None, None),
                         Kind::Text => ("text", None, None, None),
+                        Kind::Node => ("node", None, None, None),
+                        Kind::Nodes => ("nodes", None, None, None),
                     };
                     ArgDoc {
                         name: arg.name.into(),

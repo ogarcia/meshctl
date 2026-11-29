@@ -53,8 +53,13 @@ pub const COMMANDS: &[Scenario] = &[
     },
     Scenario {
         name: "trace",
-        help: "Someone else's trace heard going by, raw, along three hops.",
-        args: &[],
+        help: "Someone else's trace heard going by, raw, along the repeaters given, three \
+               made up if none.",
+        args: &[Arg::optional(
+            "via",
+            Kind::Nodes,
+            "The repeaters it goes along, in order.",
+        )],
         undo: Undo::No("a command"),
     },
     Scenario {
@@ -83,6 +88,9 @@ mod tests {
             Kind::Choice { values } => json!(values[0]),
             Kind::Word => json!("1"),
             Kind::Text => json!("hola"),
+            // None the radio is told of: said so, not done.
+            Kind::Node => json!("!0badcafe"),
+            Kind::Nodes => json!(""),
         }
     }
 

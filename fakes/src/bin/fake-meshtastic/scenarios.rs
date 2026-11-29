@@ -89,6 +89,16 @@ pub const COMMANDS: &[Scenario] = &[
         undo: Undo::No("a command"),
     },
     Scenario {
+        name: "trace",
+        help: "A node traces its way to the radio, as a traceroute: through the nodes given, \
+               or the nearer ones, as many as it is hops away; the radio's clients hear it.",
+        args: &[
+            Arg::new("node", Kind::Node, "Who traces."),
+            Arg::optional("via", Kind::Nodes, "The nodes on the way, in order."),
+        ],
+        undo: Undo::No("a command"),
+    },
+    Scenario {
         name: "drop",
         help: "The link to every client drops, which reads it all anew.",
         args: &[],
@@ -114,6 +124,9 @@ mod tests {
             Kind::Choice { values } => json!(values[0]),
             Kind::Word => json!("1"),
             Kind::Text => json!("hola"),
+            // None the radio is told of: said so, not done.
+            Kind::Node => json!("!0badcafe"),
+            Kind::Nodes => json!(""),
         }
     }
 
