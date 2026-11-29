@@ -225,6 +225,24 @@ impl Story {
     }
 }
 
+/// A scenario's file, read and checked as it would be loaded: the commands
+/// it does, as written, its names not yet filled in.
+pub fn check(text: &str) -> Result<Vec<String>, String> {
+    let story: Story = toml::from_str(text).map_err(|error| error.to_string())?;
+    story.declared()?;
+    Ok(story
+        .step
+        .iter()
+        .flat_map(|step| step.lines.all().iter().cloned())
+        .chain(
+            story
+                .on
+                .iter()
+                .flat_map(|on| on.lines.all().iter().cloned()),
+        )
+        .collect())
+}
+
 /// Reads the scenarios from files, those the radio brings and those in a
 /// directory if one is given, once, before any is asked for; what is wrong
 /// with one of them, by its file.

@@ -1,0 +1,26 @@
+# What was said long ago, for a conversation to show its days.
+name = "past"
+help = "A node of its own heard on a channel over the last year and more, in its order, as days for a conversation to show."
+undo = "its node, and what it said"
+
+[[arg]]
+name = "slot"
+type = "slot"
+help = "The channel's slot, 0 to 7."
+
+[[node]]
+as = "pasa"
+long_name = "Voz del pasado"
+short_name = "PASA"
+hops_away = 1
+
+[[step]]
+do = [
+    "say #{slot} as {pasa} at=-400d Hace más de un año",
+    "say #{slot} as {pasa} at=-399.6d Aquel mismo día, por la tarde",
+    "say #{slot} as {pasa} at=-20d Hace unas semanas",
+    "say #{slot} as {pasa} at=-3d Hace unos días, por la mañana",
+    "say #{slot} as {pasa} at=-2.5d Ese día, de noche",
+    "say #{slot} as {pasa} at=-1d Ayer a esta hora",
+    "say #{slot} as {pasa} Hoy mismo",
+]

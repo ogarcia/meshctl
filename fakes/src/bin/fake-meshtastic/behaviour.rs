@@ -486,9 +486,6 @@ impl Radio {
         // has it; to anyone else, after its tries, that nobody answered. A
         // position on a channel, the same; to the neighbour, its own answers
         // it.
-        if data.portnum == PortNum::TextMessageApp as i32 && data.emoji == 0 {
-            self.last_text = Some(packet.id);
-        }
         // A text a client sends, kept in its conversation as sent.
         if data.portnum == PortNum::TextMessageApp as i32 {
             let chat = if packet.to == BROADCAST {

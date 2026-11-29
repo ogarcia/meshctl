@@ -7,9 +7,7 @@
 
 use crate::frames::{contact, flooded, rx_log};
 use crate::radio::{Contact, Event, MAX_CONTACTS, Radio, Ways, key};
-use crate::talk::{Said, say};
 use meshctl_core::meshcore::raw;
-use meshctl_fakes::chats;
 use meshctl_fakes::{now, random};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -90,78 +88,6 @@ pub fn control(
     let mut words = line.split_whitespace();
     let mut radio = shared.lock().unwrap_or_else(|e| e.into_inner());
     match words.next() {
-        Some("chat") => {
-            let Some(slot) = words
-                .next()
-                .and_then(|w| w.parse::<u32>().ok())
-                .filter(|s| *s < 8)
-            else {
-                return "usage: chat <slot>".into();
-            };
-            let chat = chats::channel(slot);
-            // As people write on a MeshCore channel: names before texts.
-            let mut said: Vec<(&str, String, Option<u32>, bool)> = vec![
-                ("Pepe", "¿Alguien por el puerto?".into(), None, false),
-                ("Uxía", "Aquí, en la playa".into(), None, false),
-                ("Brais 🚲", "Saliendo hacia el faro".into(), None, false),
-                ("EA1XYZ", "Os oigo a todos bien".into(), None, false),
-            ];
-            // After a client wrote there: one answers it.
-            let last = radio
-                .chats
-                .get(&chat)
-                .and_then(|messages| messages.iter().rev().find(|m| m.outgoing))
-                .map(|m| m.id);
-            if let Some(last) = last {
-                said.push(("Uxía", "Te leo, ¿qué tal?".into(), Some(last), false));
-            }
-            let count = said.len() + 1;
-            drop(radio);
-            let (radio, events) = (Arc::clone(shared), events.clone());
-            tokio::spawn(async move {
-                let mut first = None;
-                for (name, text, reply_to, emoji) in said {
-                    let words = Said {
-                        from: None,
-                        name: Some(name),
-                        text: &text,
-                        reply_to,
-                        emoji,
-                        at: None,
-                        run: Some(run),
-                    };
-                    let kept = say(
-                        &mut radio.lock().unwrap_or_else(|e| e.into_inner()),
-                        &events,
-                        &chat,
-                        &words,
-                    );
-                    if let Ok(message) = kept {
-                        first.get_or_insert(message.id);
-                    }
-                    tokio::time::sleep(Duration::from_millis(1_500)).await;
-                }
-                // A reaction to the first, as MeshCore One writes one.
-                if let Some(first) = first {
-                    let words = Said {
-                        from: None,
-                        name: Some("EA1XYZ"),
-                        text: "👍",
-                        reply_to: Some(first),
-                        emoji: true,
-                        at: None,
-                        run: Some(run),
-                    };
-                    let _ = say(
-                        &mut radio.lock().unwrap_or_else(|e| e.into_inner()),
-                        &events,
-                        &chat,
-                        &words,
-                    );
-                }
-            });
-            format!("{count} messages on slot {slot}, one every 1.5 s")
-        }
         Some("advert") => {
             let (kind, called) = match words.next() {
                 None | Some("chat") => (1, "Nodo nuevo"),

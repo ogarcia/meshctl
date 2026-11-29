@@ -1,0 +1,32 @@
+# People talk on a MeshCore channel, by their names.
+name = "chat"
+help = "Four people talk on a channel, a message every 1.5 s, as MeshCore clients write, `NAME: text`, heard passing through repeaters; one reacts to another, and when a client writes there, one answers it."
+undo = "what they said, from the radio's conversations"
+
+[[arg]]
+name = "slot"
+type = "slot"
+help = "The channel's slot, 0 to 7."
+
+[[step]]
+do = "say #{slot} as Pepe ¿Alguien por el puerto?"
+
+[[step]]
+at = "1s"
+do = "react #{slot} 👍 as EA1XYZ"
+
+[[step]]
+at = "1.5s"
+do = "say #{slot} as Uxía Aquí, en la playa"
+
+[[step]]
+at = "3s"
+do = 'say #{slot} as "Brais 🚲" Saliendo hacia el faro'
+
+[[step]]
+at = "4.5s"
+do = "say #{slot} as EA1XYZ Os oigo a todos bien"
+
+[[on]]
+heard = "#{slot}"
+do = "reply #{slot} as Uxía Te leo, ¿qué tal?"

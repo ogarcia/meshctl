@@ -9,16 +9,7 @@
 use crate::radio::MAX_CONTACTS;
 use meshctl_fakes::scenarios::{Arg, Kind, Scenario, Undo};
 
-const SLOT: Arg = Arg::new("slot", Kind::Slot, "The channel's slot, 0 to 7.");
-
-pub const SCENARIOS: &[Scenario] = &[Scenario {
-    name: "chat",
-    help: "Four people talk on a channel, a message every 1.5 s, as MeshCore clients \
-               write, `NAME: text`, heard passing through repeaters; one reacts to another, \
-               and, after a client wrote there, one answers it.",
-    args: &[SLOT],
-    undo: Undo::Yes("what they said, from the radio's conversations"),
-}];
+pub const SCENARIOS: &[Scenario] = &[];
 
 /// What the radio can be had do at once, as commands: each a line
 /// `control` does, as a scenario is, but no story and no undo.
@@ -72,7 +63,10 @@ pub const COMMANDS: &[Scenario] = &[
 
 /// The scenarios it brings as files, each its name and its text, as one
 /// in a directory would be.
-pub const STORIES: &[(&str, &str)] = &[];
+pub const STORIES: &[(&str, &str)] = &[(
+    "chat.toml",
+    include_str!("../../../scenarios/meshcore/chat.toml"),
+)];
 
 #[cfg(test)]
 mod tests {
@@ -130,6 +124,21 @@ mod tests {
             if matches!(scenario.undo, Undo::Yes(_)) {
                 let undone = undo(&radio, &events, run);
                 assert!(!undone.contains("nothing"), "{line}: {undone}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_scenario_file_reads_and_does_what_the_radio_does() {
+        for (file, text) in STORIES {
+            let lines = meshctl_fakes::stories::check(text)
+                .unwrap_or_else(|wrong| panic!("{file}: {wrong}"));
+            for line in lines {
+                let word = line.split_whitespace().next().unwrap_or_default();
+                assert!(
+                    meshctl_fakes::commands::known(word) || COMMANDS.iter().any(|c| c.name == word),
+                    "{file}: {line}"
+                );
             }
         }
     }

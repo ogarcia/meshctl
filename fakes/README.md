@@ -158,12 +158,12 @@ not answer, go unanswered: the radio gives up on them after two seconds.
 
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
-| `chat <slot>` | Five nodes of its own talk on a channel, a message every 1.5 s, as messages come every way: one heard directly, one through a hop, one three hops of three, one two of seven, one through MQTT; after a client wrote, the first answers its last text, and two react to it. | Its nodes, and what they said. |
+| `chat <slot>` | Five nodes of its own talk on a channel, a message every 1.5 s, as messages come every way: one heard directly, one through a hop, one three hops of three, one two of seven, one through MQTT; when a client writes there, two react to it and the first answers. | Its nodes, and what they said. |
 | `past <slot>` | A node of its own heard on a channel over the last year and more, in its order, as days for a conversation to show. | Its node, and what it said. |
 | `dms` | Nine nodes of their own, some with long names, say who they are and write to the radio directly. | Its nodes, and what they wrote. |
 | `waypoints <slot>` | Two nodes of its own share three waypoints on a channel, as the apps share them: one open to all, fenced by a circle; one locked to who shared it, fenced by a box; one that expires in an hour. | Its waypoints, deleted for everyone by whoever shared them; its nodes. |
-| `history <hours>` | A weather station of its own, its telemetry and signal over the last so many hours, as heard then, for charts to show. | Its node. |
-| `storeforward` | A Store & Forward router of its own: its heartbeat, every 15 minutes and the main one, and its statistics, broadcast. | Its node. |
+| `history <hours>` | A weather station of its own, its telemetry and signal over the last so many hours, as heard then, for charts to show: the same each time for the same hours. | Its node. |
+| `storeforward` | A Store & Forward router of its own: its heartbeat and its statistics, then its heartbeat every 15 minutes, as long as it is set up. | Its node. |
 
 And its own commands, done at once, with no undo:
 
@@ -201,7 +201,7 @@ Faro**, a sensor. None is special (see [Its nodes](#its-nodes)).
 
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
-| `chat <slot>` | Four people talk on a channel, a message every 1.5 s, as MeshCore clients write, `NAME: text`, heard passing through repeaters; one reacts to another, and, after a client wrote there, one answers it. | What they said. |
+| `chat <slot>` | Four people talk on a channel, a message every 1.5 s, as MeshCore clients write, `NAME: text`, heard passing through repeaters; one reacts to another, and when a client writes there, one answers it. | What they said. |
 
 And its own commands, done at once, with no undo:
 
@@ -276,9 +276,12 @@ not one, stops the radio, saying which and where.
 
 ## A scenario's file
 
-A scenario can be written as a TOML, in the directory `[fake] scenarios`
-names (where the node's file is, if not whole), and set up as those of the
-radio are: listed, with `run`, through the API and the panel. Its `name`
+The radios' own scenarios are such files, in
+[`scenarios/meshtastic`](scenarios/meshtastic) and
+[`scenarios/meshcore`](scenarios/meshcore), built into them: to read as
+examples. Another can be written as a TOML, in the directory `[fake]
+scenarios` names (where the node's file is, if not whole), and set up as
+those of the radio are: listed, with `run`, through the API and the panel. Its `name`
 and `help`; what undoing it takes away, in `undo`; what it takes, each an
 `[[arg]]` with its `name`, `type` (`slot`, `integer` and `decimal` with
 their `min` and `max`, `choice` with its `values`, `word`, `text`, `node`

@@ -1,0 +1,21 @@
+# A Store & Forward router on the mesh.
+name = "storeforward"
+help = "A Store & Forward router of its own: its heartbeat and its statistics, then its heartbeat every 15 minutes, as long as it is set up."
+undo = "its node"
+
+[[node]]
+as = "buzo"
+long_name = "Buzón del monte"
+short_name = "BUZO"
+hops_away = 2
+role = "ROUTER"
+unmessagable = true
+answers = "never"
+
+[[step]]
+do = "heartbeat {buzo} stats"
+
+[[step]]
+at = "15m"
+every = "15m"
+do = "heartbeat {buzo}"

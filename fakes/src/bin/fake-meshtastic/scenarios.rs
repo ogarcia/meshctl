@@ -8,60 +8,7 @@
 
 use meshctl_fakes::scenarios::{Arg, Kind, Scenario, Undo};
 
-const SLOT: Arg = Arg::new("slot", Kind::Slot, "The channel's slot, 0 to 7.");
-
-pub const SCENARIOS: &[Scenario] = &[
-    Scenario {
-        name: "chat",
-        help: "Five nodes of its own talk on a channel, a message every 1.5 s, as \
-               messages come every way: one heard directly, one through a hop, one three \
-               hops of three, one two of seven, one through MQTT; after a client wrote, \
-               the first answers its last text, and two react to it.",
-        args: &[SLOT],
-        undo: Undo::Yes("its five nodes, and what they said, from the radio's conversations"),
-    },
-    Scenario {
-        name: "past",
-        help: "A node of its own heard on a channel over the last year and more, in its \
-               order, as days for a conversation to show.",
-        args: &[SLOT],
-        undo: Undo::Yes("its node, and what it said"),
-    },
-    Scenario {
-        name: "dms",
-        help: "Nine nodes of their own, some with long names, say who they are and write \
-               to the radio directly.",
-        args: &[],
-        undo: Undo::Yes("its nine nodes, and what they wrote"),
-    },
-    Scenario {
-        name: "waypoints",
-        help: "Two nodes of its own share three waypoints on a channel, as the apps share \
-               them: one open to all, fenced by a circle; one locked to who shared it, \
-               fenced by a box; one that expires in an hour.",
-        args: &[SLOT],
-        undo: Undo::Yes(
-            "its waypoints, deleted for everyone by whoever shared them, and its nodes",
-        ),
-    },
-    Scenario {
-        name: "history",
-        help: "A weather station of its own, its telemetry and signal over the last so \
-               many hours, as heard then, for charts to show.",
-        args: &[Arg::new(
-            "hours",
-            Kind::Integer { min: 1, max: 8760 },
-            "How many hours back.",
-        )],
-        undo: Undo::Yes("its node; what it sent, its clients keep"),
-    },
-    Scenario {
-        name: "storeforward",
-        help: "A Store & Forward router of its own: its heartbeat and its statistics.",
-        args: &[],
-        undo: Undo::Yes("its node"),
-    },
-];
+pub const SCENARIOS: &[Scenario] = &[];
 
 /// What the radio can be had do at once, as commands: each a line
 /// `control` does, as a scenario is, but no story and no undo.
@@ -202,7 +149,32 @@ pub const COMMANDS: &[Scenario] = &[
 
 /// The scenarios it brings as files, each its name and its text, as one
 /// in a directory would be.
-pub const STORIES: &[(&str, &str)] = &[];
+pub const STORIES: &[(&str, &str)] = &[
+    (
+        "chat.toml",
+        include_str!("../../../scenarios/meshtastic/chat.toml"),
+    ),
+    (
+        "past.toml",
+        include_str!("../../../scenarios/meshtastic/past.toml"),
+    ),
+    (
+        "dms.toml",
+        include_str!("../../../scenarios/meshtastic/dms.toml"),
+    ),
+    (
+        "waypoints.toml",
+        include_str!("../../../scenarios/meshtastic/waypoints.toml"),
+    ),
+    (
+        "history.toml",
+        include_str!("../../../scenarios/meshtastic/history.toml"),
+    ),
+    (
+        "storeforward.toml",
+        include_str!("../../../scenarios/meshtastic/storeforward.toml"),
+    ),
+];
 
 #[cfg(test)]
 mod tests {
@@ -250,6 +222,21 @@ mod tests {
             if matches!(scenario.undo, Undo::Yes(_)) {
                 let undone = crate::control::undo(&radio, &events, run);
                 assert!(!undone.contains("nothing"), "{line}: {undone}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_scenario_file_reads_and_does_what_the_radio_does() {
+        for (file, text) in STORIES {
+            let lines = meshctl_fakes::stories::check(text)
+                .unwrap_or_else(|wrong| panic!("{file}: {wrong}"));
+            for line in lines {
+                let word = line.split_whitespace().next().unwrap_or_default();
+                assert!(
+                    meshctl_fakes::commands::known(word) || COMMANDS.iter().any(|c| c.name == word),
+                    "{file}: {line}"
+                );
             }
         }
     }

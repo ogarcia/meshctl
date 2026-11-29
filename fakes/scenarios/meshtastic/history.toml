@@ -1,0 +1,25 @@
+# A sensor's past, for charts to show.
+name = "history"
+help = "A weather station of its own, its telemetry and signal over the last so many hours, as heard then, for charts to show: the same each time for the same hours."
+undo = "its node; what it sent, its clients keep"
+
+[[arg]]
+name = "hours"
+type = "integer"
+min = 1
+max = 8760
+help = "How many hours back."
+
+[[node]]
+as = "esta"
+long_name = "Estación del monte"
+short_name = "ESTA"
+hops_away = 1
+role = "SENSOR"
+hw_model = "RAK4631"
+lat = 40.4500
+lon = -3.6900
+alt = 720
+
+[[step]]
+do = "telemetry {esta} {hours}h stable"

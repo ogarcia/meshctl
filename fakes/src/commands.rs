@@ -306,6 +306,12 @@ fn meshtastic(fake: &dyn Fake) -> bool {
     fake.node(false).get("owner").is_some()
 }
 
+/// Whether a word is one of the commands of their own, which every radio
+/// has.
+pub fn known(word: &str) -> bool {
+    COMMANDS.iter().any(|command| command.name == word)
+}
+
 /// Does a line; what it did, in words, or what is wrong with it.
 pub fn run(fake: &Arc<dyn Fake>, line: &str) -> Result<String, String> {
     run_in(fake, line, None)

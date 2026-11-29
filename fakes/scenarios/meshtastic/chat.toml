@@ -1,0 +1,70 @@
+# Five nodes talk on a channel, each heard a different way.
+name = "chat"
+help = "Five nodes of its own talk on a channel, a message every 1.5 s, as messages come every way: one heard directly, one through a hop, one three hops of three, one two of seven, one through MQTT; when a client writes there, two react to it and the first answers."
+undo = "its five nodes, and what they said, from the radio's conversations"
+
+[[arg]]
+name = "slot"
+type = "slot"
+help = "The channel's slot, 0 to 7."
+
+[[node]]
+as = "dire"
+long_name = "Directo al lado"
+short_name = "DIRE"
+hops_away = 0
+snr = 9.5
+
+[[node]]
+as = "cerc"
+long_name = "Por aquí cerca"
+short_name = "CERC"
+hops_away = 1
+
+[[node]]
+as = "just"
+long_name = "Llego justo"
+short_name = "JUST"
+hops_away = 3
+
+[[node]]
+as = "lejo"
+long_name = "De más lejos"
+short_name = "LEJO"
+hops_away = 2
+
+[[node]]
+as = "mqtt"
+long_name = "Desde internet"
+short_name = "MQTT"
+hops_away = 0
+via_mqtt = true
+
+[[step]]
+at = "1.5s"
+do = "say #{slot} as {dire} Hola, te oigo directo"
+
+[[step]]
+at = "3s"
+do = "say #{slot} as {cerc} Por aquí, a un salto"
+
+[[step]]
+at = "4.5s"
+do = "say #{slot} as {just} Llego justo: tres saltos"
+
+[[step]]
+at = "6s"
+do = "say #{slot} as {lejo} Dos saltos, desde más lejos"
+
+[[step]]
+at = "7.5s"
+do = "say #{slot} as {mqtt} Desde MQTT"
+
+# A client writes: reactions to it, then an answer.
+[[on]]
+heard = "#{slot}"
+do = [
+    "react #{slot} 👍 as {dire}",
+    "react #{slot} ❤️ as {cerc}",
+    "reply #{slot} as {dire} Respondo a lo último que escribiste",
+]

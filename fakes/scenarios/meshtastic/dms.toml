@@ -1,0 +1,110 @@
+# Many conversations at once, some names long.
+name = "dms"
+help = "Nine nodes of their own, some with long names, say who they are and write to the radio directly."
+undo = "its nine nodes, and what they wrote"
+
+[[node]]
+as = "ana"
+long_name = "Ana Coruña"
+short_name = "ANA"
+hops_away = 0
+
+[[node]]
+as = "bea"
+long_name = "Bici de Bea"
+short_name = "BEA"
+hops_away = 1
+
+[[node]]
+as = "xalo"
+long_name = "Repetidor Monte Xalo"
+short_name = "XALO"
+hops_away = 2
+
+[[node]]
+as = "luis"
+long_name = "Coche de Luis"
+short_name = "LUIS"
+hops_away = 3
+
+[[node]]
+as = "ferr"
+long_name = "Base Ferrol"
+short_name = "FERR"
+hops_away = 0
+
+[[node]]
+as = "mar"
+long_name = "María"
+short_name = "MAR"
+hops_away = 1
+
+[[node]]
+as = "mete"
+long_name = "Estación meteorológica"
+short_name = "METE"
+hops_away = 2
+
+[[node]]
+as = "larg"
+long_name = "Un nodo con un nombre larguísimo para ver cómo se corta"
+short_name = "LARG"
+hops_away = 3
+
+[[node]]
+as = "pepe"
+long_name = "Pepe"
+short_name = "PEPE"
+hops_away = 0
+
+[[step]]
+at = "0.3s"
+do = "say @{ana} Hola, ¿me lees?"
+
+[[step]]
+at = "0.6s"
+do = "say @{ana} Te oigo bien desde casa"
+
+[[step]]
+at = "0.9s"
+do = "say @{bea} Saliendo hacia el monte"
+
+[[step]]
+at = "1.2s"
+do = "say @{xalo} Batería al 80 %"
+
+[[step]]
+at = "1.5s"
+do = "say @{xalo} Todo en orden"
+
+[[step]]
+at = "1.8s"
+do = "say @{luis} En la autopista, llego en media hora"
+
+[[step]]
+at = "2.1s"
+do = "say @{ferr} ¿Alguien en la frecuencia?"
+
+[[step]]
+at = "2.4s"
+do = "say @{mar} Gracias por el aviso"
+
+[[step]]
+at = "2.7s"
+do = "say @{mar} Nos vemos mañana"
+
+[[step]]
+at = "3s"
+do = "say @{mar} 👍"
+
+[[step]]
+at = "3.3s"
+do = "say @{mete} Mañana lluvia"
+
+[[step]]
+at = "3.6s"
+do = "say @{larg} Probando nombres largos"
+
+[[step]]
+at = "3.9s"
+do = "say @{pepe} ¿Quedamos?"

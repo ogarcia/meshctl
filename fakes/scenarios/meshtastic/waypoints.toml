@@ -1,0 +1,34 @@
+# Waypoints as the apps share them: open, locked, expiring.
+name = "waypoints"
+help = "Two nodes of its own share three waypoints on a channel, as the apps share them: one open to all, fenced by a circle; one locked to who shared it, fenced by a box; one that expires in an hour."
+undo = "its waypoints, deleted for everyone by whoever shared them, and its nodes"
+
+[[arg]]
+name = "slot"
+type = "slot"
+help = "The channel's slot, 0 to 7."
+
+[[node]]
+as = "orga"
+long_name = "Organizadora"
+short_name = "ORGA"
+hops_away = 1
+lat = 40.4180
+lon = -3.7060
+
+[[node]]
+as = "case"
+long_name = "Caseta del repetidor"
+short_name = "CASE"
+hops_away = 2
+role = "ROUTER"
+unmessagable = true
+lat = 40.4330
+lon = -3.7120
+
+[[step]]
+do = [
+    "waypoint {slot} {orga} 40.4200 -3.7080 icon=🤝 radius=250 notify=enter Punto de encuentro | Junto a la fuente, a las diez",
+    "waypoint {slot} {case} 40.4330 -3.7120 icon=📡 locked box=40.4300,-3.7160,40.4360,-3.7080 notify=exit Caseta del repetidor | Llave en el bar de abajo",
+    "waypoint {slot} {orga} 40.4150 -3.7000 icon=🛒 expire=1h Mercadillo | Solo esta mañana",
+]

@@ -48,8 +48,6 @@ pub struct Radio {
     pub favorites: std::collections::BTreeSet<u32>,
     /// The nodes a client had it forget: left out of its node list.
     pub removed: std::collections::BTreeSet<u32>,
-    /// The last text a client sent, for the mesh's examples to answer.
-    pub last_text: Option<u32>,
     /// Where it was told it is, fixed, as its own node says.
     pub fixed: Option<pb::Position>,
     /// Where a client last said it is, as a phone's GPS: its own position,
@@ -231,7 +229,6 @@ impl Radio {
             paced: BTreeMap::new(),
             favorites: std::collections::BTreeSet::new(),
             removed: std::collections::BTreeSet::new(),
-            last_text: None,
             fixed: None,
             told: None,
             contacts: BTreeMap::new(),
