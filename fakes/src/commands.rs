@@ -286,7 +286,10 @@ fn one(fake: &dyn Fake, picked: &str) -> Result<Value, String> {
 /// channel's name, `@HOP1` with a node, or by its id.
 pub fn chat_of(fake: &dyn Fake, word: &str) -> Result<String, String> {
     if let Some(channel) = word.strip_prefix('#') {
-        if channel.parse::<u8>().is_ok_and(|slot| slot < 8) {
+        if channel
+            .parse::<u8>()
+            .is_ok_and(|slot| slot < crate::slots())
+        {
             return Ok(format!("channel-{channel}"));
         }
         return fake
@@ -996,7 +999,7 @@ fn args(
     };
     match arg.kind {
         Kind::Slot => {
-            for slot in 0..8 {
+            for slot in 0..crate::slots() {
                 options.push((slot.to_string(), slot.to_string(), arg.help.into()));
             }
         }

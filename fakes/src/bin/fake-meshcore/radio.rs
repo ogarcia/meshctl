@@ -18,7 +18,7 @@ pub const REPEAT_FREQUENCIES: [u32; 3] = [433_000, 869_495, 918_000];
 pub const ME: [u8; 32] = [0xc0; 32];
 /// How many contacts and channel slots it says it has room for.
 pub const MAX_CONTACTS: u16 = 350;
-pub const MAX_CHANNELS: u8 = 8;
+pub const MAX_CHANNELS: u8 = 40;
 
 /// What the control port has happen to every client.
 #[derive(Debug, Clone)]

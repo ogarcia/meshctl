@@ -160,7 +160,7 @@ struct ScenarioDoc {
 #[derive(Serialize, ToSchema)]
 struct ArgDoc {
     name: String,
-    /// What it is: `slot` (0 to 7), `integer` or `decimal` (between `min`
+    /// What it is: `slot` (0 to the radio's last), `integer` or `decimal` (between `min`
     /// and `max`), `choice` (one of `values`), `word` (no spaces) or
     /// `text`.
     #[serde(rename = "type")]
@@ -189,7 +189,9 @@ impl From<&Scenario> for ScenarioDoc {
                 .iter()
                 .map(|arg| {
                     let (kind, min, max, values) = match arg.kind {
-                        Kind::Slot => ("slot", Some(0.0), Some(7.0), None),
+                        Kind::Slot => {
+                            ("slot", Some(0.0), Some(f64::from(crate::slots() - 1)), None)
+                        }
                         Kind::Integer { min, max } => {
                             ("integer", Some(min as f64), Some(max as f64), None)
                         }
@@ -778,7 +780,7 @@ fn slot_of(slot: u8, fake: &Shared, secrets: bool) -> Option<Value> {
 
 /// A channel
 #[utoipa::path(get, path = "/node/channels/{slot}", tag = "node",
-    params(("slot" = u8, Path, description = "Its slot, 0 to 7"), Secrets),
+    params(("slot" = u8, Path, description = "Its slot, from 0"), Secrets),
     responses(
         (status = 200, body = Object),
         (status = 404, description = "No such slot", body = Error),
@@ -798,7 +800,7 @@ async fn channel(
 ///
 /// The channel in a slot, as `/node/channels` shows one.
 #[utoipa::path(put, path = "/node/channels/{slot}", tag = "node",
-    params(("slot" = u8, Path, description = "Its slot, 0 to 7")),
+    params(("slot" = u8, Path, description = "Its slot, from 0")),
     request_body(content = Object, description = "The channel"),
     responses(
         (status = 204, description = "Set"),
@@ -818,7 +820,7 @@ async fn set_channel(
 
 /// Frees a slot
 #[utoipa::path(delete, path = "/node/channels/{slot}", tag = "node",
-    params(("slot" = u8, Path, description = "Its slot, 0 to 7")),
+    params(("slot" = u8, Path, description = "Its slot, from 0")),
     responses(
         (status = 204, description = "Freed"),
         (status = 404, description = "No such slot", body = Error),

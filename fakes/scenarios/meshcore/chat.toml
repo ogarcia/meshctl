@@ -6,7 +6,7 @@ undo = "what they said, from the radio's conversations"
 [[arg]]
 name = "slot"
 type = "slot"
-help = "The channel's slot, 0 to 7."
+help = "The channel's slot."
 
 [[step]]
 do = "say #{slot} as Pepe Anyone down at the harbour?"

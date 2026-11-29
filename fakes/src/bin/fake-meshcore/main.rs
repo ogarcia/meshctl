@@ -40,6 +40,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(code) = meshctl_fakes::command_line(DEFAULT_API) {
         std::process::exit(code);
     }
+    meshctl_fakes::set_slots(radio::MAX_CHANNELS);
     let started = meshctl_fakes::started()?;
     let file: NodeFile = match &started.config {
         Some(path) => meshctl_fakes::read(path)?,

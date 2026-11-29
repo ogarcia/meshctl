@@ -120,7 +120,7 @@ pub struct Arg {
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Kind {
-    /// A channel's slot, 0 to 7.
+    /// A channel's slot, 0 to the radio's last.
     Slot,
     /// A whole number between these, both included.
     Integer { min: i64, max: i64 },
@@ -191,8 +191,10 @@ impl Arg {
         let wrong = |what: &str| format!("{}: {what}", self.name);
         match self.kind {
             Kind::Slot => match value.as_i64() {
-                Some(slot) if (0..8).contains(&slot) => Ok(slot.to_string()),
-                _ => Err(wrong("a slot, 0 to 7")),
+                Some(slot) if (0..i64::from(crate::slots())).contains(&slot) => {
+                    Ok(slot.to_string())
+                }
+                _ => Err(wrong(&format!("a slot, {}", crate::slot_range()))),
             },
             Kind::Integer { min, max } => match value.as_i64() {
                 Some(n) if (min..=max).contains(&n) => Ok(n.to_string()),

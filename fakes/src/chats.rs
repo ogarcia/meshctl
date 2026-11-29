@@ -74,7 +74,11 @@ pub enum Named<'a> {
 
 pub fn named(chat: &str) -> Option<Named<'_>> {
     if let Some(slot) = chat.strip_prefix("channel-") {
-        return slot.parse().ok().filter(|s| *s < 8).map(Named::Channel);
+        return slot
+            .parse()
+            .ok()
+            .filter(|s| *s < u32::from(crate::slots()))
+            .map(Named::Channel);
     }
     chat.strip_prefix("node-")
         .filter(|id| !id.is_empty())

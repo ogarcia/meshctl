@@ -17,7 +17,7 @@ use std::error::Error;
 use std::future::Future;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::{TcpListener, TcpStream};
@@ -134,6 +134,25 @@ pub fn now() -> u32 {
 
 /// When the radio began, in seconds since the epoch.
 static BEGAN: LazyLock<u32> = LazyLock::new(now);
+
+/// How many channel slots the radio has: eight on a Meshtastic radio, as
+/// many as its firmware says on a MeshCore one. One radio a process.
+static SLOTS: AtomicU8 = AtomicU8::new(8);
+
+/// Sets how many channel slots the radio has, before it starts.
+pub fn set_slots(slots: u8) {
+    SLOTS.store(slots.max(1), Ordering::Relaxed);
+}
+
+/// How many channel slots the radio has.
+pub fn slots() -> u8 {
+    SLOTS.load(Ordering::Relaxed)
+}
+
+/// Its last slot, as the slots are said: `0 to 7`.
+pub fn slot_range() -> String {
+    format!("0 to {}", slots() - 1)
+}
 
 /// How long the radio has run, in seconds.
 pub fn uptime() -> u32 {
