@@ -7,6 +7,7 @@
 
 pub mod api;
 pub mod chats;
+pub mod commands;
 pub mod scenarios;
 
 use serde::de::DeserializeOwned;

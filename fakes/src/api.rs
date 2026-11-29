@@ -312,6 +312,56 @@ async fn undo(State(fake): State<Shared>, Path(id): Path<u32>) -> Response {
     Json(Undone { said }).into_response()
 }
 
+/// A line to do, as the command line writes it.
+#[derive(Deserialize, ToSchema, IntoParams)]
+struct Line {
+    /// The line: a scenario and what it takes, or a command; `help` has
+    /// them all.
+    line: String,
+}
+
+/// What a command did.
+#[derive(Serialize, ToSchema)]
+struct Did {
+    said: String,
+}
+
+/// Does a line
+///
+/// A scenario by its name and what it takes, in order (`crowd 60`), or a
+/// command: `say #1 as HOP1 hola`, `react #1 👍`, `set C0* answers=always`,
+/// `add long_name="Ana" short_name=ANA`, `forget origin:crowd`, `nodes`,
+/// `node name "Nodo nuevo" NN`, `node pos 43.36 -8.41`, `node
+/// config.lora.hopLimit=5`, `radio battery=55`, `clear #1`, `undo 3`,
+/// `help`. A conversation is `#slot`, `#channel` or `@node`; nodes are
+/// picked by id, short name or name, a glob (`C0*`), a `field:value`
+/// (`role:ROUTER`) or `*`; what has spaces goes in quotes.
+#[utoipa::path(post, path = "/command", tag = "commands", request_body = Line,
+    responses(
+        (status = 200, description = "Done", body = Did),
+        (status = 422, description = "Not done, as said", body = Error),
+    ))]
+async fn command(State(fake): State<Shared>, Json(given): Json<Line>) -> Response {
+    match crate::commands::run(fake.as_ref(), &given.line) {
+        Ok(said) => Json(Did { said }).into_response(),
+        Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
+    }
+}
+
+/// How a line may go on
+///
+/// The word being written, completed, or what comes next: each as the
+/// line would read, ready for what follows, how it is shown and what it
+/// does. One with the line as it is only says what comes.
+#[utoipa::path(get, path = "/command/complete", tag = "commands", params(Line),
+    responses((status = 200, body = Vec<crate::commands::Suggestion>)))]
+async fn complete(
+    State(fake): State<Shared>,
+    Query(given): Query<Line>,
+) -> Json<Vec<crate::commands::Suggestion>> {
+    Json(crate::commands::complete(fake.as_ref(), &given.line))
+}
+
 /// What undoing a scenario did.
 #[derive(Serialize, ToSchema)]
 struct Undone {
@@ -507,12 +557,20 @@ async fn patch_seen_node(
     Path(id): Path<String>,
     Json(given): Json<Map<String, Value>>,
 ) -> Response {
-    let Some(node) = fake
-        .nodes()
-        .into_iter()
-        .find(|node| node["id"] == id.as_str())
-    else {
-        return refused(StatusCode::NOT_FOUND, format!("no node {id}"));
+    match change_some(fake.as_ref(), &id, given) {
+        Ok(()) => {
+            crate::say!("node {id} changed through the API");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(refusal) => refusal.answer(),
+    }
+}
+
+/// Changes only what is given of a node, over what it is: a field given
+/// `null` taken away. For the API and the commands alike.
+pub fn change_some(fake: &dyn Fake, id: &str, given: Map<String, Value>) -> Result<(), Refusal> {
+    let Some(node) = fake.nodes().into_iter().find(|node| node["id"] == id) else {
+        return Err(Refusal::NotFound(format!("no node {id}")));
     };
     // What it is, as a node is given: only the fields its schema has.
     let schema = fake.node_schema();
@@ -521,10 +579,7 @@ async fn patch_seen_node(
         .map(|fields| fields.iter().filter_map(|f| f["key"].as_str()).collect())
         .unwrap_or_default();
     if let Some(unknown) = given.keys().find(|key| !keys.contains(&key.as_str())) {
-        return refused(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            format!("unknown field `{unknown}`"),
-        );
+        return Err(Refusal::Invalid(format!("unknown field `{unknown}`")));
     }
     let mut whole: Map<String, Value> = node
         .as_object()
@@ -543,13 +598,7 @@ async fn patch_seen_node(
             whole.insert(key, value);
         }
     }
-    match fake.change_node(&id, Value::Object(whole)) {
-        Ok(()) => {
-            crate::say!("node {id} changed through the API");
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Err(refusal) => refusal.answer(),
-    }
+    fake.change_node(id, Value::Object(whole))
 }
 
 /// Forgets a node
@@ -839,6 +888,7 @@ async fn forget_chat(State(fake): State<Shared>, Path(chat): Path<String>) -> Re
     ),
     tags(
         (name = "scenarios", description = "What it can have set up, and undo"),
+        (name = "commands", description = "What it can be had do, in a line"),
         (name = "events", description = "What it says as it goes"),
         (name = "node", description = "The node it is, as its file says it"),
         (name = "nodes", description = "The nodes it sees"),
@@ -875,6 +925,8 @@ pub fn router(fake: Shared) -> Router {
         .routes(routes!(set_up))
         .routes(routes!(runs))
         .routes(routes!(undo))
+        .routes(routes!(command))
+        .routes(routes!(complete))
         .routes(routes!(events))
         .routes(routes!(radio, change_radio))
         .routes(routes!(radio_schema))

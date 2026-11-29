@@ -42,8 +42,8 @@ curl -X POST http://127.0.0.1:4404/scenarios/chat -d '{"slot": 0}'
 Both radios answer the same API; `/docs` has its reference, built from the
 same calls, and `/openapi.json` the document behind it. At `/`, a panel
 uses it by hand, by mouse or keys, as a terminal would: a command line
-that sets scenarios up as `name` and what they take (`crowd 60`, `undo 3`,
-`help`), with Tab to complete them; its sections on keys 1 to 5, folded to
+that takes what `/command` does (below), with Tab to complete it as
+`/command/complete` says; its sections on keys 1 to 5, folded to
 their keys or not as one leaves them; the system's theme, or light or dark
 as picked; and what it says as it goes in a drawer beside, on its key
 (`` ` ``). In them: each scenario as a form,
@@ -65,6 +65,22 @@ tiles OpenStreetMap's.
   is marked as its run's. `/scenarios/runs` has those set up that can be
   undone, and `DELETE /scenarios/runs/{id}` undoes one, taking away what it
   brought as far as it is still there. The tables below have them.
+- **`/command`** does a line, as the panel's command line writes it: a
+  scenario by its name and what it takes, in order (`crowd 60`), or a
+  command: `say #1 as HOP1 hola` (a node says something; a conversation is
+  `#slot`, `#channel` or `@node`; on a MeshCore channel, `as` takes any
+  name), `react #1 👍 as HOP1` (to the last message there), `set C0*
+  answers=always` (only the fields given, as `PATCH /nodes/{id}`),
+  `add long_name=Ana short_name=ANA`, `forget origin:crowd`,
+  `nodes role:ROUTER`, `node name "Nodo nuevo" NN`, `node pos 43.36 -8.41
+  [alt]`, `node config.lora.hopLimit=5` (any of its file, by its path),
+  `radio battery=55` (`null`, left to wander), `clear #1`, `undo [run]` and
+  `help`. Nodes are picked by id, short name or name, a glob (`C0*`), a
+  `field:value` or `*`; a value is JSON if it reads as such, the word if
+  not; what has spaces goes in quotes. It answers what it did, or why
+  not. `GET /command/complete?line=…` says how a line may go on: each way
+  as the line would read, ready for what follows, as shown and what it
+  does.
 - **`/events`** follows, as server-sent events, everything the radio says
   it did or saw done to it, as printed on its output: clients come and go,
   what they ask and change, the scenarios set up and undone. The last 500
@@ -261,8 +277,9 @@ and MQTT passwords and its keys: keep it out of the repository.
 served, what it says, the time and chance; `src/chats.rs`, the
 conversations it keeps as it goes; `src/scenarios.rs`, how a scenario is
 declared, checked and written as the line a radio does, and the runs set
-up; `src/api.rs`, the API, each radio a `Fake` to it, and
-`src/panel.html` the panel on it. Each radio is a binary in `src/bin`, in
+up; `src/api.rs`, the API, each radio a `Fake` to it; `src/commands.rs`,
+the commands, done through it; and `src/panel.html` the panel on it.
+Each radio is a binary in `src/bin`, in
 modules:
 
 - **fake-meshtastic**: `radio` (what it is set to, and what it hands its

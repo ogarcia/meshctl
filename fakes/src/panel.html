@@ -242,7 +242,7 @@
       .log .kind { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .log .text { overflow-wrap: anywhere; color: var(--text); }
       .k-client { color: var(--rx) !important; }
-      .k-scenario, .k-start, .k-undo { color: var(--run) !important; }
+      .k-scenario, .k-start, .k-undo, .k-command { color: var(--run) !important; }
       .k-chat { color: var(--accent) !important; }
       .k-node, .k-radio, .k-contact { color: var(--ok) !important; }
       main > section#events { display: flex; flex-direction: column; height: 100%; padding-bottom: 0; }
@@ -275,6 +275,8 @@
       }
       #suggest li { display: flex; gap: 12px; padding: 5px 12px; cursor: pointer; }
       #suggest li.on, #suggest li:hover { background: var(--soft); }
+      #suggest li.hint { cursor: default; }
+      #suggest li.hint .use { color: var(--muted); }
       #suggest .use { color: var(--accent); flex: 0 0 auto; min-width: 170px; }
       #suggest .what { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #suggest .undo { color: var(--ok); }
@@ -736,7 +738,7 @@
       <ul id="suggest" role="listbox" aria-label="Commands" hidden></ul>
       <form id="cmd" autocomplete="off">
         <label class="prompt" for="cmd-line">fake&gt;</label>
-        <input id="cmd-line" type="text" spellcheck="false" placeholder="a scenario and what it takes, undo <run>, help" aria-describedby="cmd-said" />
+        <input id="cmd-line" type="text" spellcheck="false" placeholder="crowd 60 · say #1 as HOP1 hola · set C0* answers=always · help" aria-describedby="cmd-said" />
         <span class="said" id="cmd-said" aria-live="polite"></span>
         <span class="keys">tab complete · ↑ history · : here</span>
       </form>
@@ -1672,7 +1674,7 @@
       let heard = 0;
       const LOGS = ["log", "drawer-log"];
       const loadedAt = Math.floor(Date.now() / 1000) - 1;
-      const KINDS = ["client", "scenario", "start", "undo", "chat", "node", "radio", "contact"];
+      const KINDS = ["client", "scenario", "start", "undo", "chat", "node", "radio", "contact", "command"];
       function drawerOpen() {
         return document.body.classList.contains("drawer");
       }
@@ -2422,48 +2424,51 @@
         }
       });
 
-      // The command line: a scenario and what it takes, in order, or one of
-      // a few words of its own.
-      const WORDS = [
-        { use: "undo <run>", what: "undo one set up, by its number", name: "undo" },
-        { use: "go <section>", what: "scenarios, nodes, chats, state or events", name: "go" },
-        { use: "node", what: "the node's settings", name: "node" },
-        { use: "drawer", what: "show or hide the events beside", name: "drawer" },
-        { use: "clear", what: "clear the events", name: "clear" },
-        { use: "help", what: "all of this", name: "help" },
+      // The command line: what the radio does, as POST /command takes it
+      // (a scenario and what it takes, or a command), and how a line may go
+      // on, as /command/complete says; a few words of the panel's own.
+      const OWN = [
+        { word: "go", shown: "go <section>", what: "scenarios, nodes, chats, state or events (or 1 to 5)" },
+        { word: "drawer", shown: "drawer", what: "show or hide the events beside" },
+        { word: "cls", shown: "cls", what: "clear the events shown" },
+        { word: "node", shown: "node", what: "alone, the node's settings" },
       ];
       // What was typed, kept for the next time the page is loaded too.
       const entered = keptJson("typed") || [];
       let back = 0;
       let suggestions = [];
       let suggested = 0;
-      function commands() {
-        return [
-          ...scenarios.map((s) => ({ use: s.usage, what: s.help, name: s.name, undo: s.undo.can === "yes" })),
-          ...WORDS,
-          ...runs.slice().reverse().map((r) => ({ use: `undo ${r.id}`, what: `#${r.id} ${r.line}: ${r.said}`, name: `undo ${r.id}` })),
-        ];
-      }
-      function suggest() {
-        const line = $("cmd-line").value.trimStart();
+      let asked = 0;
+      async function suggest() {
+        const input = $("cmd-line");
+        const line = input.value;
         const box = $("suggest");
-        const wanted = line.toLowerCase();
-        const all = commands();
-        suggestions = wanted === "help" || wanted === "?"
-          ? all
-          : wanted
-            ? all.filter((c) => c.name.startsWith(wanted.split(/\s+/)[0]) && (wanted.includes(" ") ? c.name.startsWith(wanted.trim()) || c.name === wanted.split(/\s+/)[0] : true))
-            : [];
+        const ask = ++asked;
+        let found = [];
+        if (line.trim()) {
+          try {
+            found = await api(`/command/complete?line=${encodeURIComponent(line)}`);
+          } catch {
+            found = [];
+          }
+          // The panel's own words, while the first is written.
+          if (!/\s/.test(line.trimStart())) {
+            const wanted = line.trim().toLowerCase();
+            found.push(...OWN.filter((o) => o.word.startsWith(wanted)).map((o) => ({ line: `${o.word} `, shown: o.shown, what: `${o.what} (the panel)` })));
+          }
+        }
+        // A newer line asked meanwhile: its answer wins.
+        if (ask !== asked) return;
+        suggestions = found;
         suggested = Math.min(suggested, Math.max(0, suggestions.length - 1));
-        box.hidden = !suggestions.length || document.activeElement !== $("cmd-line");
+        box.hidden = !suggestions.length || document.activeElement !== input;
         box.replaceChildren(
           ...suggestions.map((c, at) => {
             const item = el(
               "li",
-              { className: at === suggested ? "on" : "" },
-              el("span", { className: "use", textContent: c.use }),
+              { className: `${at === suggested ? "on" : ""}${c.line === line ? " hint" : ""}` },
+              el("span", { className: "use", textContent: c.shown }),
               el("span", { className: "what", textContent: c.what }),
-              c.undo === undefined ? "" : el("span", { className: `undo${c.undo ? "" : " no"}`, textContent: c.undo ? "↺ undo" : "no undo" }),
             );
             item.setAttribute("role", "option");
             item.addEventListener("mousedown", (event) => {
@@ -2473,10 +2478,11 @@
             return item;
           }),
         );
+        box.querySelector("li.on")?.scrollIntoView({ block: "nearest" });
       }
       function complete(c) {
         const input = $("cmd-line");
-        input.value = c.use.replace(/\s*[<[].*$/, "") + (/[<[]/.test(c.use) ? " " : "");
+        input.value = c.line;
         input.focus();
         suggest();
       }
@@ -2484,29 +2490,29 @@
       function words(line) {
         return [...line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
       }
+      // What was done may show anywhere: the runs, and what is shown now.
+      function reload() {
+        loadRuns().catch(() => {});
+        loadState().catch(() => {});
+        if (!$("nodes-tab").hidden) loadNodes().catch(() => {});
+        if (!$("chats-tab").hidden) loadChats().catch(() => {});
+        if (!$("state").hidden) {
+          delete $("radio-form").dataset.made;
+          loadState().then(placeForms).catch(() => {});
+        }
+      }
       async function run(line) {
         const [word, ...rest] = words(line);
         if (!word) return null;
         const name = word.toLowerCase();
-        if (name === "help" || name === "?") {
-          $("cmd-line").value = "help";
-          suggest();
-          return null;
-        }
-        if (name === "undo") {
-          const id = parseInt((rest[0] || "").replace("#", ""), 10);
-          const which = Number.isNaN(id) ? runs.at(-1)?.id : id;
-          if (which === undefined) throw new Error("Nothing set up to undo");
-          return undoRun(which);
-        }
-        if (name === "go" || NAMES[name] || /^[1-5]$/.test(name)) {
+        if (name === "go" || (NAMES[name] && !rest.length) || /^[1-5]$/.test(name)) {
           const to = name === "go" ? rest[0] : name;
           const target = NAMES[to] || SECTIONS[parseInt(to, 10) - 1];
           if (!target) throw new Error(`No section ${to}`);
           showSection(target);
           return `→ ${to}`;
         }
-        if (name === "node") {
+        if (name === "node" && !rest.length) {
           openNode();
           return null;
         }
@@ -2514,18 +2520,13 @@
           setDrawer(!drawerOpen());
           return null;
         }
-        if (name === "clear") {
+        if (name === "cls") {
           clearLogs();
           return "cleared";
         }
-        const scenario = scenarios.find((s) => s.name === name);
-        if (!scenario) throw new Error(`No scenario or command ${word}; try help`);
-        const given = {};
-        scenario.args.forEach((arg, at) => {
-          const raw = arg.type === "text" ? rest.slice(at).join(" ") : rest[at];
-          if (raw !== undefined && raw !== "") given[arg.name] = typed(arg, raw);
-        });
-        return (await setUp(scenario.name, given)).said;
+        const done = await api("/command", { method: "POST", body: JSON.stringify({ line }) });
+        reload();
+        return done.said;
       }
       $("cmd").addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -2545,7 +2546,10 @@
           said($("cmd-said"), false, error.message);
         }
       });
+      // The ways a word was being gone round with Tab, until one types.
+      let cycling = null;
       $("cmd-line").addEventListener("input", () => {
+        cycling = null;
         suggested = 0;
         suggest();
       });
@@ -2553,14 +2557,25 @@
       $("cmd-line").addEventListener("blur", () => ($("suggest").hidden = true));
       $("cmd-line").addEventListener("keydown", (event) => {
         const input = $("cmd-line");
-        if (event.key === "Tab" && suggestions.length) {
+        if (event.key === "Tab") {
           event.preventDefault();
-          if (event.shiftKey) suggested = (suggested - 1 + suggestions.length) % suggestions.length;
-          else if (input.value.trim() && suggestions[suggested].use.startsWith(input.value.trim()) && input.value.endsWith(" ")) suggested = (suggested + 1) % suggestions.length;
-          complete(suggestions[suggested]);
+          // As a shell: Tab again goes round the ways the word could be,
+          // while there was more than one; with one, it goes on.
+          if (cycling && cycling.lines.length > 1 && input.value === cycling.lines[cycling.at]) {
+            cycling.at = (cycling.at + (event.shiftKey ? cycling.lines.length - 1 : 1)) % cycling.lines.length;
+            input.value = cycling.lines[cycling.at];
+            suggest();
+            return;
+          }
+          // Those that go on, not those that only say what comes.
+          const usable = suggestions.filter((c) => c.line !== input.value);
+          if (!usable.length) return;
+          cycling = { lines: usable.map((c) => c.line), at: event.shiftKey ? usable.length - 1 : 0 };
+          complete(usable[cycling.at]);
         } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           if (!entered.length) return;
           event.preventDefault();
+          cycling = null;
           back = event.key === "ArrowUp" ? Math.min(back + 1, entered.length) : Math.max(back - 1, 0);
           input.value = back ? entered[entered.length - back] : "";
           suggest();
