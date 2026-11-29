@@ -738,7 +738,7 @@
       <ul id="suggest" role="listbox" aria-label="Commands" hidden></ul>
       <form id="cmd" autocomplete="off">
         <label class="prompt" for="cmd-line">fake&gt;</label>
-        <input id="cmd-line" type="text" spellcheck="false" placeholder="crowd 60 · say #1 as HOP1 hola · set C0* answers=always · help" aria-describedby="cmd-said" />
+        <input id="cmd-line" type="text" spellcheck="false" placeholder="run chat 1 · crowd 60 · say #1 as HOP1 hola · set C0* answers=always · help" aria-describedby="cmd-said" />
         <span class="said" id="cmd-said" aria-live="polite"></span>
         <span class="keys">tab complete · ↑ history · : here</span>
       </form>
@@ -2425,7 +2425,7 @@
       });
 
       // The command line: what the radio does, as POST /command takes it
-      // (a scenario and what it takes, or a command), and how a line may go
+      // (a command, or run and a scenario), and how a line may go
       // on, as /command/complete says; a few words of the panel's own.
       const OWN = [
         { word: "go", shown: "go <section>", what: "scenarios, nodes, chats, state or events (or 1 to 5)" },

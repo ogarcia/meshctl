@@ -61,6 +61,10 @@ impl Fake for Api {
         crate::scenarios::SCENARIOS
     }
 
+    fn commands(&self) -> &'static [Scenario] {
+        crate::scenarios::COMMANDS
+    }
+
     fn act(&self, line: &str, run: u32) -> String {
         crate::control::control(line, &self.radio, &self.events, run)
     }

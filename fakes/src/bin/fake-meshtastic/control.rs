@@ -461,7 +461,7 @@ pub fn control(
             let _ = events.send(Event::Drop);
             format!("a crowd of {told}; dropped to have them read")
         }
-        Some("own") => {
+        Some("telemetry") => {
             // As the firmware tells its client now and then: its device
             // telemetry, sent to the mesh too, and how it hears it.
             // As it goes, as its state has it.

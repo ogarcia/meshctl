@@ -269,27 +269,53 @@ impl Scenario {
     }
 }
 
-/// The lines of the scenarios a node's file sets up as the radio starts,
-/// each a table with its `scenario` and what it is given; or what is wrong
-/// with one of them.
-pub fn lines(actions: &[Scenario], start: &[toml::Table]) -> Result<Vec<String>, String> {
+/// What a node's file has done as the radio starts: a scenario set up, by
+/// its line, or a command, as the command line takes it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Start {
+    Scenario(String),
+    Do(String),
+}
+
+/// What a node's file has done as the radio starts, each a table with its
+/// `scenario` and what it is given, or `do` and a command; or what is wrong
+/// with one of them. A command named as a scenario is told to be done.
+pub fn lines(
+    scenarios: &[Scenario],
+    commands: &[Scenario],
+    start: &[toml::Table],
+) -> Result<Vec<Start>, String> {
     start
         .iter()
         .enumerate()
         .map(|(at, table)| {
             let wrong = |what: String| format!("fake.start[{at}]: {what}");
             let mut given = table.clone();
+            if let Some(line) = given.remove("do") {
+                return match (line, given.is_empty()) {
+                    (toml::Value::String(line), true) => Ok(Start::Do(line)),
+                    _ => Err(wrong("do: a command, as a line, alone".into())),
+                };
+            }
             let name = match given.remove("scenario") {
                 Some(toml::Value::String(name)) => name,
-                _ => return Err(wrong("needs its scenario, by name".into())),
+                _ => {
+                    return Err(wrong(
+                        "needs its scenario, by name, or do and a command".into(),
+                    ));
+                }
             };
-            let action =
-                find(actions, &name).ok_or_else(|| wrong(format!("no scenario {name}")))?;
+            let Some(scenario) = find(scenarios, &name) else {
+                if find(commands, &name).is_some() {
+                    return Err(wrong(format!("{name} is a command: do = \"{name} …\"")));
+                }
+                return Err(wrong(format!("no scenario {name}")));
+            };
             let given = match serde_json::to_value(toml::Value::Table(given)) {
                 Ok(Value::Object(given)) => given,
                 _ => return Err(wrong(format!("{name}: not what it takes"))),
             };
-            action.line(&given).map_err(wrong)
+            scenario.line(&given).map(Start::Scenario).map_err(wrong)
         })
         .collect()
 }
@@ -413,7 +439,7 @@ scenario = "advert"
 kind = "chat"
 
 [[start]]
-scenario = "drop"
+do = "crowd 50"
 "#,
         )
         .unwrap();
@@ -423,12 +449,26 @@ scenario = "drop"
             .iter()
             .map(|t| t.as_table().unwrap().clone())
             .collect();
-        assert_eq!(lines(SCENARIOS, &start).unwrap(), ["advert chat", "drop"]);
+        let (scenarios, commands) = SCENARIOS.split_at(2);
+        assert_eq!(
+            lines(scenarios, commands, &start).unwrap(),
+            [
+                Start::Scenario("advert chat".into()),
+                Start::Do("crowd 50".into())
+            ]
+        );
         let wrong: toml::Table = toml::from_str("scenario = \"fly\"").unwrap();
         assert!(
-            lines(SCENARIOS, &[wrong])
+            lines(scenarios, commands, &[wrong])
                 .unwrap_err()
                 .contains("fake.start[0]: no scenario fly")
+        );
+        // A command named as a scenario: told to be done.
+        let command: toml::Table = toml::from_str("scenario = \"move\"").unwrap();
+        assert!(
+            lines(scenarios, commands, &[command])
+                .unwrap_err()
+                .contains("move is a command: do = ")
         );
     }
 

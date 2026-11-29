@@ -64,10 +64,13 @@ tiles OpenStreetMap's.
   of its own among it, and counts on nothing the radio has; what it brings
   is marked as its run's. `/scenarios/runs` has those set up that can be
   undone, and `DELETE /scenarios/runs/{id}` undoes one, taking away what it
-  brought as far as it is still there. The tables below have them.
-- **`/command`** does a line, as the panel's command line writes it: a
-  scenario by its name and what it takes, in order (`crowd 60`), or a
-  command: `say #1 as HOP1 hola` (a node says something; a conversation is
+  brought as far as it is still there. The tables below have them, and
+  apart the radio's own commands, done at once, with no undo, through
+  `/command`.
+- **`/command`** does a line, as the panel's command line writes it: `run`
+  and a scenario and what it takes, in order (`run chat 1`), one of the
+  radio's own commands (`crowd 60`, in the tables below), or a command:
+  `say #1 as HOP1 hola` (a node says something; a conversation is
   `#slot`, `#channel` or `@node`; on a MeshCore channel, `as` takes any
   name), `react #1 👍 as HOP1` (to the last message there), `set C0*
   answers=always` (only the fields given, as `PATCH /nodes/{id}`),
@@ -120,7 +123,7 @@ tiles OpenStreetMap's.
   `PATCH` changes what of it can be, as `/radio/schema` says: its battery
   (left out, wandering), and on Meshtastic how busy it hears the channel
   and how much it sends, as its device telemetry tells them, at the start
-  and on `own`; on MeshCore how much busier it hears the channel and
+  and on `telemetry`; on MeshCore how much busier it hears the channel and
   whether repeaters are heard passing on what it sends.
 - **`/nodes`** are the nodes it sees, each with its `origin` (`made`, by
   its file, the API or as it starts; `crowd`; on Meshtastic, `added`, by a
@@ -158,9 +161,14 @@ not answer, go unanswered: the radio gives up on them after two seconds.
 | `waypoints <slot>` | Two nodes of its own share three waypoints on a channel, as the apps share them: one open to all, fenced by a circle; one locked to who shared it, fenced by a box; one that expires in an hour. | Its waypoints, deleted for everyone by whoever shared them; its nodes. |
 | `history <hours>` | A weather station of its own, its telemetry and signal over the last so many hours, as heard then, for charts to show. | Its node. |
 | `storeforward` | A Store & Forward router of its own: its heartbeat, every 15 minutes and the main one, and its statistics, broadcast. | Its node. |
-| `crowd <nodes>` | Many nodes heard, up to 1,000, about Madrid: at every distance up to 40 km, one in ten nowhere and one in twelve on the same spot as the one before; of every role and many models; directly, up to seven hops away, not known how far, or through MQTT; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. | Its nodes. |
-| `own` | The radio tells its clients its own device telemetry and how it hears the mesh, as it does now and then. | Nothing: what was told is told. |
-| `drop` | The link to every client drops, which reads it all anew. | Nothing. |
+
+And its own commands, done at once, with no undo:
+
+| Command | What it does |
+| --- | --- |
+| `crowd <nodes>` | Many nodes heard, up to 1,000, about Madrid: at every distance up to 40 km, one in ten nowhere and one in twelve on the same spot as the one before; of every role and many models; directly, up to seven hops away, not known how far, or through MQTT; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
+| `telemetry` | The radio tells its clients its own device telemetry and how it hears the mesh, as it does now and then. |
+| `drop` | The link to every client drops, which reads it all anew. |
 
 ## fake-meshcore
 
@@ -187,10 +195,15 @@ Faro**, a sensor. None is special (see [Its nodes](#its-nodes)).
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
 | `chat <slot>` | Four people talk on a channel, a message every 1.5 s, as MeshCore clients write, `NAME: text`, heard passing through repeaters; one reacts to another, and, after a client wrote there, one answers it. | What they said. |
-| `advert [chat\|repeater\|room\|sensor]` | A node not known before advertises, a companion if no kind is given, flooded: one copy through two repeaters, another through one. With no way to it known, as the firmware adds it. The radio takes it as the firmware does: only told of, not added, if its kind is not added by itself or it is further than the hops allowed; added if there is room; in place of the contact changed longest ago, never a favourite, if full and allowed to overwrite one, saying that one is gone; and if not, told of, and the radio says it is full. | The contact, if the radio added it. |
-| `crowd <contacts>` | Many contacts, about A Coruña, as many as asked for and the radio has room for, up to its 350 in all: six in ten companions, a quarter repeaters, the rest sensors and rooms; one in ten nowhere; a path known to most; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. | Its contacts. |
-| `trace` | Someone else's trace heard going by, raw, along three hops. | Nothing: what went by is gone. |
-| `drop` | The link to every client drops, which reads it all anew. | Nothing. |
+
+And its own commands, done at once, with no undo:
+
+| Command | What it does |
+| --- | --- |
+| `advert [chat\|repeater\|room\|sensor]` | A node not known before advertises, a companion if no kind is given, flooded: one copy through two repeaters, another through one. With no way to it known, as the firmware adds it. The radio takes it as the firmware does: only told of, not added, if its kind is not added by itself or it is further than the hops allowed; added if there is room; in place of the contact changed longest ago, never a favourite, if full and allowed to overwrite one, saying that one is gone; and if not, told of, and the radio says it is full. |
+| `crowd <contacts>` | Many contacts, about A Coruña, as many as asked for and the radio has room for, up to its 350 in all: six in ten companions, a quarter repeaters, the rest sensors and rooms; one in ten nowhere; a path known to most; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
+| `trace` | Someone else's trace heard going by, raw, along three hops. |
+| `drop` | The link to every client drops, which reads it all anew. |
 
 How it goes, rather than what it is set to, is changed through `PATCH
 /radio`: its battery, at a voltage it says when asked (4200 mV or more, as
@@ -242,9 +255,9 @@ The scenarios do not count on any of them: what they need, they bring.
 A TOML of what the node is when the radio starts: its name, channels, LoRa,
 position, every setting a real node has; and a `[fake]` section of what
 only a pretend radio has (its ports, its model, the firmware it says it
-runs, where its API listens, and the scenarios set up as it starts, in
-`[[fake.start]]`, each its `scenario` and what it takes, by name, as the API
-takes them). Only what it gives changes; the rest is as the radio has it. A
+runs, where its API listens, and what is done as it starts, in
+`[[fake.start]]`, each a `scenario` and what it takes, by name, as the API
+takes them, or `do` and a command, as the command line takes it). Only what it gives changes; the rest is as the radio has it. A
 key it does not know, or a value that is not one, stops the radio, saying
 which and where.
 

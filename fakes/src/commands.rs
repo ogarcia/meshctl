@@ -3,11 +3,12 @@
 
 //! Commands: what a radio can be had do in a line, as its panel's command
 //! line writes them and `POST /command` takes them, the same for both
-//! radios, through what the API does. A scenario by its name and what it
-//! takes, in order, or one of a few words of their own: `say`, `react`,
-//! `set`, `add`, `forget`, `nodes`, `node`, `radio`, `clear`, `undo`,
-//! `help`. What has spaces goes in quotes. `/command/complete` says how a
-//! line may go on.
+//! radios, through what the API does: one of a few words of their own
+//! (`say`, `react`, `set`, `add`, `forget`, `nodes`, `node`, `radio`,
+//! `clear`, `help`), one of the radio's own commands, done at once (as
+//! `crowd 60`), or `run` and a scenario and what it takes, in order, which
+//! `undo` undoes. What has spaces goes in quotes. `/command/complete` says
+//! how a line may go on.
 
 use crate::api::{Fake, Refusal, change_some};
 use crate::chats::Saying;
@@ -68,6 +69,11 @@ const COMMANDS: &[Command] = &[
         name: "clear",
         usage: "clear <chat>",
         what: "forgets what was said in a conversation",
+    },
+    Command {
+        name: "run",
+        usage: "run <scenario> …",
+        what: "sets a scenario up, given what it takes in order",
     },
     Command {
         name: "undo",
@@ -348,10 +354,25 @@ pub fn run(fake: &dyn Fake, line: &str) -> Result<String, String> {
                 Err(format!("nothing said in {id}"))
             }
         }
-        name => match scenarios::find(fake.scenarios(), name) {
-            Some(scenario) => return set_up(fake, scenario, rest),
-            None => Err(format!("no scenario or command {name}; try help")),
-        },
+        "run" => {
+            let [name, rest @ ..] = rest else {
+                return Err("run <scenario> …".into());
+            };
+            let scenario = scenarios::find(fake.scenarios(), name)
+                .ok_or_else(|| format!("no scenario {name}"))?;
+            return set_up(fake, scenario, rest);
+        }
+        name => {
+            if let Some(command) = scenarios::find(fake.commands(), name) {
+                let line = written_line(command, rest)?;
+                // A run of its own, which nothing keeps: no undo.
+                Ok(fake.act(&line, scenarios::next_run()))
+            } else if scenarios::find(fake.scenarios(), name).is_some() {
+                Err(format!("{name} is a scenario: run {name} …"))
+            } else {
+                Err(format!("no command {name}; try help"))
+            }
+        }
     }?;
     // Told as done, but what only shows.
     if !matches!(first.as_str(), "help" | "nodes") {
@@ -362,12 +383,18 @@ pub fn run(fake: &dyn Fake, line: &str) -> Result<String, String> {
 
 fn help(fake: &dyn Fake) -> String {
     let mut lines: Vec<String> = COMMANDS.iter().map(|c| c.usage.to_owned()).collect();
-    lines.extend(fake.scenarios().iter().map(Scenario::usage));
-    lines.join("; ")
+    lines.extend(fake.commands().iter().map(Scenario::usage));
+    let scenarios: Vec<String> = fake.scenarios().iter().map(Scenario::usage).collect();
+    format!(
+        "{}; and run, a scenario: {}",
+        lines.join("; "),
+        scenarios.join(", ")
+    )
 }
 
-/// A scenario, given what it takes in order, as the API sets it up.
-fn set_up(fake: &dyn Fake, scenario: &Scenario, rest: &[String]) -> Result<String, String> {
+/// The line `act` does for a scenario or a command of the radio's, given
+/// what it takes in order; or what is wrong with it.
+fn written_line(scenario: &Scenario, rest: &[String]) -> Result<String, String> {
     let mut given = Map::new();
     for (at, arg) in scenario.args.iter().enumerate() {
         let raw = if matches!(arg.kind, Kind::Text) {
@@ -389,7 +416,12 @@ fn set_up(fake: &dyn Fake, scenario: &Scenario, rest: &[String]) -> Result<Strin
     {
         return Err(format!("{}: takes {}", scenario.name, scenario.usage()));
     }
-    let line = scenario.line(&given)?;
+    scenario.line(&given)
+}
+
+/// A scenario, given what it takes in order, as the API sets it up.
+fn set_up(fake: &dyn Fake, scenario: &Scenario, rest: &[String]) -> Result<String, String> {
+    let line = written_line(scenario, rest)?;
     let (run, said) = scenarios::set_up(fake.scenarios(), &line, |line, run| fake.act(line, run));
     crate::say!("scenario: {line} -> {said}");
     Ok(match run {
@@ -619,16 +651,26 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
             for c in COMMANDS {
                 options.push((c.name.into(), c.usage.into(), c.what.into()));
             }
-            for s in fake.scenarios() {
-                let undo = if matches!(s.undo, scenarios::Undo::Yes(_)) {
-                    ""
-                } else {
-                    " (no undo)"
-                };
-                options.push((s.name.into(), s.usage(), format!("{}{undo}", s.help)));
+            for c in fake.commands() {
+                options.push((c.name.into(), c.usage(), c.help.into()));
             }
         }
         Some((first, rest)) => match (first.as_str(), rest) {
+            ("run", []) => {
+                for s in fake.scenarios() {
+                    let undo = if matches!(s.undo, scenarios::Undo::Yes(_)) {
+                        ""
+                    } else {
+                        " (no undo)"
+                    };
+                    options.push((s.name.into(), s.usage(), format!("{}{undo}", s.help)));
+                }
+            }
+            ("run", [name, rest @ ..]) => {
+                if let Some(scenario) = scenarios::find(fake.scenarios(), name) {
+                    args(scenario, rest.len(), &mut options);
+                }
+            }
             ("say" | "react" | "clear", []) => chats(fake, &mut options),
             ("say", [_]) => {
                 options.push(("as".into(), "as <node>".into(), "who says it".into()));
@@ -686,22 +728,8 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
                 }
             }
             (name, rest) => {
-                if let Some(scenario) = scenarios::find(fake.scenarios(), name)
-                    && let Some(arg) = scenario.args.get(rest.len())
-                {
-                    match arg.kind {
-                        Kind::Slot => {
-                            for slot in 0..8 {
-                                options.push((slot.to_string(), slot.to_string(), arg.help.into()));
-                            }
-                        }
-                        Kind::Choice { values } => {
-                            for v in values {
-                                options.push(((*v).into(), (*v).into(), arg.help.into()));
-                            }
-                        }
-                        _ => options.push(hint(&format!("<{}>", arg.name), arg.help)),
-                    }
+                if let Some(command) = scenarios::find(fake.commands(), name) {
+                    args(command, rest.len(), &mut options);
                 }
             }
         },
@@ -728,6 +756,27 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
             what,
         })
         .collect()
+}
+
+/// What the argument there of a scenario or command takes: its slots or
+/// its words, or what it is.
+fn args(scenario: &Scenario, at: usize, options: &mut Vec<(String, String, String)>) {
+    let Some(arg) = scenario.args.get(at) else {
+        return;
+    };
+    match arg.kind {
+        Kind::Slot => {
+            for slot in 0..8 {
+                options.push((slot.to_string(), slot.to_string(), arg.help.into()));
+            }
+        }
+        Kind::Choice { values } => {
+            for v in values {
+                options.push(((*v).into(), (*v).into(), arg.help.into()));
+            }
+        }
+        _ => options.push((String::new(), format!("<{}>", arg.name), arg.help.into())),
+    }
 }
 
 /// The conversations, as a line names them.

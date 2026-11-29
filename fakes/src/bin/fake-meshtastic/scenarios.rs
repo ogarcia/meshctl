@@ -3,7 +3,8 @@
 
 //! The scenarios the radio can have set up, as the API and a node's file's
 //! `start` take them: each line `control` does. Each brings what it needs,
-//! its own nodes among it, and counts on nothing the radio has.
+//! its own nodes among it, and counts on nothing the radio has. And the
+//! commands of its own, which `control` does too, at once.
 
 use meshctl_fakes::scenarios::{Arg, Kind, Scenario, Undo};
 
@@ -60,6 +61,11 @@ pub const SCENARIOS: &[Scenario] = &[
         args: &[],
         undo: Undo::Yes("its node"),
     },
+];
+
+/// What the radio can be had do at once, as commands: each a line
+/// `control` does, as a scenario is, but no story and no undo.
+pub const COMMANDS: &[Scenario] = &[
     Scenario {
         name: "crowd",
         help: "Many nodes heard about Madrid, at every distance, role and hop count, none \
@@ -73,20 +79,20 @@ pub const SCENARIOS: &[Scenario] = &[
             },
             "How many.",
         )],
-        undo: Undo::Yes("its nodes"),
+        undo: Undo::No("a command"),
     },
     Scenario {
-        name: "own",
+        name: "telemetry",
         help: "The radio tells its clients its own device telemetry and how it hears the \
                mesh, as it does now and then.",
         args: &[],
-        undo: Undo::No("what was told is told"),
+        undo: Undo::No("a command"),
     },
     Scenario {
         name: "drop",
         help: "The link to every client drops, which reads it all anew.",
         args: &[],
-        undo: Undo::No("a link dropped comes back as it does"),
+        undo: Undo::No("a command"),
     },
 ];
 
@@ -117,7 +123,7 @@ mod tests {
         let (events, _kept) = broadcast::channel(4096);
         // With nothing of its own: a scenario counts on nothing.
         radio.lock().unwrap().nodes.clear();
-        for (run, scenario) in SCENARIOS.iter().enumerate() {
+        for (run, scenario) in SCENARIOS.iter().chain(COMMANDS).enumerate() {
             let given: Map<String, Value> = scenario
                 .args
                 .iter()

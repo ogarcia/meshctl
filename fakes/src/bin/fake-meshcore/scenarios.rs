@@ -3,22 +3,26 @@
 
 //! The scenarios the radio can have set up, as the API and a node's file's
 //! `start` take them: each line `control` does. Each brings what it needs
-//! and counts on nothing the radio keeps.
+//! and counts on nothing the radio keeps. And the commands of its own,
+//! which `control` does too, at once.
 
 use crate::radio::MAX_CONTACTS;
 use meshctl_fakes::scenarios::{Arg, Kind, Scenario, Undo};
 
 const SLOT: Arg = Arg::new("slot", Kind::Slot, "The channel's slot, 0 to 7.");
 
-pub const SCENARIOS: &[Scenario] = &[
-    Scenario {
-        name: "chat",
-        help: "Four people talk on a channel, a message every 1.5 s, as MeshCore clients \
+pub const SCENARIOS: &[Scenario] = &[Scenario {
+    name: "chat",
+    help: "Four people talk on a channel, a message every 1.5 s, as MeshCore clients \
                write, `NAME: text`, heard passing through repeaters; one reacts to another, \
                and, after a client wrote there, one answers it.",
-        args: &[SLOT],
-        undo: Undo::Yes("what they said, from the radio's conversations"),
-    },
+    args: &[SLOT],
+    undo: Undo::Yes("what they said, from the radio's conversations"),
+}];
+
+/// What the radio can be had do at once, as commands: each a line
+/// `control` does, as a scenario is, but no story and no undo.
+pub const COMMANDS: &[Scenario] = &[
     Scenario {
         name: "advert",
         help: "A node not known before advertises, flooded, and the radio takes it as the \
@@ -30,7 +34,7 @@ pub const SCENARIOS: &[Scenario] = &[
             },
             "Its kind; a companion, left out.",
         )],
-        undo: Undo::Yes("the contact, if the radio added it"),
+        undo: Undo::No("a command"),
     },
     Scenario {
         name: "crowd",
@@ -45,19 +49,19 @@ pub const SCENARIOS: &[Scenario] = &[
             },
             "How many.",
         )],
-        undo: Undo::Yes("its contacts"),
+        undo: Undo::No("a command"),
     },
     Scenario {
         name: "trace",
         help: "Someone else's trace heard going by, raw, along three hops.",
         args: &[],
-        undo: Undo::No("what went by is gone"),
+        undo: Undo::No("a command"),
     },
     Scenario {
         name: "drop",
         help: "The link to every client drops, which reads it all anew.",
         args: &[],
-        undo: Undo::No("a link dropped comes back as it does"),
+        undo: Undo::No("a command"),
     },
 ];
 
@@ -94,7 +98,7 @@ mod tests {
             radio.manual_add = false;
             radio.autoadd = (31, 0);
         }
-        for (run, scenario) in SCENARIOS.iter().enumerate() {
+        for (run, scenario) in SCENARIOS.iter().chain(COMMANDS).enumerate() {
             let given: Map<String, Value> = scenario
                 .args
                 .iter()

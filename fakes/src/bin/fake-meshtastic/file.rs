@@ -494,9 +494,16 @@ firmware = "2.7.15"
         let text = include_str!("../../../examples/meshtastic.toml");
         let radio = read(text).unwrap();
         let file: NodeFile = toml::from_str(text).unwrap();
-        let start =
-            meshctl_fakes::scenarios::lines(crate::scenarios::SCENARIOS, &file.fake.start).unwrap();
+        let start = meshctl_fakes::scenarios::lines(
+            crate::scenarios::SCENARIOS,
+            crate::scenarios::COMMANDS,
+            &file.fake.start,
+        )
+        .unwrap();
         assert_eq!(start.len(), 1);
+        assert!(
+            matches!(&start[0], meshctl_fakes::scenarios::Start::Do(line) if line.starts_with("crowd "))
+        );
         assert_eq!(radio.owner.short_name, "LAB1");
         assert_eq!(radio.nodes.len(), 2);
         assert!(radio.nodes[0].admin);

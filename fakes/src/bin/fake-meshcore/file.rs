@@ -471,9 +471,16 @@ firmware = "v1.19.0"
         let text = include_str!("../../../examples/meshcore.toml");
         let radio = read(text).unwrap();
         let file: NodeFile = toml::from_str(text).unwrap();
-        let start =
-            meshctl_fakes::scenarios::lines(crate::scenarios::SCENARIOS, &file.fake.start).unwrap();
+        let start = meshctl_fakes::scenarios::lines(
+            crate::scenarios::SCENARIOS,
+            crate::scenarios::COMMANDS,
+            &file.fake.start,
+        )
+        .unwrap();
         assert_eq!(start.len(), 1);
+        assert!(
+            matches!(&start[0], meshctl_fakes::scenarios::Start::Do(line) if line.starts_with("crowd "))
+        );
         // Its own three; the crowd's come with what it does as it starts.
         assert_eq!(radio.contacts.len(), 3);
         assert!(radio.contacts[2].ways.strict);

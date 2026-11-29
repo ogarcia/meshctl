@@ -27,6 +27,7 @@ mod talk;
 
 use crate::file::NodeFile;
 use crate::radio::Radio;
+use meshctl_fakes::scenarios::Start;
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
@@ -40,18 +41,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // What it was started with, over its file, over a real radio's port.
     let port = started.port.or(file.fake.port).unwrap_or(5000);
     let api_port = meshctl_fakes::api_port(started.api, file.fake.api, port);
-    let start = meshctl_fakes::scenarios::lines(crate::scenarios::SCENARIOS, &file.fake.start)?;
+    let start = meshctl_fakes::scenarios::lines(
+        crate::scenarios::SCENARIOS,
+        crate::scenarios::COMMANDS,
+        &file.fake.start,
+    )?;
     let mut radio = Radio::new();
     file.apply(&mut radio)?;
     let radio = Arc::new(Mutex::new(radio));
     let (events, _) = broadcast::channel(64);
+    // The radio as its API and commands reach it.
+    let fake = Arc::new(api::Api {
+        radio: Arc::clone(&radio),
+        events: events.clone(),
+        ports: (port, api_port),
+    });
     // Done before any client is there: what only tells clients goes nowhere.
-    for line in &start {
-        let (_, said) =
-            meshctl_fakes::scenarios::set_up(crate::scenarios::SCENARIOS, line, |line, run| {
-                control::control(line, &radio, &events, run)
-            });
-        meshctl_fakes::say!("start: {line} -> {said}");
+    for start in &start {
+        match start {
+            Start::Scenario(line) => {
+                let (_, said) = meshctl_fakes::scenarios::set_up(
+                    crate::scenarios::SCENARIOS,
+                    line,
+                    |line, run| control::control(line, &radio, &events, run),
+                );
+                meshctl_fakes::say!("start: {line} -> {said}");
+            }
+            // Said as every command is.
+            Start::Do(line) => {
+                meshctl_fakes::commands::run(fake.as_ref(), line)
+                    .map_err(|wrong| format!("fake.start: {line}: {wrong}"))?;
+            }
+        }
     }
     let serve = {
         let (radio, events) = (Arc::clone(&radio), events.clone());
@@ -60,11 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api = api_port.map(|api_port| meshctl_fakes::Api {
         port: api_port,
         address: file.fake.listen.unwrap_or([127, 0, 0, 1].into()),
-        router: meshctl_fakes::api::router(Arc::new(api::Api {
-            radio: Arc::clone(&radio),
-            events: events.clone(),
-            ports: (port, Some(api_port)),
-        })),
+        router: meshctl_fakes::api::router(fake),
     });
     meshctl_fakes::run(
         port,

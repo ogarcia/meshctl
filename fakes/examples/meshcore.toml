@@ -60,12 +60,12 @@ battery = 3900
 model = "Heltec V4"
 firmware = "v1.18.0-fake"
 
-# The scenarios set up as it starts, before any client is there, each as
-# the API takes it: `scenario` its name, the rest what it is given. What
-# only tells clients, as a message heard, goes nowhere then.
+# What is done as it starts, before any client is there, each either a
+# scenario, as the API takes it (`scenario` its name, the rest what it is
+# given), or a command, as the command line takes it (`do` and the line).
+# What only tells clients, as a message heard, goes nowhere then.
 [[fake.start]]
-scenario = "crowd"
-contacts = 30
+do = "crowd 30"
 
 # The contacts it keeps, each with how it behaves, as its kind has it; left
 # out, Ana, two repeaters, a room and a sensor; `node = []`, none. None is

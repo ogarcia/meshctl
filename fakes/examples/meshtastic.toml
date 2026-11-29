@@ -68,12 +68,12 @@ api = 7435
 hw_model = "HELTEC_V3"
 firmware = "2.7.15.fake"
 
-# The scenarios set up as it starts, before any client is there, each as
-# the API takes it: `scenario` its name, the rest what it is given. What
-# only tells clients, as a message heard, goes nowhere then.
+# What is done as it starts, before any client is there, each either a
+# scenario, as the API takes it (`scenario` its name, the rest what it is
+# given), or a command, as the command line takes it (`do` and the line).
+# What only tells clients, as a message heard, goes nowhere then.
 [[fake.start]]
-scenario = "crowd"
-nodes = 50
+do = "crowd 50"
 
 # The nodes it sees, each with how it behaves; left out, a neighbour and a
 # repeater; `node = []`, none. None is special: what answers when asked,

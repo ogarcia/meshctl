@@ -32,7 +32,13 @@ pub trait Fake: Send + Sync + 'static {
     fn icon(&self) -> &'static str;
     /// The scenarios it can have set up.
     fn scenarios(&self) -> &'static [Scenario];
-    /// Sets up a scenario, by its line, as a run; what it did, in words.
+    /// The commands of its own, declared as scenarios are, which `act`
+    /// does too, at once and with no undo.
+    fn commands(&self) -> &'static [Scenario] {
+        &[]
+    }
+    /// Sets up a scenario, or does one of its commands, by its line, as a
+    /// run; what it did, in words.
     fn act(&self, line: &str, run: u32) -> String;
     /// Undoes what a run brought, as far as it is still there; what it did.
     fn undo(&self, run: u32) -> String;
@@ -315,8 +321,8 @@ async fn undo(State(fake): State<Shared>, Path(id): Path<u32>) -> Response {
 /// A line to do, as the command line writes it.
 #[derive(Deserialize, ToSchema, IntoParams)]
 struct Line {
-    /// The line: a scenario and what it takes, or a command; `help` has
-    /// them all.
+    /// The line: a command, or `run` and a scenario and what it takes;
+    /// `help` has them all.
     line: String,
 }
 
@@ -328,8 +334,8 @@ struct Did {
 
 /// Does a line
 ///
-/// A scenario by its name and what it takes, in order (`crowd 60`), or a
-/// command: `say #1 as HOP1 hola`, `react #1 👍`, `set C0* answers=always`,
+/// `run` and a scenario and what it takes, in order (`run chat 1`), one of
+/// the radio's own commands (`crowd 60`), or a command: `say #1 as HOP1 hola`, `react #1 👍`, `set C0* answers=always`,
 /// `add long_name="Ana" short_name=ANA`, `forget origin:crowd`, `nodes`,
 /// `node name "Nodo nuevo" NN`, `node pos 43.36 -8.41`, `node
 /// config.lora.hopLimit=5`, `radio battery=55`, `clear #1`, `undo 3`,
