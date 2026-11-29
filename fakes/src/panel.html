@@ -857,9 +857,17 @@
         node.append(...children);
         return node;
       };
+      // What came of something, beside it: what went well goes after a
+      // while, what went wrong stays until done again.
       const said = (box, ok, text) => {
+        clearTimeout(box.gone);
         box.className = `said ${ok ? "ok" : "bad"}`;
         box.textContent = text;
+        if (ok) {
+          box.gone = setTimeout(() => {
+            if (box.textContent === text) box.textContent = "";
+          }, 4000);
+        }
       };
       const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -1391,6 +1399,10 @@
         });
       }
       async function placeForms() {
+        // Hidden until it is where the node is: not seen where it was, then
+        // moving; and what was said of the last save, gone.
+        $("map").style.visibility = "hidden";
+        $("where-said").textContent = "";
         const node = await api("/node");
         const meshtastic = "owner" in node;
 
@@ -1453,12 +1465,9 @@
           mark.remove();
           mark = null;
         }
-        if (has) {
-          put([place.lat, place.lon]);
-          map.setView([place.lat, place.lon], 13);
-        } else {
-          map.setView([40.4168, -3.7038], 5);
-        }
+        const [center, zoom] = has ? [[place.lat, place.lon], 13] : [[40.4168, -3.7038], 5];
+        if (has) put(center);
+        map.setView(center, zoom, { animate: false });
         map.off("click");
         map.on("click", (event) => {
           put(event.latlng);
@@ -1470,8 +1479,13 @@
           if (at.every(Number.isFinite)) put(at);
         };
         lat.oninput = lon.oninput = typed;
-        // Its box may have just been shown: Leaflet measures it again.
-        setTimeout(() => map.invalidateSize(), 0);
+        // Its box may have just been shown: Leaflet measures it again, then
+        // it is shown where it is.
+        setTimeout(() => {
+          map.invalidateSize({ animate: false });
+          map.setView(center, zoom, { animate: false });
+          $("map").style.visibility = "";
+        }, 0);
         $("where-form").onsubmit = async (event) => {
           event.preventDefault();
           const given = Object.fromEntries(coords.map((c) => [c.key, c.input.value === "" ? null : Number(c.input.value)]));
@@ -1482,6 +1496,8 @@
           try {
             await api("/node", { method: "PATCH", body: JSON.stringify(meshtastic ? { location: given } : given) });
             said($("where-said"), true, "Saved");
+            // Where it is now, in the middle.
+            map.setView([given.lat, given.lon], map.getZoom(), { animate: false });
             loadState().catch(() => {});
           } catch (error) {
             said($("where-said"), false, error.message);
