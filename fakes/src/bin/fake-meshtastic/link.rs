@@ -61,7 +61,7 @@ pub async fn serve(
             };
             let replies: Vec<from_radio::PayloadVariant> = match message.payload_variant {
                 Some(to_radio::PayloadVariant::WantConfigId(nonce)) => {
-                    println!("configuration asked for");
+                    meshctl_fakes::say!("configuration asked for");
                     radio.lock().unwrap().configuration(nonce)
                 }
                 Some(to_radio::PayloadVariant::Packet(packet)) => {
@@ -74,20 +74,24 @@ pub async fn serve(
                     // client, as the firmware takes a phone's.
                     if data.portnum == PortNum::PositionApp as i32 && packet.to == ME {
                         if let Ok(position) = pb::Position::decode(data.payload.as_slice()) {
-                            println!("{}", radio.lock().unwrap().told_position(position));
+                            meshctl_fakes::say!(
+                                "{}",
+                                radio.lock().unwrap().told_position(position)
+                            );
                         }
                         continue;
                     }
                     if data.portnum != PortNum::AdminApp as i32 {
-                        println!(
+                        meshctl_fakes::say!(
                             "packet to !{:08x} on port {}, not sent anywhere",
-                            packet.to, data.portnum
+                            packet.to,
+                            data.portnum
                         );
                         // The neighbour answers what it is asked, in its own
                         // time, to every client, as heard over the air.
                         let answer = radio.lock().unwrap().ask(&packet, &data);
                         if let Some((delay, reply)) = answer {
-                            println!("neighbour answers in {} ms", delay.as_millis());
+                            meshctl_fakes::say!("neighbour answers in {} ms", delay.as_millis());
                             let sender = sender.clone();
                             tokio::spawn(async move {
                                 tokio::time::sleep(delay).await;
@@ -102,7 +106,7 @@ pub async fn serve(
                     // To any other node, over the air: nobody answers, and
                     // the radio gives up soon, as after its tries.
                     if packet.to != ME && packet.to != NEIGHBOUR {
-                        println!("admin to !{:08x}: nobody answers", packet.to);
+                        meshctl_fakes::say!("admin to !{:08x}: nobody answers", packet.to);
                         let gave_up = MeshPacket {
                             from: ME,
                             to: ME,

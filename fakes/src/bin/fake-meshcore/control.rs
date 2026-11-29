@@ -306,7 +306,8 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
                 return format!("usage: crowd <contacts, up to {MAX_CONTACTS} in all>");
             };
             radio.contacts.retain(|c| c.key[0] != 0xcc);
-            let room = u32::from(MAX_CONTACTS).saturating_sub(u32::try_from(radio.contacts.len()).unwrap_or(u32::MAX));
+            let room = u32::from(MAX_CONTACTS)
+                .saturating_sub(u32::try_from(radio.contacts.len()).unwrap_or(u32::MAX));
             let clock = radio.clock();
             let crowd = crate::crowd::crowd(count.min(room), clock);
             let told = crowd.len();
@@ -314,7 +315,9 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
             let all = radio.contacts.len();
             drop(radio);
             let _ = events.send(Event::Drop);
-            format!("a crowd of {told}, {all} contacts of {MAX_CONTACTS}; dropped to have them read")
+            format!(
+                "a crowd of {told}, {all} contacts of {MAX_CONTACTS}; dropped to have them read"
+            )
         }
         // Someone else's trace heard, raw: along Monte, Torre and Monte
         // again, by two bytes of each, two of its hops gone; then the last.
@@ -346,9 +349,6 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
             let _ = events.send(Event::Drop);
             "dropped".into()
         }
-        _ => "commands: hear <slot> [<name>|]<text>, dm <text>, react <slot> <emoji>, \
-             dmreact <emoji>, post <text>, room missing|strict|open, advert [chat|repeater|room|sensor], crowd <contacts>, trace, \
-             answers on|off, busy <percent>, battery <mV>|random, echoes on|off, drop"
-            .into(),
+        _ => meshctl_fakes::actions::usage(crate::actions::ACTIONS),
     }
 }

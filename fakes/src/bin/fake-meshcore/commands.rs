@@ -34,7 +34,7 @@ pub fn answer(
         0x01 => vec![self_info(&radio)],
         // SEND_TEXT: to the contact its key prefix names.
         0x02 => {
-            println!(
+            meshctl_fakes::say!(
                 "direct text, {}: {:?}",
                 radio.scope_words(),
                 data.get(12..)
@@ -79,7 +79,7 @@ pub fn answer(
                     && let (Some(at), Some(text)) = (u32_in(data, 2), data.get(12..))
                 {
                     let text = String::from_utf8_lossy(text).into_owned();
-                    println!("posted to the room: {text}");
+                    meshctl_fakes::say!("posted to the room: {text}");
                     radio.room_posts.push((key_prefix(&ME), text, at));
                     let events = events.clone();
                     tokio::spawn(async move {
@@ -89,7 +89,7 @@ pub fn answer(
                         let _ = events.send(Event::Push(ack));
                     });
                 } else {
-                    println!("not taken by the room: not let in to write");
+                    meshctl_fakes::say!("not taken by the room: not let in to write");
                 }
                 return vec![sent];
             }
@@ -134,7 +134,7 @@ pub fn answer(
                 return error(2);
             };
             let password = String::from_utf8_lossy(data.get(32..).unwrap_or_default()).into_owned();
-            println!("login to {}", to.name);
+            meshctl_fakes::say!("login to {}", to.name);
             let tag: [u8; 4] = key_prefix(&key);
             let mut sent = vec![0x06, u8::from(to.path_len < 0)];
             sent.extend(tag);
@@ -208,7 +208,7 @@ pub fn answer(
             sent.extend(2_500u32.to_le_bytes());
             let regions = data.get(32) == Some(&0x01);
             let owner = data.get(32) == Some(&0x02);
-            println!(
+            meshctl_fakes::say!(
                 "anonymous request {:?} to {:?}, {}",
                 data.get(32),
                 to.name,
@@ -251,7 +251,7 @@ pub fn answer(
         // says, as firmware 14 does.
         0x42 => {
             let command = String::from_utf8_lossy(data).trim().to_owned();
-            println!("own console: {command:?}");
+            meshctl_fakes::say!("own console: {command:?}");
             let mut words = command.split_whitespace();
             let answer = match (words.next(), words.next()) {
                 (Some("ver"), _) => "v1.18.0-fake (Build: 24-Nov-2026)".to_owned(),
@@ -295,7 +295,7 @@ pub fn answer(
                 radio.logins.get(&to.name).copied()
             };
             let what = data.get(32).copied().unwrap_or(0);
-            println!("request {what:#04x} to {:?}, logged in as {acl:?}", to.name);
+            meshctl_fakes::say!("request {what:#04x} to {:?}, logged in as {acl:?}", to.name);
             let answer = match (acl.filter(|_| radio.answers), what) {
                 (None, _) => None,
                 (Some(_), 0x01) => Some(node_status(&to, to.kind == 3)),
@@ -350,7 +350,7 @@ pub fn answer(
             let mut sent = vec![0x06, 1];
             sent.extend(tag);
             sent.extend(4_000u32.to_le_bytes());
-            println!("path discovery to {:02x?}", &key[..4]);
+            meshctl_fakes::say!("path discovery to {:02x?}", &key[..4]);
             if radio.answers {
                 let events = events.clone();
                 tokio::spawn(async move {
@@ -386,7 +386,7 @@ pub fn answer(
                     .iter()
                     .any(|c| c.path_len == 0 && c.key[..size] == path[..]);
             let back = radio.answers && (pinged || hops >= 3 && hops % 2 == 1);
-            println!(
+            meshctl_fakes::say!(
                 "trace along {path:02x?}, {}",
                 if back { "back" } else { "lost" }
             );
@@ -427,7 +427,7 @@ pub fn answer(
         // SEND_CHANNEL_TEXT: taken, and nothing ever said of it again.
         0x03 => {
             let slot = data.get(1).copied().unwrap_or(0);
-            println!(
+            meshctl_fakes::say!(
                 "channel text on slot {slot}, {}: {:?}",
                 radio.scope_words(),
                 data.get(6..)
@@ -502,7 +502,7 @@ pub fn answer(
         0x06 => match u32_in(data, 0) {
             Some(secs) if secs >= radio.clock() => {
                 radio.clock_offset = i64::from(secs) - i64::from(now());
-                println!("clock set, {} s off now", radio.clock_offset);
+                meshctl_fakes::say!("clock set, {} s off now", radio.clock_offset);
                 ok()
             }
             _ => error(6),
@@ -511,7 +511,7 @@ pub fn answer(
         0x08 if !data.is_empty() => {
             let name = &data[..data.len().min(31)];
             radio.name = String::from_utf8_lossy(name).into_owned();
-            println!("named {:?}", radio.name);
+            meshctl_fakes::say!("named {:?}", radio.name);
             ok()
         }
         // SET_RADIO_PARAMS, client repeat with them.
@@ -535,14 +535,16 @@ pub fn answer(
             (radio.frequency, radio.bandwidth) = (frequency, bandwidth);
             (radio.spreading_factor, radio.coding_rate) = (sf, cr);
             radio.repeat = repeat;
-            println!("radio {frequency} kHz, {bandwidth} Hz, SF{sf} CR{cr}, repeat {repeat}");
+            meshctl_fakes::say!(
+                "radio {frequency} kHz, {bandwidth} Hz, SF{sf} CR{cr}, repeat {repeat}"
+            );
             ok()
         }
         // SET_RADIO_TX_POWER
         0x0c => match data.first().map(|&p| p.cast_signed()) {
             Some(dbm @ -9..=22) => {
                 radio.tx_power = dbm;
-                println!("tx power {dbm} dBm");
+                meshctl_fakes::say!("tx power {dbm} dBm");
                 ok()
             }
             _ => error(6),
@@ -556,10 +558,10 @@ pub fn answer(
                 // With the GPS on, it says where the radio is all the same.
                 if radio.told.is_some() {
                     radio.told = Some((lat, lon));
-                    println!("told {lat}, {lon}, but the GPS says where");
+                    meshctl_fakes::say!("told {lat}, {lon}, but the GPS says where");
                 } else {
                     (radio.lat, radio.lon) = (lat, lon);
-                    println!("at {lat}, {lon}");
+                    meshctl_fakes::say!("at {lat}, {lon}");
                 }
                 ok()
             }
@@ -584,7 +586,7 @@ pub fn answer(
                 return error(6);
             };
             radio.tuning = (rx.min(20_000), af.min(9_000));
-            println!("tuning {:?}", radio.tuning);
+            meshctl_fakes::say!("tuning {:?}", radio.tuning);
             ok()
         }
         // GET_CUSTOM_VARS: its GPS, on or off.
@@ -601,18 +603,18 @@ pub fn answer(
                     radio.told = Some((radio.lat, radio.lon));
                     (radio.lat, radio.lon) = GPS_AT;
                 }
-                println!("GPS on: at {}, {}", radio.lat, radio.lon);
+                meshctl_fakes::say!("GPS on: at {}, {}", radio.lat, radio.lon);
                 ok()
             }
             Some(("gps", _)) => {
                 if let Some(told) = radio.told.take() {
                     (radio.lat, radio.lon) = told;
                 }
-                println!("GPS off: at {}, {}", radio.lat, radio.lon);
+                meshctl_fakes::say!("GPS off: at {}, {}", radio.lat, radio.lon);
                 ok()
             }
             Some(("gps_interval", secs)) if secs.parse::<u32>().is_ok() => {
-                println!("GPS every {secs} s");
+                meshctl_fakes::say!("GPS every {secs} s");
                 ok()
             }
             _ => error(6),
@@ -630,7 +632,7 @@ pub fn answer(
             if let Some(&hops) = data.get(1) {
                 radio.autoadd.1 = hops.min(64);
             }
-            println!("auto-add {:05b}, hops {}", radio.autoadd.0, radio.autoadd.1);
+            meshctl_fakes::say!("auto-add {:05b}, hops {}", radio.autoadd.0, radio.autoadd.1);
             ok()
         }
         // GET_AUTOADD_CONFIG
@@ -650,7 +652,7 @@ pub fn answer(
                 return error(6);
             }
             radio.path_hash_mode = data[1];
-            println!("path hashes of {} bytes", data[1] + 1);
+            meshctl_fakes::say!("path hashes of {} bytes", data[1] + 1);
             ok()
         }
         // SET_DEFAULT_FLOOD_SCOPE: a name up to 30 bytes and a key, or none.
@@ -662,10 +664,10 @@ pub fn answer(
                 }
                 let name = String::from_utf8_lossy(&data[..end]).into_owned();
                 let key: [u8; 16] = data[31..47].try_into().unwrap_or_default();
-                println!("default scope {name:?}");
+                meshctl_fakes::say!("default scope {name:?}");
                 radio.default_scope = Some((name, key));
             } else {
-                println!("no default scope");
+                meshctl_fakes::say!("no default scope");
                 radio.default_scope = None;
             }
             ok()
@@ -692,9 +694,12 @@ pub fn answer(
             if let Some(&acks) = data.get(3) {
                 radio.multi_acks = acks;
             }
-            println!(
+            meshctl_fakes::say!(
                 "manual add {}, telemetry {:06b}, location {}, acks {}",
-                radio.manual_add, radio.telemetry, radio.location_policy, radio.multi_acks
+                radio.manual_add,
+                radio.telemetry,
+                radio.location_policy,
+                radio.multi_acks
             );
             ok()
         }
@@ -767,14 +772,14 @@ pub fn answer(
             let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
             let name = String::from_utf8_lossy(&name[..end]).into_owned();
             let secret: [u8; 16] = secret.try_into().unwrap_or_default();
-            println!("channel {index}: {name:?}");
+            meshctl_fakes::say!("channel {index}: {name:?}");
             *slot = (name, secret);
             ok()
         }
         // SEND_SELF_ADVERT: said, to nobody here.
         0x07 => {
             let flood = data.first() == Some(&1);
-            println!("advert, {}", if flood { "flooded" } else { "zero hop" });
+            meshctl_fakes::say!("advert, {}", if flood { "flooded" } else { "zero hop" });
             ok()
         }
         // ADD_UPDATE_CONTACT: added, or the one with its key updated.
@@ -802,7 +807,7 @@ pub fn answer(
                 lon: i32_in(data, 139).unwrap_or(0),
                 last_modified: u32_in(data, 143).unwrap_or(at),
             };
-            println!(
+            meshctl_fakes::say!(
                 "contact {:?} kept{}",
                 contact.name,
                 if contact.flags & 1 == 0 {
@@ -824,7 +829,7 @@ pub fn answer(
         0x0d => match key_in(data).and_then(|k| radio.contacts.iter_mut().find(|c| c.key == k)) {
             Some(contact) => {
                 contact.path_len = -1;
-                println!("path to {:?} forgotten", contact.name);
+                meshctl_fakes::say!("path to {:?} forgotten", contact.name);
                 ok()
             }
             None => error(2),
@@ -839,13 +844,13 @@ pub fn answer(
             if radio.contacts.len() == before {
                 return error(2);
             }
-            println!("contact removed");
+            meshctl_fakes::say!("contact removed");
             ok()
         }
         // Anything else, not known yet: as the firmware does a command it
         // lacks.
         other => {
-            println!("command 0x{other:02x} refused, not known yet");
+            meshctl_fakes::say!("command 0x{other:02x} refused, not known yet");
             vec![vec![0x01, 1]]
         }
     }

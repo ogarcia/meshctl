@@ -95,7 +95,7 @@ fn one() -> f64 {
 }
 
 /// A channel: a hashtag one, its secret from its name, or a private one,
-/// its secret given, in hex.
+/// its secret given, in hex. With no name, the slot is unset.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Channel {
@@ -109,14 +109,22 @@ pub struct Channel {
 pub struct Fake {
     /// The port its clients reach it on.
     pub port: Option<u16>,
-    /// Its control port.
-    pub control: Option<u16>,
+    /// The port its API listens on: the one after its own if not given; 0,
+    /// none.
+    pub api: Option<u16>,
+    /// Where its API listens: on this machine only, unless told, as
+    /// `0.0.0.0` for every address.
+    pub listen: Option<std::net::IpAddr>,
     /// Its battery's voltage, in millivolts; left out, it wanders.
     pub battery: Option<u16>,
     /// Its model, as it says it.
     pub model: Option<String>,
     /// The firmware it says it runs.
     pub firmware: Option<String>,
+    /// What is done to it as it starts, before any client is there: each
+    /// an action, as the API takes it, `action` its name.
+    #[serde(default)]
+    pub start: Vec<toml::Table>,
 }
 
 impl NodeFile {
@@ -185,6 +193,7 @@ impl NodeFile {
             }
             for (slot, kept) in radio.channels.iter_mut().enumerate() {
                 *kept = match channels.get(slot) {
+                    Some(channel) if channel.name.is_empty() => (String::new(), [0; 16]),
                     Some(channel) => (
                         channel.name.trim_start_matches('#').to_owned(),
                         secret(channel)?,
@@ -204,6 +213,77 @@ impl NodeFile {
         }
         Ok(())
     }
+}
+
+/// The node a radio is, as its file says it; a private channel's secret
+/// only if asked for (a hashtag one's is its name's). `ports` are the ones
+/// it was started with.
+pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_json::Value {
+    use serde_json::{Map, Value, json};
+    let share = |shift: u8| match (radio.telemetry >> shift) & 0b11 {
+        0 => "never",
+        1 => "device",
+        _ => "always",
+    };
+    let used = radio
+        .channels
+        .iter()
+        .rposition(|(name, _)| !name.is_empty())
+        .map_or(0, |last| last + 1);
+    let channels: Vec<Value> = radio.channels[..used]
+        .iter()
+        .map(|(name, secret)| {
+            let mut channel = Map::new();
+            channel.insert("name".into(), name.clone().into());
+            if !name.is_empty() && *secret != region_key(name) && secrets {
+                channel.insert("secret".into(), hex(secret).into());
+            }
+            Value::Object(channel)
+        })
+        .collect();
+    let mut fake = Map::new();
+    fake.insert("port".into(), ports.0.into());
+    if let Some(api) = ports.1 {
+        fake.insert("api".into(), api.into());
+    }
+    if let Some(battery) = radio.battery_mv {
+        fake.insert("battery".into(), battery.into());
+    }
+    fake.insert("model".into(), radio.model.clone().into());
+    fake.insert("firmware".into(), radio.firmware.clone().into());
+    json!({
+        "name": radio.name,
+        "lat": f64::from(radio.lat) / 1e6,
+        "lon": f64::from(radio.lon) / 1e6,
+        "tx": radio.tx_power,
+        "repeat": radio.repeat,
+        "manual_add_contacts": radio.manual_add,
+        "multi_acks": radio.multi_acks != 0,
+        "telemetry_mode_base": share(0),
+        "telemetry_mode_loc": share(2),
+        "telemetry_mode_env": share(4),
+        "advert_loc_policy": if radio.location_policy == 0 { "none" } else { "share" },
+        "path_hash_mode": radio.path_hash_mode,
+        "autoadd_config": radio.autoadd.0,
+        "default_scope": radio.default_scope.as_ref().map_or("", |(name, _)| name.as_str()),
+        "radio": {
+            "freq": f64::from(radio.frequency) / 1000.0,
+            "bw": f64::from(radio.bandwidth) / 1000.0,
+            "sf": radio.spreading_factor,
+            "cr": radio.coding_rate,
+        },
+        "tuning": {
+            "rx_delay": f64::from(radio.tuning.0) / 1000.0,
+            "af": f64::from(radio.tuning.1) / 1000.0,
+        },
+        "channels": channels,
+        "fake": fake,
+    })
+}
+
+/// Bytes in hex.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Degrees as the radio keeps them, in millionths.
@@ -316,10 +396,45 @@ firmware = "v1.19.0"
 
     #[test]
     fn the_example_is_a_node() {
-        let radio = read(include_str!("../../../examples/meshcore.toml")).unwrap();
+        let text = include_str!("../../../examples/meshcore.toml");
+        let radio = read(text).unwrap();
+        let file: NodeFile = toml::from_str(text).unwrap();
+        let start =
+            meshctl_fakes::actions::lines(crate::actions::ACTIONS, &file.fake.start).unwrap();
+        assert_eq!(start.len(), 2);
         assert_eq!(radio.name, "Nodo de laboratorio");
         assert_eq!(radio.channels[2].0, "Laboratorio");
         assert_eq!(radio.battery_mv, Some(3900));
+    }
+
+    #[test]
+    fn a_radio_is_exported_as_its_file_and_read_back() {
+        let radio = read(include_str!("../../../examples/meshcore.toml")).unwrap();
+        let file = export(&radio, true, (5000, Some(7434)));
+        assert_eq!(file["radio"]["freq"], 869.618);
+        assert_eq!(file["telemetry_mode_env"], "always");
+        assert_eq!(
+            file["channels"][2]["secret"],
+            "00112233445566778899aabbccddeeff"
+        );
+        // A hashtag channel's secret is its name's: none to say.
+        assert!(file["channels"][1].get("secret").is_none());
+        let again: NodeFile = serde_json::from_value(file.clone()).unwrap();
+        let mut back = Radio::new();
+        again.apply(&mut back).unwrap();
+        assert_eq!(export(&back, true, (5000, Some(7434))), file);
+        let bare = export(&radio, false, (5000, None));
+        assert!(bare["channels"][2].get("secret").is_none());
+    }
+
+    #[test]
+    fn a_slot_can_be_left_unset_in_between() {
+        let radio = read(
+            "[[channels]]\nname = \"A\"\n[[channels]]\nname = \"\"\n[[channels]]\nname = \"C\"",
+        )
+        .unwrap();
+        assert_eq!(radio.channels[1].0, "");
+        assert_eq!(radio.channels[2].0, "C");
     }
 
     #[test]

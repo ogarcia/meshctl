@@ -10,12 +10,18 @@ publish = false
 
 # Each a binary of its own, in src/bin: fake-meshtastic and fake-meshcore.
 [dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+futures-util = { version = "0.3", default-features = false }
 meshctl-core.workspace = true
 meshctl-proto.workspace = true
 base64 = "0.23"
 prost-reflect = { workspace = true, features = ["serde"] }
 prost.workspace = true
 serde.workspace = true
+serde_json = "1"
 sha2.workspace = true
 toml = "1"
+utoipa = "6"
+utoipa-axum = "0.3"
+utoipa-scalar = { version = "0.4", features = ["axum"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }

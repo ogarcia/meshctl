@@ -14,8 +14,8 @@ last word.
 ## Running them
 
 ```sh
-cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [port] [control port]
-cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [control port]
+cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [port] [api port]
+cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [api port]
 ```
 
 The port is the one clients reach the radio on, on every address: 4403 for
@@ -27,16 +27,42 @@ With `--config`, the radio starts set up as its node's file says (see
 [A node's file](#a-nodes-file)). The ports given when it starts win over
 the file's.
 
-With a control port, the radio also listens there, on this machine only,
-for lines that play what another app or the mesh would do to it. Any client
-that writes lines will do:
+It also answers its API (see [Its API](#its-api)) on the port after its
+own, 4404 and 5001, unless it is given another, when started or in its
+file's `api` (0, none): on this machine only unless its file's `listen`
+says otherwise. What another app or the mesh would do to it, the node it
+is, and how it is now. Its reference is at `/docs`:
 
 ```sh
-printf 'hear 0 hello\n' | nc 127.0.0.1 7435
+curl -X POST http://127.0.0.1:4404/actions/hear -d '{"slot": 0, "text": "hello"}'
 ```
 
-Each line is answered with what it did, and printed on the radio's output
-with it; a line it does not know is answered with the lines it does.
+## Its API
+
+Both radios answer the same API; `/docs` has its reference, built from the
+same calls, and `/openapi.json` the document behind it.
+
+- **`/actions`** lists what can be done to the radio, each action with what
+  it takes, by name, in order, and what it does; `POST /actions/{name}`
+  does one, given what it takes as a JSON object, and says what it did. The
+  tables below have them, as `name <arg> <arg>`.
+- **`/events`** follows, as server-sent events, everything the radio says
+  it did or saw done to it, as printed on its output: clients come and go,
+  what they ask and change, the actions done.
+- **`/node`** is the node it is, in its file's shape, as JSON: its secrets
+  (keys, passwords, the channels' link) left out unless `?secrets=true`.
+  `PATCH` lays only what it is given over it, field by field, as the file
+  is as it starts: a key, a section, many; `null` takes away what can be (a
+  Meshtastic radio's fixed location, a MeshCore one's default scope). `PUT`
+  has it be exactly that file. Anything wrong, said, and nothing changed.
+  Its clients are not told, as a real radio's are not of another app's
+  change; the `drop` action has them read it anew. **`/node.toml`** is how
+  it is now as its file, secrets and all, to start it so again.
+- **`/node/channels`** has its channels, slot by slot; `PUT` and `DELETE` on
+  `/node/channels/{slot}` set one and free its slot.
+- **`/radio`** is how it is besides what it is set to (its clients, the
+  nodes it knows, how its neighbours answer, its battery), and **`/nodes`**
+  the nodes it knows.
 
 ## fake-meshtastic
 
@@ -64,7 +90,7 @@ As the firmware does, the radio drops positions and telemetry sent within
 texts within 2. Admin requests to any node but the neighbour go unanswered:
 the radio gives up on them after two seconds.
 
-| Line | What happens |
+| Action | What happens |
 | --- | --- |
 | `hear <slot> <text>` | The neighbour sends that on a channel. |
 | `past <slot>` | Messages on a channel heard over the last year and more, in their order, as days for a conversation to show. |
@@ -117,7 +143,7 @@ Its contacts, around A Coruña:
   other; logged in, their console answers.
 - **Sensor Faro**, a sensor.
 
-| Line | What happens |
+| Action | What happens |
 | --- | --- |
 | `hear <slot> [<name>\|]<text>` | Someone writes that on a channel, as MeshCore clients do, `NAME: text`: the one named, or anyone. |
 | `dm <text>` | Ana writes to the radio directly. |
@@ -131,7 +157,7 @@ Its contacts, around A Coruña:
 | `trace` | Someone else's trace heard going by, raw, along Monte, Torre and Monte again. |
 | `answers on\|off` | Whether pings come back and requests are answered. |
 | `busy <percent>` | The channel that much busier than it was, as the radio's airtime says, up to 95%; `busy 0`, as it was. |
-| `battery <mV>\|random` | The radio's battery at that voltage, as it says when asked: 4200 or more, as on USB; under 2000, as with none it can measure. `random`, as it goes, a little different each time. |
+| `battery <millivolts>` | The radio's battery at that voltage, as it says when asked: 4200 or more, as on USB; under 2000, as with none it can measure. `random`, as it goes, a little different each time. |
 | `echoes on\|off` | Whether repeaters are heard passing on what the radio sends on a channel; off, as when none heard it. |
 | `drop` | The link to every client drops, which reads it all anew. |
 
@@ -140,9 +166,11 @@ Its contacts, around A Coruña:
 A TOML of what the node is when the radio starts: its name, channels, LoRa,
 position, every setting a real node has; and a `[fake]` section of what
 only a pretend radio has (its ports, its model, the firmware it says it
-runs). Only what it gives changes; the rest is as the radio has it. A key it
-does not know, or a value that is not one, stops the radio, saying which and
-where.
+runs, where its API listens, and the actions done to it as it starts, in
+`[[fake.start]]`, each its `action` and what it takes, by name, as the API
+takes them). Only what it gives changes; the rest is as the radio has it. A
+key it does not know, or a value that is not one, stops the radio, saying
+which and where.
 
 - **fake-meshtastic** takes the shape of what the official Meshtastic CLI
   exports (`meshtastic --export-config`, a YAML): `owner`, `owner_short`,
@@ -169,19 +197,23 @@ and MQTT passwords and its keys: keep it out of the repository.
 
 ## How they are made
 
-`src/lib.rs` holds what both share: how a radio is started, its clients and
-control port served, the time and chance. Each radio is a binary in
-`src/bin`, in modules:
+`src/lib.rs` holds what both share: how a radio is started, its clients
+served, what it says, the time and chance; `src/actions.rs`, how an action
+is declared, checked and written as the line a radio does; `src/api.rs`,
+the API, each radio a `Fake` to it. Each radio is a binary in `src/bin`,
+in modules:
 
 - **fake-meshtastic**: `radio` (what it is set to, and what it hands its
-  clients), `file` (the node's file), `neighbour` (who it is and how it
+  clients), `file` (the node's file), `actions` (what can be done to it),
+  `api` (it, as the API reaches it), `neighbour` (who it is and how it
   answers), `crowd` (many nodes), `link` (its clients), `control` (the
-  control port).
+  actions done).
 - **fake-meshcore**: `radio` (what it has and is set to), `file` (the
-  node's file), `commands` (what it answers each command), `frames` (the
+  node's file), `actions` (what can be done to it), `api` (it, as the API
+  reaches it), `commands` (what it answers each command), `frames` (the
   frames it sends, made, and what is read from those it gets), `nodes`
   (Ana, the room, the repeaters and the sensor), `crowd` (many contacts),
-  `link` (its clients), `control` (the control port).
+  `link` (its clients), `control` (the actions done).
 
 ## What to know
 

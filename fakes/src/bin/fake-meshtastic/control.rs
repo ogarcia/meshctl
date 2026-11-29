@@ -719,10 +719,6 @@ pub fn control(line: &str, radio: &Mutex<Radio>, events: &broadcast::Sender<Even
             radio.lock().unwrap().admin_key = allowed;
             format!("the neighbour takes the radio's key as an admin key: {allowed}")
         }
-        _ => "commands: hear <slot> <text>, past <slot>, chat <slot>, dms, fill, \
-             twin <from> <to>, off <slot>, crowd <nodes>, own, place, move <lat> <lon>, status [<text>], \
-             waypoints <slot>, unwaypoint <id>, history <hours>, storeforward, \
-             answers always|sometimes|never, limits on|off, admin allow|deny, firmware old|new, drop"
-            .into(),
+        _ => meshctl_fakes::actions::usage(crate::actions::ACTIONS),
     }
 }

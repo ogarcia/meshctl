@@ -1,0 +1,464 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+//! The API both pretend radios answer on their control port, documented at
+//! `/docs`: what can be done to the radio and its doing (`/actions`), what
+//! it says as it goes (`/events`), the node it is (`/node`, in its file's
+//! shape, and its channels), and how it is now (`/radio`, `/nodes`). Each
+//! radio is a [`Fake`]; what is the same for both is here.
+
+use crate::actions::{Action, Kind};
+use axum::extract::{Path, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::{Json, Router};
+use futures_util::Stream;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::convert::Infallible;
+use std::sync::Arc;
+use tokio::sync::broadcast::error::RecvError;
+use utoipa::{IntoParams, OpenApi, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+use utoipa_scalar::Scalar;
+
+/// A pretend radio, as its API reaches it.
+pub trait Fake: Send + Sync + 'static {
+    /// Its binary's name, as `fake-meshtastic`.
+    fn name(&self) -> &'static str;
+    /// Its mesh's icon, an SVG.
+    fn icon(&self) -> &'static str;
+    /// What can be done to it.
+    fn actions(&self) -> &'static [Action];
+    /// Does a control port line; what it did, in words.
+    fn act(&self, line: &str) -> String;
+    /// The node it is, in its file's shape; its secrets left out unless
+    /// asked for.
+    fn node(&self, secrets: bool) -> Value;
+    /// Lays part of a node's file over it, or, `whole`, has it be exactly
+    /// that file; nothing if any of it is wrong, which is said.
+    fn change(&self, file: Value, whole: bool) -> Result<(), String>;
+    /// Its channels, slot by slot.
+    fn channels(&self, secrets: bool) -> Vec<Value>;
+    /// Sets the channel in a slot.
+    fn set_channel(&self, slot: u8, channel: Value) -> Result<(), String>;
+    /// Frees a slot.
+    fn clear_channel(&self, slot: u8) -> Result<(), String>;
+    /// How it is now.
+    fn radio(&self) -> Value;
+    /// The nodes it knows.
+    fn nodes(&self) -> Vec<Value>;
+}
+
+type Shared = Arc<dyn Fake>;
+
+/// What went wrong.
+#[derive(Serialize, ToSchema)]
+struct Error {
+    error: String,
+}
+
+fn refused(status: StatusCode, error: impl Into<String>) -> Response {
+    (
+        status,
+        Json(Error {
+            error: error.into(),
+        }),
+    )
+        .into_response()
+}
+
+/// An action, as `/actions` lists it.
+#[derive(Serialize, ToSchema)]
+struct ActionDoc {
+    name: String,
+    /// What it does.
+    help: String,
+    /// What it takes, by name, in order.
+    args: Vec<ArgDoc>,
+    /// As the control port takes it.
+    usage: String,
+}
+
+/// One of an action's arguments.
+#[derive(Serialize, ToSchema)]
+struct ArgDoc {
+    name: String,
+    /// What it is: `slot` (0 to 7), `integer` or `decimal` (between `min`
+    /// and `max`), `choice` (one of `values`), `word` (no spaces) or
+    /// `text`.
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    values: Option<Vec<String>>,
+    /// Whether it may be left out.
+    optional: bool,
+    help: String,
+}
+
+impl From<&Action> for ActionDoc {
+    #[allow(clippy::cast_precision_loss)]
+    fn from(action: &Action) -> Self {
+        Self {
+            name: action.name.into(),
+            help: action.help.into(),
+            usage: action.usage(),
+            args: action
+                .args
+                .iter()
+                .map(|arg| {
+                    let (kind, min, max, values) = match arg.kind {
+                        Kind::Slot => ("slot", Some(0.0), Some(7.0), None),
+                        Kind::Integer { min, max } => {
+                            ("integer", Some(min as f64), Some(max as f64), None)
+                        }
+                        Kind::Decimal { min, max } => ("decimal", Some(min), Some(max), None),
+                        Kind::Choice { values } => (
+                            "choice",
+                            None,
+                            None,
+                            Some(values.iter().map(|v| (*v).to_owned()).collect()),
+                        ),
+                        Kind::Word => ("word", None, None, None),
+                        Kind::Text => ("text", None, None, None),
+                    };
+                    ArgDoc {
+                        name: arg.name.into(),
+                        kind: kind.into(),
+                        min,
+                        max,
+                        values,
+                        optional: arg.optional,
+                        help: arg.help.into(),
+                    }
+                })
+                .collect(),
+        }
+    }
+}
+
+/// What an action did.
+#[derive(Serialize, ToSchema)]
+struct Done {
+    /// The control port's line it was.
+    line: String,
+    /// What it did, in words.
+    said: String,
+}
+
+#[derive(Deserialize, IntoParams)]
+struct Secrets {
+    /// With its secrets: keys, passwords, its channels' link.
+    #[serde(default)]
+    secrets: bool,
+}
+
+/// What can be done to the radio
+///
+/// Each action by name, what it takes, in order, and what it does: the
+/// control port's lines, and what a node's file's `start` takes.
+#[utoipa::path(get, path = "/actions", tag = "actions",
+    responses((status = 200, body = Vec<ActionDoc>)))]
+async fn actions(State(fake): State<Shared>) -> Json<Vec<ActionDoc>> {
+    Json(fake.actions().iter().map(ActionDoc::from).collect())
+}
+
+/// Does an action
+///
+/// What it takes, by name, as `/actions` says, as a JSON object; nothing,
+/// or `{}`, for an action that takes nothing. What it did comes back.
+#[utoipa::path(post, path = "/actions/{name}", tag = "actions",
+    params(("name" = String, Path, description = "The action's name")),
+    request_body(content = Object, description = "What it takes, by name: `{}` for nothing"),
+    responses(
+        (status = 200, body = Done),
+        (status = 404, description = "No such action", body = Error),
+        (status = 422, description = "Not what it takes, as said", body = Error),
+    ))]
+async fn act(
+    State(fake): State<Shared>,
+    Path(name): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let Some(action) = crate::actions::find(fake.actions(), &name) else {
+        return refused(StatusCode::NOT_FOUND, format!("no action {name}"));
+    };
+    let given = if body.iter().all(u8::is_ascii_whitespace) {
+        Map::new()
+    } else {
+        match serde_json::from_slice::<Map<String, Value>>(&body) {
+            Ok(given) => given,
+            Err(error) => {
+                return refused(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    format!("not a JSON object: {error}"),
+                );
+            }
+        }
+    };
+    match action.line(&given) {
+        Ok(line) => {
+            let said = fake.act(&line);
+            crate::say!("action: {line} -> {said}");
+            Json(Done { line, said }).into_response()
+        }
+        Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
+    }
+}
+
+/// What the radio says
+///
+/// Server-sent events, one for each thing the radio says it did or saw
+/// done to it, as printed on its output: clients come and go, what they
+/// ask and change, what is done to it.
+#[utoipa::path(get, path = "/events", tag = "events",
+    responses((status = 200, description = "A stream of them, each JSON", body = crate::Said,
+        content_type = "text/event-stream")))]
+async fn events() -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let stream = futures_util::stream::unfold(crate::following(), |mut said| async move {
+        loop {
+            match said.recv().await {
+                Ok(one) => {
+                    let event = Event::default().json_data(&one).unwrap_or_default();
+                    return Some((Ok(event), said));
+                }
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return None,
+            }
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+/// How the radio is now
+///
+/// What it has besides what it is set to: its clients, its battery, the
+/// nodes it knows, how its neighbours answer.
+#[utoipa::path(get, path = "/radio", tag = "state",
+    responses((status = 200, body = Object)))]
+async fn radio(State(fake): State<Shared>) -> Json<Value> {
+    let mut radio = fake.radio();
+    if let Value::Object(fields) = &mut radio {
+        fields.insert("clients".into(), crate::clients().into());
+    }
+    Json(radio)
+}
+
+/// The nodes the radio knows
+#[utoipa::path(get, path = "/nodes", tag = "state",
+    responses((status = 200, body = Vec<Object>)))]
+async fn nodes(State(fake): State<Shared>) -> Json<Vec<Value>> {
+    Json(fake.nodes())
+}
+
+/// The node it is
+///
+/// In its file's shape, as JSON; its secrets left out unless asked for.
+#[utoipa::path(get, path = "/node", tag = "node", params(Secrets),
+    responses((status = 200, body = Object)))]
+async fn node(State(fake): State<Shared>, Query(asked): Query<Secrets>) -> Json<Value> {
+    Json(fake.node(asked.secrets))
+}
+
+/// Changes part of the node
+///
+/// Only what is given, in its file's shape, laid over what it is field by
+/// field, as its file is as it starts: a key, a section, or many. `null`
+/// takes away what can be (its fixed location). Its clients are not told,
+/// as a real radio's are not of another app's change; `drop` has them read
+/// it.
+#[utoipa::path(patch, path = "/node", tag = "node",
+    request_body(content = Object, description = "Part of a node's file"),
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 422, description = "Not a node's file, as said: nothing changed", body = Error),
+    ))]
+async fn patch_node(State(fake): State<Shared>, Json(file): Json<Value>) -> Response {
+    changed(fake.change(file, false))
+}
+
+/// Has the node be exactly this
+///
+/// As if it started with this file: what is not given is as a radio
+/// starts with nothing.
+#[utoipa::path(put, path = "/node", tag = "node",
+    request_body(content = Object, description = "A node's file"),
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 422, description = "Not a node's file, as said: nothing changed", body = Error),
+    ))]
+async fn put_node(State(fake): State<Shared>, Json(file): Json<Value>) -> Response {
+    changed(fake.change(file, true))
+}
+
+fn changed(done: Result<(), String>) -> Response {
+    match done {
+        Ok(()) => {
+            crate::say!("the node changed through the API");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
+    }
+}
+
+/// The node as a file
+///
+/// How it is now, as a node's file, secrets and all: to start the radio
+/// as it is later, with `--config`.
+#[utoipa::path(get, path = "/node.toml", tag = "node",
+    responses((status = 200, description = "The file", body = String, content_type = "application/toml")))]
+async fn node_toml(State(fake): State<Shared>) -> Response {
+    match toml::to_string(&fake.node(true)) {
+        Ok(file) => ([(header::CONTENT_TYPE, "application/toml")], file).into_response(),
+        Err(error) => refused(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
+    }
+}
+
+/// Its channels
+///
+/// Slot by slot, every one; their keys left out unless asked for.
+#[utoipa::path(get, path = "/node/channels", tag = "node", params(Secrets),
+    responses((status = 200, body = Vec<Object>)))]
+async fn channels(State(fake): State<Shared>, Query(asked): Query<Secrets>) -> Json<Vec<Value>> {
+    Json(fake.channels(asked.secrets))
+}
+
+fn slot_of(slot: u8, fake: &Shared, secrets: bool) -> Option<Value> {
+    fake.channels(secrets).into_iter().nth(usize::from(slot))
+}
+
+/// A channel
+#[utoipa::path(get, path = "/node/channels/{slot}", tag = "node",
+    params(("slot" = u8, Path, description = "Its slot, 0 to 7"), Secrets),
+    responses(
+        (status = 200, body = Object),
+        (status = 404, description = "No such slot", body = Error),
+    ))]
+async fn channel(
+    State(fake): State<Shared>,
+    Path(slot): Path<u8>,
+    Query(asked): Query<Secrets>,
+) -> Response {
+    match slot_of(slot, &fake, asked.secrets) {
+        Some(channel) => Json(channel).into_response(),
+        None => refused(StatusCode::NOT_FOUND, format!("no slot {slot}")),
+    }
+}
+
+/// Sets a channel
+///
+/// The channel in a slot, as `/node/channels` shows one.
+#[utoipa::path(put, path = "/node/channels/{slot}", tag = "node",
+    params(("slot" = u8, Path, description = "Its slot, 0 to 7")),
+    request_body(content = Object, description = "The channel"),
+    responses(
+        (status = 204, description = "Set"),
+        (status = 404, description = "No such slot", body = Error),
+        (status = 422, description = "Not a channel, as said", body = Error),
+    ))]
+async fn set_channel(
+    State(fake): State<Shared>,
+    Path(slot): Path<u8>,
+    Json(channel): Json<Value>,
+) -> Response {
+    if slot_of(slot, &fake, false).is_none() {
+        return refused(StatusCode::NOT_FOUND, format!("no slot {slot}"));
+    }
+    changed(fake.set_channel(slot, channel))
+}
+
+/// Frees a slot
+#[utoipa::path(delete, path = "/node/channels/{slot}", tag = "node",
+    params(("slot" = u8, Path, description = "Its slot, 0 to 7")),
+    responses(
+        (status = 204, description = "Freed"),
+        (status = 404, description = "No such slot", body = Error),
+        (status = 422, description = "One that cannot be, as said", body = Error),
+    ))]
+async fn clear_channel(State(fake): State<Shared>, Path(slot): Path<u8>) -> Response {
+    if slot_of(slot, &fake, false).is_none() {
+        return refused(StatusCode::NOT_FOUND, format!("no slot {slot}"));
+    }
+    changed(fake.clear_channel(slot))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        description = "A pretend radio, to work on meshctl without one: what can be done to it, \
+                       what it says as it goes, the node it is and how it is now. It transmits \
+                       nothing, anywhere.",
+        license(name = "GPL-3.0-or-later", identifier = "GPL-3.0-or-later"),
+    ),
+    tags(
+        (name = "actions", description = "What can be done to the radio"),
+        (name = "events", description = "What it says as it goes"),
+        (name = "node", description = "The node it is, as its file says it"),
+        (name = "state", description = "How it is now"),
+    )
+)]
+struct Doc;
+
+/// Scalar's page, pinned, under the radio's name and its mesh's icon.
+const PAGE: &str = r##"<!doctype html>
+<html lang="en">
+  <head>
+    <title>$name API</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body>
+    <script id="api-reference" type="application/json" data-configuration='{"showDeveloperTools":"never","agent":{"disabled":true}}'>$spec</script>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.76.4"></script>
+  </body>
+</html>
+"##;
+
+/// The API of a pretend radio, its reference at `/docs` and the document
+/// behind it at `/openapi.json`.
+pub fn router(fake: Shared) -> Router {
+    let (router, mut doc) = OpenApiRouter::with_openapi(Doc::openapi())
+        .routes(routes!(actions))
+        .routes(routes!(act))
+        .routes(routes!(events))
+        .routes(routes!(radio))
+        .routes(routes!(nodes))
+        .routes(routes!(node, patch_node, put_node))
+        .routes(routes!(node_toml))
+        .routes(routes!(channels))
+        .routes(routes!(channel, set_channel, clear_channel))
+        .with_state(Arc::clone(&fake))
+        .split_for_parts();
+    doc.info.title = fake.name().to_owned();
+    doc.info.version = env!("CARGO_PKG_VERSION").to_owned();
+    let page = Scalar::new(doc.clone())
+        .custom_html(PAGE.replace("$name", fake.name()))
+        .to_html();
+    let icon = fake.icon();
+    router
+        .route(
+            "/",
+            axum::routing::get(|| async { Redirect::temporary("/docs") }),
+        )
+        .route(
+            "/docs",
+            axum::routing::get(move || async move { Html(page) }),
+        )
+        .route(
+            "/openapi.json",
+            axum::routing::get(move || async move { Json(doc) }),
+        )
+        .route(
+            "/favicon.svg",
+            axum::routing::get(
+                move || async move { ([(header::CONTENT_TYPE, "image/svg+xml")], icon) },
+            ),
+        )
+}

@@ -59,7 +59,7 @@ pub fn console(radio: &mut Radio, data: &[u8], events: &broadcast::Sender<Event>
     };
     let command = String::from_utf8_lossy(text).trim().to_owned();
     let admin = radio.logins.get(&to.name) == Some(&3);
-    println!(
+    meshctl_fakes::say!(
         "console of {:?}: {command:?}, {}",
         to.name,
         if admin { "its admin" } else { "not its admin" }

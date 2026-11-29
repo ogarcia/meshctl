@@ -342,7 +342,7 @@ impl Radio {
         };
         let changes = !matches!(admin.payload_variant, Some(A::GetOwnerRequest(_)));
         if changes && admin.session_passkey != PASSKEY {
-            println!("refused: wrong passkey");
+            meshctl_fakes::say!("refused: wrong passkey");
             return None;
         }
         match admin.payload_variant? {
@@ -351,35 +351,35 @@ impl Radio {
                 A::GetCannedMessageModuleMessagesResponse(self.canned_messages.clone()),
             ),
             A::SetCannedMessageModuleMessages(messages) => {
-                println!("canned messages: {messages}");
+                meshctl_fakes::say!("canned messages: {messages}");
                 self.canned_messages = messages;
                 None
             }
             A::GetRingtoneRequest(_) => answer(A::GetRingtoneResponse(self.ringtone.clone())),
             A::SetRingtoneMessage(ringtone) => {
-                println!("ringtone: {ringtone}");
+                meshctl_fakes::say!("ringtone: {ringtone}");
                 self.ringtone = ringtone;
                 None
             }
             A::SetOwner(owner) => {
-                println!("owner: {} / {}", owner.long_name, owner.short_name);
+                meshctl_fakes::say!("owner: {} / {}", owner.long_name, owner.short_name);
                 self.owner = owner;
                 None
             }
             A::SetConfig(config) => {
                 let name = part_name("meshtastic.Config", &config)?;
-                println!("config.{name}: {config:?}");
+                meshctl_fakes::say!("config.{name}: {config:?}");
                 self.configs.insert(name, config);
                 None
             }
             A::SetModuleConfig(module) => {
                 let name = part_name("meshtastic.ModuleConfig", &module)?;
-                println!("module.{name}: {module:?}");
+                meshctl_fakes::say!("module.{name}: {module:?}");
                 self.modules.insert(name, module);
                 None
             }
             A::SetChannel(channel) => {
-                println!(
+                meshctl_fakes::say!(
                     "channel {}: {:?}",
                     channel.index,
                     channel.settings.as_ref().map(|s| &s.name)
@@ -388,35 +388,37 @@ impl Radio {
                 None
             }
             A::SetFixedPosition(position) => {
-                println!(
+                meshctl_fakes::say!(
                     "fixed position: {:?}, {:?}, {:?} m",
-                    position.latitude_i, position.longitude_i, position.altitude
+                    position.latitude_i,
+                    position.longitude_i,
+                    position.altitude
                 );
                 self.fixed = Some(position);
                 self.fix(true);
                 None
             }
             A::RemoveFixedPosition(_) => {
-                println!("fixed position removed");
+                meshctl_fakes::say!("fixed position removed");
                 self.fixed = None;
                 self.fix(false);
                 None
             }
             A::BeginEditSettings(_) => {
-                println!("begin edit");
+                meshctl_fakes::say!("begin edit");
                 None
             }
             A::CommitEditSettings(_) => {
-                println!("commit edit (a real radio might reboot now)");
+                meshctl_fakes::say!("commit edit (a real radio might reboot now)");
                 None
             }
             A::SetFavoriteNode(num) => {
-                println!("favourite: !{num:08x}");
+                meshctl_fakes::say!("favourite: !{num:08x}");
                 self.favorites.insert(num);
                 None
             }
             A::AddContact(contact) => {
-                println!("contact: !{:08x}", contact.node_num);
+                meshctl_fakes::say!("contact: !{:08x}", contact.node_num);
                 if let Some(user) = contact.user {
                     self.removed.remove(&contact.node_num);
                     self.contacts.insert(contact.node_num, user);
@@ -424,33 +426,33 @@ impl Radio {
                 None
             }
             A::RemoveByNodenum(num) => {
-                println!("forgotten: !{num:08x}");
+                meshctl_fakes::say!("forgotten: !{num:08x}");
                 self.removed.insert(num);
                 None
             }
             A::RebootSeconds(seconds) => {
-                println!("reboots in {seconds} s (a real radio would)");
+                meshctl_fakes::say!("reboots in {seconds} s (a real radio would)");
                 None
             }
             A::ShutdownSeconds(seconds) => {
-                println!("shuts down in {seconds} s (a real radio would)");
+                meshctl_fakes::say!("shuts down in {seconds} s (a real radio would)");
                 None
             }
             A::NodedbReset(_) => {
-                println!("forgets its nodes (a real radio would)");
+                meshctl_fakes::say!("forgets its nodes (a real radio would)");
                 None
             }
             A::FactoryResetConfig(_) => {
-                println!("goes back to its factory settings (a real radio would)");
+                meshctl_fakes::say!("goes back to its factory settings (a real radio would)");
                 None
             }
             A::RemoveFavoriteNode(num) => {
-                println!("no longer favourite: !{num:08x}");
+                meshctl_fakes::say!("no longer favourite: !{num:08x}");
                 self.favorites.remove(&num);
                 None
             }
             other => {
-                println!("admin, ignored: {other:?}");
+                meshctl_fakes::say!("admin, ignored: {other:?}");
                 None
             }
         }

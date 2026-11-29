@@ -75,11 +75,11 @@ impl Radio {
             ))
         };
         if !packet.pki_encrypted {
-            println!("neighbour refuses admin: not sealed");
+            meshctl_fakes::say!("neighbour refuses admin: not sealed");
             return routed(self, pb::routing::Error::NotAuthorized);
         }
         if !self.admin_key {
-            println!("neighbour refuses admin: not its admin key");
+            meshctl_fakes::say!("neighbour refuses admin: not its admin key");
             return routed(self, pb::routing::Error::AdminPublicKeyUnauthorized);
         }
         // Its own settings, the radio's as they were when first asked, but
@@ -121,7 +121,7 @@ impl Radio {
             )
         );
         if !asked && admin.session_passkey != NEIGHBOUR_PASSKEY {
-            println!("neighbour refuses admin: wrong passkey");
+            meshctl_fakes::say!("neighbour refuses admin: wrong passkey");
             return routed(self, pb::routing::Error::AdminBadSessionKey);
         }
         let answer = match admin.payload_variant? {
@@ -144,7 +144,9 @@ impl Radio {
                 // A firmware from before status messages knows not what it
                 // is asked for: nothing comes back.
                 if self.old_firmware && name == "statusmessage" {
-                    println!("neighbour, an old firmware, says nothing of a status message");
+                    meshctl_fakes::say!(
+                        "neighbour, an old firmware, says nothing of a status message"
+                    );
                     return None;
                 }
                 A::GetModuleConfigResponse(settings.modules.get(&name)?.clone())
@@ -162,15 +164,16 @@ impl Radio {
             change => {
                 match change {
                     A::SetOwner(owner) => {
-                        println!(
+                        meshctl_fakes::say!(
                             "neighbour owner: {} / {}",
-                            owner.long_name, owner.short_name
+                            owner.long_name,
+                            owner.short_name
                         );
                         settings.owner = owner;
                     }
                     A::SetConfig(config) => {
                         let name = part_name("meshtastic.Config", &config)?;
-                        println!("neighbour config.{name}: {config:?}");
+                        meshctl_fakes::say!("neighbour config.{name}: {config:?}");
                         // Its role, its owner's too, as the firmware keeps it.
                         if let Some(config::PayloadVariant::Device(device)) =
                             &config.payload_variant
@@ -181,35 +184,43 @@ impl Radio {
                     }
                     A::SetModuleConfig(module) => {
                         let name = part_name("meshtastic.ModuleConfig", &module)?;
-                        println!("neighbour module.{name}: {module:?}");
+                        meshctl_fakes::say!("neighbour module.{name}: {module:?}");
                         settings.modules.insert(name, module);
                     }
                     A::SetChannel(channel) => {
-                        println!(
+                        meshctl_fakes::say!(
                             "neighbour channel {}: {:?}",
                             channel.index,
                             channel.settings.as_ref().map(|s| &s.name)
                         );
                         settings.channels.insert(channel.index, channel);
                     }
-                    A::BeginEditSettings(_) => println!("neighbour begins an edit"),
-                    A::RebootSeconds(seconds) => println!("neighbour reboots in {seconds} s"),
-                    A::ShutdownSeconds(seconds) => {
-                        println!("neighbour shuts down in {seconds} s");
+                    A::BeginEditSettings(_) => meshctl_fakes::say!("neighbour begins an edit"),
+                    A::RebootSeconds(seconds) => {
+                        meshctl_fakes::say!("neighbour reboots in {seconds} s")
                     }
-                    A::NodedbReset(_) => println!("neighbour forgets its nodes"),
-                    A::SetFixedPosition(position) => println!(
+                    A::ShutdownSeconds(seconds) => {
+                        meshctl_fakes::say!("neighbour shuts down in {seconds} s");
+                    }
+                    A::NodedbReset(_) => meshctl_fakes::say!("neighbour forgets its nodes"),
+                    A::SetFixedPosition(position) => meshctl_fakes::say!(
                         "neighbour fixed at {:?}, {:?}, {:?} m",
-                        position.latitude_i, position.longitude_i, position.altitude
+                        position.latitude_i,
+                        position.longitude_i,
+                        position.altitude
                     ),
-                    A::RemoveFixedPosition(_) => println!("neighbour's fixed position removed"),
+                    A::RemoveFixedPosition(_) => {
+                        meshctl_fakes::say!("neighbour's fixed position removed")
+                    }
                     A::FactoryResetConfig(_) => {
-                        println!("neighbour goes back to its factory settings");
+                        meshctl_fakes::say!("neighbour goes back to its factory settings");
                         self.neighbour = None;
                         return routed(self, pb::routing::Error::None);
                     }
                     A::CommitEditSettings(_) => {
-                        println!("neighbour commits the edit (a real node might reboot now)");
+                        meshctl_fakes::say!(
+                            "neighbour commits the edit (a real node might reboot now)"
+                        );
                     }
                     // Its own list of nodes, as the firmware keeps it: a
                     // contact a favourite but on a Client Base; a favourite,
@@ -224,7 +235,7 @@ impl Radio {
                         if !client_base {
                             entry.0 = true;
                         }
-                        println!(
+                        meshctl_fakes::say!(
                             "neighbour keeps !{:08x} as a contact{}",
                             contact.node_num,
                             if client_base {
@@ -237,36 +248,36 @@ impl Radio {
                     A::SetFavoriteNode(num) => match settings.nodes.get_mut(&num) {
                         Some(entry) => {
                             entry.0 = true;
-                            println!("neighbour favours !{num:08x}");
+                            meshctl_fakes::say!("neighbour favours !{num:08x}");
                         }
-                        None => println!("neighbour knows no !{num:08x}: no favourite"),
+                        None => meshctl_fakes::say!("neighbour knows no !{num:08x}: no favourite"),
                     },
                     A::RemoveFavoriteNode(num) => {
                         if let Some(entry) = settings.nodes.get_mut(&num) {
                             entry.0 = false;
                         }
-                        println!("neighbour no longer favours !{num:08x}");
+                        meshctl_fakes::say!("neighbour no longer favours !{num:08x}");
                     }
                     A::SetIgnoredNode(num) => {
                         settings.nodes.entry(num).or_default().1 = true;
-                        println!("neighbour ignores !{num:08x}");
+                        meshctl_fakes::say!("neighbour ignores !{num:08x}");
                     }
                     A::RemoveIgnoredNode(num) => {
                         if let Some(entry) = settings.nodes.get_mut(&num) {
                             entry.1 = false;
                         }
-                        println!("neighbour no longer ignores !{num:08x}");
+                        meshctl_fakes::say!("neighbour no longer ignores !{num:08x}");
                     }
                     A::RemoveByNodenum(num) => {
                         settings.nodes.remove(&num);
-                        println!("neighbour forgets !{num:08x}");
+                        meshctl_fakes::say!("neighbour forgets !{num:08x}");
                     }
-                    other => println!("neighbour admin, ignored: {other:?}"),
+                    other => meshctl_fakes::say!("neighbour admin, ignored: {other:?}"),
                 }
                 return routed(self, pb::routing::Error::None);
             }
         };
-        println!("neighbour answers admin in {} ms", delay.as_millis());
+        meshctl_fakes::say!("neighbour answers admin in {} ms", delay.as_millis());
         let mut reply = self.reply(
             packet,
             PortNum::AdminApp,
@@ -312,7 +323,7 @@ impl Radio {
             // A waypoint is refused out loud, as the firmware does: a
             // routing error for it, at once.
             if data.portnum == PortNum::WaypointApp as i32 {
-                println!("waypoint sent too soon: refused");
+                meshctl_fakes::say!("waypoint sent too soon: refused");
                 let routing = pb::Routing {
                     variant: Some(pb::routing::Variant::ErrorReason(
                         pb::routing::Error::RateLimitExceeded as i32,
@@ -324,7 +335,7 @@ impl Radio {
                 refused.from = ME;
                 return Some((Duration::from_millis(50), refused));
             }
-            println!("port {} sent too soon: dropped", data.portnum);
+            meshctl_fakes::say!("port {} sent too soon: dropped", data.portnum);
             return None;
         }
         // A text that wants an acknowledgement gets one, as the firmware
@@ -343,9 +354,12 @@ impl Radio {
         if data.portnum == PortNum::WaypointApp as i32
             && let Ok(waypoint) = pb::Waypoint::decode(data.payload.as_slice())
         {
-            println!(
+            meshctl_fakes::say!(
                 "waypoint {:08x} \"{}\" sent, expire {}, hop limit {}",
-                waypoint.id, waypoint.name, waypoint.expire, packet.hop_limit
+                waypoint.id,
+                waypoint.name,
+                waypoint.expire,
+                packet.hop_limit
             );
         }
         if acked && packet.want_ack {
@@ -365,7 +379,7 @@ impl Radio {
             if packet.to != NEIGHBOUR {
                 ack.from = ME;
             }
-            println!(
+            meshctl_fakes::say!(
                 "text to !{:08x}: {error:?} in {} ms",
                 packet.to,
                 delay.as_millis()
@@ -388,18 +402,18 @@ impl Radio {
                 .get(&data.portnum)
                 .is_some_and(|at| at.elapsed() < quiet)
         {
-            println!("neighbour answered port {} lately: quiet", data.portnum);
+            meshctl_fakes::say!("neighbour answered port {} lately: quiet", data.portnum);
             return None;
         }
         let delay = match self.answers {
             Answers::Never => {
-                println!("neighbour does not answer");
+                meshctl_fakes::say!("neighbour does not answer");
                 return None;
             }
             Answers::Always => Duration::from_millis(1_000 + random(5_000)),
             Answers::Sometimes => {
                 if random(10) < 4 {
-                    println!("neighbour does not answer, this time");
+                    meshctl_fakes::say!("neighbour does not answer, this time");
                     return None;
                 }
                 Duration::from_millis(1_000 + random(25_000))

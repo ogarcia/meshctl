@@ -7,11 +7,13 @@
 //! hears to be pulled, and acknowledges direct messages sent to it. It
 //! transmits nothing, anywhere.
 //!
-//!     cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [control port]
+//!     cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [api port]
 //!
-//! What it does, its contacts, and the lines its control port takes, are in
-//! the crate's README.
+//! What it does, its contacts, its node's file and its API are in the
+//! crate's README; the API's reference, at `/docs` on its port.
 
+mod actions;
+mod api;
 mod commands;
 mod control;
 mod crowd;
@@ -35,22 +37,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     // What it was started with, over its file, over a real radio's port.
     let port = started.port.or(file.fake.port).unwrap_or(5000);
-    let control = started.control.or(file.fake.control);
+    let api_port = meshctl_fakes::api_port(started.api, file.fake.api, port);
+    let start = meshctl_fakes::actions::lines(crate::actions::ACTIONS, &file.fake.start)?;
     let mut radio = Radio::new();
     file.apply(&mut radio)?;
     let radio = Arc::new(Mutex::new(radio));
     let (events, _) = broadcast::channel(64);
+    // Done before any client is there: what only tells clients goes nowhere.
+    for line in &start {
+        meshctl_fakes::say!(
+            "start: {line} -> {}",
+            control::control(line, &radio, &events)
+        );
+    }
     let serve = {
         let (radio, events) = (Arc::clone(&radio), events.clone());
         move |stream| link::serve(stream, Arc::clone(&radio), events.clone())
     };
-    let answer = move |line: &str| control::control(line, &radio, &events);
+    let api = api_port.map(|api_port| meshctl_fakes::Api {
+        port: api_port,
+        address: file.fake.listen.unwrap_or([127, 0, 0, 1].into()),
+        router: meshctl_fakes::api::router(Arc::new(api::Api {
+            radio: Arc::clone(&radio),
+            events: events.clone(),
+            ports: (port, Some(api_port)),
+        })),
+    });
     meshctl_fakes::run(
         port,
-        control,
+        api,
         &format!("fake MeshCore radio on port {port}"),
         serve,
-        answer,
     )
     .await
 }

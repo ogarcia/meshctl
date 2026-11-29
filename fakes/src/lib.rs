@@ -5,14 +5,57 @@
 //! control port served, the time, and chance. Each radio is a binary of its
 //! own, in `src/bin`; see the README.
 
+pub mod actions;
+pub mod api;
+
 use serde::de::DeserializeOwned;
 use std::error::Error;
 use std::future::Future;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::broadcast;
+
+/// Something a radio said it did, or saw done to it: printed on its output
+/// and told to whoever follows its events.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+pub struct Said {
+    /// When, in seconds since the epoch.
+    pub at: u32,
+    pub text: String,
+}
+
+static SAID: LazyLock<broadcast::Sender<Said>> = LazyLock::new(|| broadcast::channel(256).0);
+
+/// Says something the radio did, or saw done to it: printed, and told to
+/// whoever follows its events.
+pub fn said(text: String) {
+    println!("{text}");
+    let _ = SAID.send(Said { at: now(), text });
+}
+
+/// What the radio says from now on.
+pub fn following() -> broadcast::Receiver<Said> {
+    SAID.subscribe()
+}
+
+/// As `println!`, and told to whoever follows the radio's events.
+#[macro_export]
+macro_rules! say {
+    ($($arg:tt)*) => {
+        $crate::said(::std::format!($($arg)*))
+    };
+}
+
+static CLIENTS: AtomicUsize = AtomicUsize::new(0);
+
+/// How many clients the radio has now.
+pub fn clients() -> usize {
+    CLIENTS.load(Ordering::Relaxed)
+}
 
 /// A number from 0 up to, not including, `below`: not for secrets, only so
 /// that answers come at their own time.
@@ -39,7 +82,7 @@ pub fn now() -> u32 {
         .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))
 }
 
-/// What a radio is started with: `[--config <file>] [port [control]]`.
+/// What a radio is started with: `[--config <file>] [port [api port]]`.
 /// The ports, given, win over its file's.
 #[derive(Debug, Default)]
 pub struct Started {
@@ -47,8 +90,8 @@ pub struct Started {
     pub config: Option<PathBuf>,
     /// The port its clients reach it on.
     pub port: Option<u16>,
-    /// The control port.
-    pub control: Option<u16>,
+    /// The port its API listens on.
+    pub api: Option<u16>,
 }
 
 /// What this radio was started with.
@@ -74,11 +117,18 @@ fn started_with(args: impl IntoIterator<Item = String>) -> Result<Started, Box<d
     }
     let mut ports = ports.into_iter();
     started.port = ports.next();
-    started.control = ports.next();
+    started.api = ports.next();
     if ports.next().is_some() {
-        return Err("usage: [--config <file>] [port [control]]".into());
+        return Err("usage: [--config <file>] [port [api port]]".into());
     }
     Ok(started)
+}
+
+/// The port a radio's API listens on: the one it was started with, or its
+/// file's, or the one after its own; none if that is 0.
+pub fn api_port(started: Option<u16>, file: Option<u16>, port: u16) -> Option<u16> {
+    let api = started.or(file).unwrap_or(port.saturating_add(1));
+    (api != 0).then_some(api)
 }
 
 /// A node's file, read: TOML, saying what is wrong with it and where if it
@@ -89,59 +139,53 @@ pub fn read<T: DeserializeOwned>(file: &Path) -> Result<T, Box<dyn Error>> {
     toml::from_str(&text).map_err(|error| format!("{}: {error}", file.display()).into())
 }
 
+/// Where a radio's API listens, and what it is.
+pub struct Api {
+    pub port: u16,
+    /// On this machine only, unless told otherwise.
+    pub address: IpAddr,
+    pub router: axum::Router,
+}
+
 /// Serves a radio: its clients on `port`, on every address, each handed to
-/// `serve`; and, with a control port, lines on it, on this machine only,
-/// each answered by `answer`. `banner` says which radio it is, once it
+/// `serve`; and, given, its API. `banner` says which radio it is, once it
 /// listens.
-pub async fn run<S, F, A>(
+pub async fn run<S, F>(
     port: u16,
-    control: Option<u16>,
+    api: Option<Api>,
     banner: &str,
     serve: S,
-    answer: A,
 ) -> Result<(), Box<dyn Error>>
 where
     S: Fn(TcpStream) -> F,
     F: Future<Output = std::io::Result<()>> + Send + 'static,
-    A: Fn(&str) -> String + Clone + Send + Sync + 'static,
 {
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
-    println!("{banner}");
-    if let Some(control_port) = control {
-        let control = TcpListener::bind(("127.0.0.1", control_port)).await?;
-        println!("control on 127.0.0.1:{control_port}");
+    say!("{banner}");
+    if let Some(Api {
+        port,
+        address,
+        router,
+    }) = api
+    {
+        let api = TcpListener::bind((address, port)).await?;
+        say!("API on http://{address}:{port}/, its reference at /docs");
         tokio::spawn(async move {
-            while let Ok((stream, _)) = control.accept().await {
-                let answer = answer.clone();
-                tokio::spawn(async move {
-                    let _ = controlled(stream, answer).await;
-                });
-            }
+            let _ = axum::serve(api, router).await;
         });
     }
     loop {
         let (stream, address) = listener.accept().await?;
-        println!("client {address}");
+        say!("client {address}");
+        CLIENTS.fetch_add(1, Ordering::Relaxed);
         let serving = serve(stream);
         tokio::spawn(async move {
             if let Err(error) = serving.await {
-                println!("client {address} gone: {error}");
+                say!("client {address} gone: {error}");
             }
+            CLIENTS.fetch_sub(1, Ordering::Relaxed);
         });
     }
-}
-
-/// One link to the control port: each line answered, and what it did
-/// printed as well.
-async fn controlled(stream: TcpStream, answer: impl Fn(&str) -> String) -> std::io::Result<()> {
-    let (reader, mut writer) = stream.into_split();
-    let mut lines = BufReader::new(reader).lines();
-    while let Some(line) = lines.next_line().await? {
-        let said = answer(&line);
-        println!("control: {line} -> {said}");
-        writer.write_all(format!("{said}\n").as_bytes()).await?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -153,13 +197,22 @@ mod tests {
     }
 
     #[test]
+    fn the_api_is_on_the_port_after_the_radios_unless_told() {
+        assert_eq!(api_port(None, None, 4403), Some(4404));
+        assert_eq!(api_port(None, Some(7435), 4403), Some(7435));
+        assert_eq!(api_port(Some(9000), Some(7435), 4403), Some(9000));
+        assert_eq!(api_port(None, Some(0), 4403), None);
+        assert_eq!(api_port(Some(0), None, 4403), None);
+    }
+
+    #[test]
     fn a_radio_is_started_with_a_file_and_its_ports() {
         let started = started_with(args("--config lab.toml 4242 7435")).unwrap();
         assert_eq!(started.config, Some(PathBuf::from("lab.toml")));
-        assert_eq!((started.port, started.control), (Some(4242), Some(7435)));
+        assert_eq!((started.port, started.api), (Some(4242), Some(7435)));
         let started = started_with(args("4242")).unwrap();
         assert_eq!(
-            (started.config, started.port, started.control),
+            (started.config, started.port, started.api),
             (None, Some(4242), None)
         );
         assert!(

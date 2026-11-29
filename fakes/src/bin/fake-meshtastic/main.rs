@@ -8,11 +8,13 @@
 //! Its one neighbour answers what it is asked for. It transmits nothing,
 //! anywhere.
 //!
-//!     cargo run -p meshctl-fakes --bin fake-meshtastic -- [port] [control port]
+//!     cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [port] [api port]
 //!
-//! What it does, and the lines its control port takes, are in the crate's
-//! README.
+//! What it does, its node's file and its API are in the crate's README; the
+//! API's reference, at `/docs` on its port.
 
+mod actions;
+mod api;
 mod control;
 mod crowd;
 mod file;
@@ -32,24 +34,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(path) => meshctl_fakes::read(path)?,
         None => NodeFile::default(),
     };
+    let start = meshctl_fakes::actions::lines(crate::actions::ACTIONS, &file.fake.start)?;
     let mut radio = Radio::new();
     file.apply(&mut radio)?;
     // What it was started with, over its file, over a real radio's port.
     let port = started.port.or(file.fake.port).unwrap_or(4403);
-    let control = started.control.or(file.fake.control);
+    let api_port = meshctl_fakes::api_port(started.api, file.fake.api, port);
     let radio = Arc::new(Mutex::new(radio));
     let (events, _) = broadcast::channel(64);
+    // Done before any client is there: what only tells clients goes nowhere.
+    for line in &start {
+        meshctl_fakes::say!(
+            "start: {line} -> {}",
+            control::control(line, &radio, &events)
+        );
+    }
     let serve = {
         let (radio, events) = (Arc::clone(&radio), events.clone());
         move |stream| link::serve(stream, Arc::clone(&radio), events.clone())
     };
-    let answer = move |line: &str| control::control(line, &radio, &events);
+    let api = api_port.map(|api_port| meshctl_fakes::Api {
+        port: api_port,
+        address: file.fake.listen.unwrap_or([127, 0, 0, 1].into()),
+        router: meshctl_fakes::api::router(Arc::new(api::Api {
+            radio: Arc::clone(&radio),
+            events: events.clone(),
+            ports: (port, Some(api_port)),
+        })),
+    });
     meshctl_fakes::run(
         port,
-        control,
+        api,
         &format!("fake radio !{ME:08x} on port {port}"),
         serve,
-        answer,
     )
     .await
 }

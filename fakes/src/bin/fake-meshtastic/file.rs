@@ -12,7 +12,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use meshctl_proto::meshtastic::{self as pb, ChannelSet, channel, config};
 use prost::Message;
-use prost_reflect::{DynamicMessage, MessageDescriptor, Value};
+use prost_reflect::{DynamicMessage, MessageDescriptor, ReflectMessage, Value};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -63,12 +63,20 @@ pub struct Location {
 pub struct Fake {
     /// The port its clients reach it on.
     pub port: Option<u16>,
-    /// Its control port.
-    pub control: Option<u16>,
+    /// The port its API listens on: the one after its own if not given; 0,
+    /// none.
+    pub api: Option<u16>,
+    /// Where its API listens: on this machine only, unless told, as
+    /// `0.0.0.0` for every address.
+    pub listen: Option<std::net::IpAddr>,
     /// Its model, by name, as `HELTEC_V3`.
     pub hw_model: Option<String>,
     /// The firmware it says it runs.
     pub firmware: Option<String>,
+    /// What is done to it as it starts, before any client is there: each
+    /// an action, as the API takes it, `action` its name.
+    #[serde(default)]
+    pub start: Vec<toml::Table>,
 }
 
 impl NodeFile {
@@ -122,6 +130,156 @@ impl NodeFile {
             radio.firmware.clone_from(firmware);
         }
         Ok(())
+    }
+}
+
+/// The node a radio is, as its file says it: what it is set to, in the
+/// shape the CLI exports, the sections with nothing set left out as it
+/// leaves them; its secrets (keys, passwords, its channels' link) only if
+/// asked for. `ports` are the ones it was started with.
+pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_json::Value {
+    use serde_json::{Map, Value, json};
+    let mut file = Map::new();
+    file.insert("owner".into(), radio.owner.long_name.clone().into());
+    file.insert("owner_short".into(), radio.owner.short_name.clone().into());
+    if secrets {
+        file.insert("channel_url".into(), channel_url(radio).into());
+    }
+    if !radio.canned_messages.is_empty() {
+        file.insert(
+            "canned_messages".into(),
+            radio.canned_messages.clone().into(),
+        );
+    }
+    if !radio.ringtone.is_empty() {
+        file.insert("ringtone".into(), radio.ringtone.clone().into());
+    }
+    if let Some(fixed) = radio.fixed {
+        let degrees = |value: Option<i32>| f64::from(value.unwrap_or(0)) / 1e7;
+        file.insert(
+            "location".into(),
+            json!({
+                "lat": degrees(fixed.latitude_i),
+                "lon": degrees(fixed.longitude_i),
+                "alt": fixed.altitude.unwrap_or(0),
+            }),
+        );
+    }
+    file.insert(
+        "config".into(),
+        sections(&radio.configs, "meshtastic.Config", secrets).into(),
+    );
+    file.insert(
+        "module_config".into(),
+        sections(&radio.modules, "meshtastic.ModuleConfig", secrets).into(),
+    );
+    let mut fake = Map::new();
+    fake.insert("port".into(), ports.0.into());
+    if let Some(api) = ports.1 {
+        fake.insert("api".into(), api.into());
+    }
+    if let Ok(model) = pb::HardwareModel::try_from(radio.owner.hw_model) {
+        fake.insert("hw_model".into(), model.as_str_name().into());
+    }
+    fake.insert("firmware".into(), radio.firmware.clone().into());
+    file.insert("fake".into(), Value::Object(fake));
+    Value::Object(file)
+}
+
+/// The link to a radio's channels, as the apps share them all: each on, in
+/// order, with its LoRa.
+fn channel_url(radio: &Radio) -> String {
+    let lora = match radio
+        .configs
+        .get("lora")
+        .and_then(|c| c.payload_variant.clone())
+    {
+        Some(config::PayloadVariant::Lora(lora)) => Some(lora),
+        _ => None,
+    };
+    let set = ChannelSet {
+        settings: radio
+            .channels
+            .values()
+            .filter(|channel| channel.role != channel::Role::Disabled as i32)
+            .filter_map(|channel| channel.settings.clone())
+            .collect(),
+        lora_config: lora,
+    };
+    format!(
+        "https://meshtastic.org/e/#{}",
+        URL_SAFE_NO_PAD.encode(set.encode_to_vec())
+    )
+}
+
+/// Sections as the CLI exports them, by their field's name: their fields in
+/// camel case, those not set left out, bytes marked `base64:`, secrets only
+/// if asked for; a section with nothing set, not at all.
+fn sections<M: Message>(
+    parts: &BTreeMap<String, M>,
+    carrier: &str,
+    secrets: bool,
+) -> serde_json::Map<String, serde_json::Value> {
+    use serde_json::Value;
+    let carrier = meshctl_proto::descriptors()
+        .get_message_by_name(carrier)
+        .expect("described");
+    let mut out = serde_json::Map::new();
+    for (name, kept) in parts {
+        let Ok(whole) = DynamicMessage::decode(carrier.clone(), kept.encode_to_vec().as_slice())
+        else {
+            continue;
+        };
+        let Some(field) = carrier.get_field_by_name(name) else {
+            continue;
+        };
+        let Some(part) = whole.get_field(&field).as_message().cloned() else {
+            continue;
+        };
+        let Ok(Value::Object(mut fields)) = serde_json::to_value(&part) else {
+            continue;
+        };
+        for inner in part.descriptor().fields() {
+            let key = inner.json_name();
+            if !secrets && sensitive(&inner) {
+                fields.remove(key);
+                continue;
+            }
+            if inner.kind() == prost_reflect::Kind::Bytes
+                && let Some(value) = fields.get_mut(key)
+            {
+                mark(value);
+            }
+        }
+        if !fields.is_empty() {
+            out.insert(field.json_name().to_owned(), Value::Object(fields));
+        }
+    }
+    out
+}
+
+/// Bytes, as base64, marked `base64:` as the CLI marks them.
+fn mark(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => *text = format!("base64:{text}"),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(mark),
+        _ => {}
+    }
+}
+
+/// Whether the protobufs mark a field sensitive: a key, a password.
+fn sensitive(field: &prost_reflect::FieldDescriptor) -> bool {
+    let pool = meshctl_proto::descriptors();
+    let Some(metadata) = pool.get_extension_by_name("meshtastic.field_metadata") else {
+        return false;
+    };
+    let options = field.options();
+    match options.get_extension(&metadata).as_ref() {
+        Value::Message(said) => said
+            .get_field_by_name("sensitive")
+            .and_then(|sensitive| sensitive.as_bool())
+            .unwrap_or(false),
+        _ => false,
     }
 }
 
@@ -332,10 +490,43 @@ firmware = "2.7.15"
 
     #[test]
     fn the_example_is_a_node() {
-        let radio = read(include_str!("../../../examples/meshtastic.toml")).unwrap();
+        let text = include_str!("../../../examples/meshtastic.toml");
+        let radio = read(text).unwrap();
+        let file: NodeFile = toml::from_str(text).unwrap();
+        let start =
+            meshctl_fakes::actions::lines(crate::actions::ACTIONS, &file.fake.start).unwrap();
+        assert_eq!(start.len(), 2);
         assert_eq!(radio.owner.short_name, "LAB1");
         assert_eq!(radio.channels[&1].settings.as_ref().unwrap().name, "Lab");
         assert_eq!(radio.firmware, "2.7.15.fake");
+    }
+
+    #[test]
+    fn a_radio_is_exported_as_its_file_and_read_back() {
+        let radio = read(include_str!("../../../examples/meshtastic.toml")).unwrap();
+        let file = export(&radio, true, (4403, Some(7435)));
+        assert_eq!(file["owner_short"], "LAB1");
+        // LONG_FAST, naught, is left out, as the CLI leaves it.
+        assert_eq!(file["config"]["lora"]["region"], "EU_868");
+        assert!(
+            file["config"]["security"]["adminKey"][0]
+                .as_str()
+                .unwrap()
+                .starts_with("base64:")
+        );
+        assert_eq!(file["location"]["lat"], 43.3623);
+        // Read back, the very same radio.
+        let again: NodeFile = serde_json::from_value(file.clone()).unwrap();
+        let mut back = Radio::new();
+        again.apply(&mut back).unwrap();
+        assert_eq!(export(&back, true, (4403, Some(7435))), file);
+        // Without its secrets, none of them.
+        let bare = export(&radio, false, (4403, None));
+        assert!(bare.get("channel_url").is_none());
+        assert!(bare["config"]["network"].get("wifiPsk").is_none());
+        assert!(bare["module_config"]["mqtt"].get("password").is_none());
+        // An admin key is a public one: no secret.
+        assert!(bare["config"]["security"].get("adminKey").is_some());
     }
 
     #[test]
