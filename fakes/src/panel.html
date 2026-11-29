@@ -536,6 +536,17 @@
       .check { display: flex; align-items: center; gap: 6px; width: auto; }
       .check input { width: auto; }
       #seen-dialog { width: min(560px, calc(100vw - 32px)); }
+      #msg-dialog { width: min(640px, calc(100vw - 32px)); }
+      .msg-text { margin: 0 0 14px; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .msg-text.emoji { font-size: 32px; }
+      .msg-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+      .msg-rows dt { color: var(--faint); }
+      .msg-rows dd { margin: 0; overflow-wrap: anywhere; }
+      .msg-rows small { color: var(--muted); }
+      .msg-rows code { font: inherit; color: var(--muted); }
+      .messages .day { display: flex; align-items: center; gap: 10px; margin: 12px 0 6px; color: var(--faint); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+      .messages .day::before, .messages .day::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+      .line { cursor: pointer; }
       #help-dialog { width: min(980px, calc(100vw - 32px)); height: calc(100vh - 64px); }
       #help-dialog[open] { display: flex; flex-direction: column; }
       #help-dialog .head .find { flex: 0 1 260px; }
@@ -770,6 +781,14 @@
         <button type="button" id="close-help" aria-label="Close">✕</button>
       </div>
       <div class="body help" id="help-body"></div>
+    </dialog>
+
+    <dialog id="msg-dialog" aria-labelledby="msg-title">
+      <div class="head">
+        <h2 id="msg-title">message</h2>
+        <button type="button" id="close-msg" aria-label="Close">✕</button>
+      </div>
+      <div class="body" id="msg-body"></div>
     </dialog>
 
     <dialog id="seen-dialog" aria-labelledby="seen-title">
@@ -1150,6 +1169,7 @@
         filter.focus();
       }
       $("close-help").addEventListener("click", () => $("help-dialog").close());
+      $("close-msg").addEventListener("click", () => $("msg-dialog").close());
 
       // Lines given to the command line, to go on with there.
       function toLine(text) {
@@ -2258,6 +2278,104 @@
       // Times as a log has them: 24 hours, to the second, whatever the locale.
       const timeOf = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
       const STATUS = { sent: "·", delivered: "✓", failed: "✗" };
+      // A day as a conversation shows it: today, yesterday, or its date, its
+      // year if not this one's.
+      function dayOf(at) {
+        const when = new Date(at * 1000);
+        const now = new Date();
+        const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const days = Math.round((start(now) - start(when)) / 86_400_000);
+        if (days === 0) return "today";
+        if (days === 1) return "yesterday";
+        return when.toLocaleDateString([], {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          year: when.getFullYear() === now.getFullYear() ? undefined : "numeric",
+        });
+      }
+      // How long ago, in words.
+      function ago(at) {
+        const s = Math.max(0, Math.floor(Date.now() / 1000) - at);
+        if (s < 60) return `${s} s ago`;
+        if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+        if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
+        return `${Math.floor(s / 86_400)} days ago`;
+      }
+
+      // A message, opened: when, who (and, of a node the radio sees, how it
+      // is heard), what became of it, what it answers, the reactions to it,
+      // the run that said it; and what can be done with it.
+      async function openMessage(m, messages, title, kind, act) {
+        const byId = new Map(messages.map((one) => [one.id, one]));
+        const rows = [];
+        const row = (key, ...value) => rows.push(el("dt", { textContent: key }), el("dd", {}, ...value));
+        const when = new Date(m.at * 1000);
+        row("when", `${when.toLocaleString([], { dateStyle: "full", timeStyle: "medium" })} · ${ago(m.at)}`);
+        if (m.outgoing) row("who", "you: a client of the radio");
+        else {
+          const who = el("span", { className: "who" }, avatar(m.from, m.name), ` ${m.name}`);
+          row("who", who, m.from && m.from !== m.name ? el("small", { textContent: ` ${keyOf(m.from)}` }) : "");
+        }
+        row("in", `${kind === "channel" ? "the channel" : "the direct conversation with"} ${title}`);
+        if (m.status) row("status", `${STATUS[m.status] || ""} ${m.status}`);
+        row("id", el("code", { textContent: `${m.id} · 0x${(m.id >>> 0).toString(16).padStart(8, "0")}` }));
+        const quoted = m.reply_to ? byId.get(m.reply_to) : null;
+        if (m.reply_to) {
+          row(
+            m.emoji ? "reacts to" : "answers",
+            quoted ? `${quoted.outgoing ? "you" : quoted.name}: “${quoted.text}” · ${timeOf(quoted.at)}` : `message ${m.reply_to}, no longer kept`,
+          );
+        }
+        const reactions = messages.filter((one) => one.emoji && one.reply_to === m.id);
+        if (reactions.length) row("reactions", reactions.map((r) => `${r.text} ${r.outgoing ? "you" : r.name}`).join(" · "));
+        if (m.run) {
+          const run = runs.find((r) => r.id === m.run);
+          row("said by", run ? `scenario #${m.run}, ${run.line}` : `scenario #${m.run}, undone`);
+        }
+        // Of a node the radio sees, how it is heard.
+        if (!m.outgoing && m.from && m.from !== m.name) {
+          try {
+            const node = await api(`/nodes/${encodeURIComponent(m.from)}`);
+            const heard = [hopsOf(node), node.via_mqtt ? "through MQTT" : "", typeof node.snr === "number" ? `SNR ${node.snr} dB` : "", node.role || node.kind || "", node.hw_model === "UNSET" ? "" : node.hw_model || ""].filter(Boolean);
+            row("heard", heard.join(" · "));
+          } catch {
+            // Not one it sees, or no longer.
+          }
+        }
+        const body = $("msg-body");
+        body.replaceChildren(el("p", { className: `msg-text${m.emoji ? " emoji" : ""}`, textContent: m.text }), el("dl", { className: "msg-rows" }, ...rows));
+        const actions = el("div", { className: "foot" });
+        if (!m.emoji) {
+          const reply = el("button", { type: "button", textContent: "reply" });
+          reply.addEventListener("click", () => {
+            $("msg-dialog").close();
+            act.reply();
+          });
+          actions.append(reply);
+          for (const emoji of REACTIONS) {
+            const react = el("button", { type: "button", textContent: emoji, title: `React ${emoji}` });
+            react.addEventListener("click", () => {
+              $("msg-dialog").close();
+              act.react(emoji);
+            });
+            actions.append(react);
+          }
+        }
+        const copy = el("button", { type: "button", textContent: "copy text" });
+        const copied = el("span", { className: "said" });
+        copy.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(m.text);
+            said(copied, true, "Copied");
+          } catch {
+            said(copied, false, "Not allowed here");
+          }
+        });
+        actions.append(el("span", { className: "gap" }), copied, copy);
+        body.append(actions);
+        $("msg-dialog").showModal();
+      }
 
       // A conversation is opened by a click, or by the arrows and Enter: one
       // at a time, forgotten from its own head.
@@ -2382,7 +2500,14 @@
         $("chats-tab").querySelector(".chats").classList.add("open");
         const byId = new Map(messages.map((m) => [m.id, m]));
         const list = el("div", { className: "messages", tabIndex: 0, ariaLabel: "Messages" });
+        let day = null;
         for (const m of messages) {
+          // Each day apart, as it begins.
+          const today = new Date(m.at * 1000).toDateString();
+          if (today !== day) {
+            day = today;
+            list.append(el("div", { className: "day", role: "separator", textContent: dayOf(m.at) }));
+          }
           const who = m.outgoing ? "you" : m.name;
           const nick = el("span", { className: "nick", textContent: who, title: m.from });
           if (m.outgoing) nick.style.color = "var(--accent)";
@@ -2393,7 +2518,7 @@
           const line = el(
             "div",
             // Focusable, so that a tap on a small screen shows what it takes.
-            { className: `line${m.emoji ? " reaction" : ""}`, tabIndex: m.emoji ? -1 : 0 },
+            { className: `line${m.emoji ? " reaction" : ""}`, tabIndex: 0, title: "Its details" },
             el("time", { textContent: timeOf(m.at) }),
             el("span", { className: `st ${m.status || ""}`, textContent: STATUS[m.status] || "", title: m.status || "" }),
             nick,
@@ -2408,6 +2533,21 @@
             text.append(m.text);
           }
           line.append(text);
+          // Opened, with all that is known of it.
+          const open = () =>
+            openMessage(m, messages, title, kind, {
+              reply: () => {
+                replying = m;
+                showChat(id, title, kind, true).then(() => pane.querySelector(".composer input.text")?.focus()).catch(() => {});
+              },
+              react: (emoji) => send({ text: emoji, emoji: true, reply_to: m.id }),
+            });
+          line.addEventListener("click", (event) => {
+            if (!event.target.closest(".acts")) open();
+          });
+          line.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") open();
+          });
           if (!m.emoji) {
             const acts = el("span", { className: "acts" });
             const reply = el("button", { type: "button", textContent: "reply", title: `Reply to ${who}` });
