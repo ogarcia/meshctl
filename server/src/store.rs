@@ -1128,7 +1128,61 @@ impl Store {
         self.message(id.last_insert_rowid()).await
     }
 
-    async fn message(&self, id: MessageId) -> Result<Option<Message>> {
+    /// A message sent once it was waiting its turn: the packet id it went
+    /// with, how far it is, and when it went by the radio's clock. None if
+    /// it is no longer waiting, as forgotten meanwhile.
+    pub async fn message_sent(
+        &self,
+        id: MessageId,
+        packet_id: u32,
+        status: MessageStatus,
+        sent_at: Option<i64>,
+    ) -> Result<Option<Message>> {
+        let done = sqlx::query(
+            "UPDATE message SET packet_id = ?, status = ?, sent_at = ?, error = NULL
+            WHERE id = ? AND status = 'queued'",
+        )
+        .bind(i64::from(packet_id))
+        .bind(status_name(status))
+        .bind(sent_at)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Ok(None);
+        }
+        self.message(id).await
+    }
+
+    /// Sets what became of a message sent, by its id, and why if it failed.
+    /// False if there is no such message.
+    pub async fn set_message_status(
+        &self,
+        id: MessageId,
+        status: MessageStatus,
+        error: Option<&str>,
+    ) -> Result<bool> {
+        let done = sqlx::query("UPDATE message SET status = ?, error = ? WHERE id = ?")
+            .bind(status_name(status))
+            .bind(error)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    /// Fails every message still waiting its turn, as meshctl starts: what
+    /// waited went with the meshctl that stopped. How many.
+    pub async fn fail_queued(&self) -> Result<u64> {
+        let done = sqlx::query(
+            "UPDATE message SET status = 'failed', error = 'NOT_SENT' WHERE status = 'queued'",
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected())
+    }
+
+    pub(crate) async fn message(&self, id: MessageId) -> Result<Option<Message>> {
         let row: Option<MessageRow> = sqlx::query_as("SELECT * FROM message_view WHERE id = ?")
             .bind(id)
             .fetch_optional(&self.pool)
@@ -1965,6 +2019,7 @@ pub struct RouteRow {
 fn status_name(status: MessageStatus) -> &'static str {
     match status {
         MessageStatus::Received => "received",
+        MessageStatus::Queued => "queued",
         MessageStatus::Sending => "sending",
         MessageStatus::Sent => "sent",
         MessageStatus::Delivered => "delivered",
@@ -1974,6 +2029,7 @@ fn status_name(status: MessageStatus) -> &'static str {
 
 fn status_from(name: &str) -> MessageStatus {
     match name {
+        "queued" => MessageStatus::Queued,
         "sending" => MessageStatus::Sending,
         "sent" => MessageStatus::Sent,
         "delivered" => MessageStatus::Delivered,

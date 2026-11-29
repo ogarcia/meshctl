@@ -38,10 +38,11 @@ const AGAIN_AFTER: Duration = Duration::from_secs(5 * 60);
 /// The most replies a radio sends in a minute.
 const MOST_A_MINUTE: usize = 6;
 
-/// How long a reply's text waits after its reaction: sent right behind it,
-/// a relay still busy sending the reaction on, deaf as it sends, or the
-/// air both are on at once, loses the text. Long enough for the reaction
-/// to go its hop on the usual presets.
+/// How long a reply's text waits after its reaction went: sent right
+/// behind it, a relay still busy sending the reaction on, deaf as it sends,
+/// or the air both are on at once, loses the text. Long enough for the
+/// reaction to go its hop on the usual presets; longer than the 2 s a
+/// Meshtastic radio asks between texts.
 const AFTER_REACTION: Duration = Duration::from_secs(5);
 
 /// How often a MeshCore radio is asked how long it has been on the air.
@@ -383,11 +384,12 @@ async fn answer(radios: &Radios, radio: RadioId, reply: &AutoReply, message: &Me
     if settings.react
         && let Some(hops) = message.hops_away
     {
+        // Its text goes only once its reaction went, after a while.
         match radios
-            .send(radio, out(hops_emoji(hops).to_owned(), true))
+            .send_and_wait(radio, out(hops_emoji(hops).to_owned(), true))
             .await
         {
-            Ok(_) => reacted = true,
+            Ok(went) => reacted = went,
             Err(err) => tracing::warn!(
                 radio,
                 reply = reply.id,
@@ -411,6 +413,7 @@ async fn answer(radios: &Radios, radio: RadioId, reply: &AutoReply, message: &Me
     if text.is_empty() {
         return;
     }
+    // Waited here, holding up nothing else in its radio's line.
     if reacted {
         tokio::time::sleep(AFTER_REACTION).await;
     }

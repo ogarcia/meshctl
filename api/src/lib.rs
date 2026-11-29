@@ -1549,6 +1549,10 @@ pub const BROADCAST: u32 = 0xffff_ffff;
 pub enum MessageStatus {
     /// Heard from someone else.
     Received,
+    /// Waiting its turn in meshctl, not handed to the radio yet: a radio
+    /// takes one message after another, and a Meshtastic one drops a text
+    /// sent within 2 s of the last.
+    Queued,
     /// Handed to the radio, with no answer yet.
     Sending,
     /// Heard relayed by another node, which for a channel message is as far

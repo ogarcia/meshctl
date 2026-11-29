@@ -17,6 +17,7 @@ mod radios;
 mod reactions;
 mod routes;
 mod sections;
+mod sending;
 mod settings;
 mod store;
 mod waypoints;

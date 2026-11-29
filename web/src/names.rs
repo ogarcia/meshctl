@@ -182,6 +182,18 @@ const ROUTING_ERRORS: &[(&str, &str, &str)] = &[
         "Demasiados seguidos",
         "Rate limit exceeded",
     ),
+    // meshctl's own, for one that waited its turn and could not go.
+    (
+        "NOT_CONNECTED",
+        "Sin conexión con la radio",
+        "Not connected to the radio",
+    ),
+    (
+        "NOT_SENT",
+        "meshctl se detuvo antes de enviarlo",
+        "meshctl stopped before sending it",
+    ),
+    ("REFUSED", "La radio no lo aceptó", "The radio refused it"),
     (
         "PKI_SEND_FAIL_PUBLIC_KEY",
         "Sin la clave pública del destino",

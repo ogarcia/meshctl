@@ -198,8 +198,14 @@ async fn messages(
 /// Send a message
 ///
 /// Sends a message to a channel (`channel`) or to a node (`node`), asking for
-/// an acknowledgement. It is answered at once, as `sending`; what becomes of
-/// it arrives on the event stream as `message_status`.
+/// an acknowledgement. It is answered at once, as `queued`: a radio's
+/// messages, whoever writes them, go one after another, a Meshtastic radio's
+/// texts and reactions at least 2 s apart, as its firmware asks. Once it
+/// goes it arrives on the event stream as `message`, with the packet id it
+/// went with; what becomes of it then, as `message_status`. One that cannot
+/// go fails, its `error` why (`NOT_CONNECTED`, `REFUSED`, `NOT_SENT` if
+/// meshctl stopped first); one the radio refused as sent too soon, as when
+/// another of its clients sent just before, goes once more.
 #[utoipa::path(
     post,
     path = "/radios/{radio}/messages",
@@ -207,7 +213,7 @@ async fn messages(
     params(("radio" = RadioId, Path, description = "The radio's id")),
     request_body = NewMessage,
     responses(
-        (status = 202, description = "Handed to the radio", body = Message),
+        (status = 202, description = "Kept as waiting its turn", body = Message),
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "There is no such radio", body = Error),
         (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
@@ -500,10 +506,13 @@ mod tests {
 
     #[tokio::test]
     async fn what_cannot_be_sent_says_why() {
-        // The test radio is in sync but has no link to write to.
+        // The test radio is in sync but has no link to write to: what is
+        // written waits its turn all the same, and fails once it comes.
         let (status, body) = ask(app(None).await, post(r#"{"text":"hola","channel":4}"#)).await;
-        assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(json::<Error>(&body).error, ErrorCode::RadioNotConnected);
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let queued = json::<Message>(&body);
+        assert_eq!(queued.status, meshctl_api::MessageStatus::Queued);
+        assert!(queued.outgoing);
 
         for body in [
             r#"{"text":"hola","channel":6}"#,

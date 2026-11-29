@@ -222,6 +222,8 @@ impl Went {
     /// got it. Given up on as nobody answered, it was heard by nobody.
     fn of(meshcore: bool, status: MessageStatus, error: Option<&str>, to_channel: bool) -> Self {
         match status {
+            // Waiting its turn in meshctl, on either kind of radio.
+            MessageStatus::Queued => Self::Pending,
             MessageStatus::Sending if meshcore => Self::Pending,
             MessageStatus::Sending => Self::Out,
             MessageStatus::Sent if meshcore => Self::Out,

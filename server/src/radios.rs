@@ -1243,6 +1243,8 @@ pub struct Radios {
     device_position: Arc<Mutex<Option<meshctl_api::DevicePosition>>>,
     /// Where each radio was last told the device is, and when.
     told_position: Arc<Mutex<HashMap<RadioId, Told>>>,
+    /// Each radio's line of messages to send, one after another.
+    lines: Arc<crate::sending::Lines>,
     changes: broadcast::Sender<Change>,
     stopped: watch::Sender<bool>,
 }
@@ -1265,9 +1267,15 @@ impl Radios {
             waypoint_sent: Arc::default(),
             device_position: Arc::default(),
             told_position: Arc::default(),
+            lines: Arc::default(),
             changes: broadcast::channel(EVENT_BACKLOG).0,
             stopped: watch::channel(false).0,
         };
+        // What waited its turn when meshctl stopped was never sent.
+        let unsent = radios.store.fail_queued().await?;
+        if unsent > 0 {
+            tracing::warn!(unsent, "messages left waiting their turn: not sent");
+        }
         for record in radios.store.radios().await? {
             let state = radios.stored_state(record.id).await?;
             radios.run(&record, state);
@@ -1406,7 +1414,7 @@ impl Radios {
     }
 
     /// Which mesh a radio speaks, if there is such a radio.
-    fn protocol(&self, id: RadioId) -> Option<Protocol> {
+    pub(crate) fn protocol(&self, id: RadioId) -> Option<Protocol> {
         self.lock().get(&id).map(|running| running.protocol)
     }
 
@@ -1495,8 +1503,30 @@ impl Radios {
         Ok(true)
     }
 
-    /// Sends a message through a radio, and keeps it as sent.
+    /// Sends a message through a radio: kept as waiting its turn, and handed
+    /// to the radio in it (see [`crate::sending`]).
     pub async fn send(&self, id: RadioId, message: NewMessage) -> Result<Message, SendFailure> {
+        self.send_in_turn(id, message, None).await
+    }
+
+    /// Sends a message, and waits for its turn to come and go: true if it
+    /// went, as an automatic reply's reaction before its text.
+    pub async fn send_and_wait(
+        &self,
+        id: RadioId,
+        message: NewMessage,
+    ) -> Result<bool, SendFailure> {
+        let (done, went) = tokio::sync::oneshot::channel();
+        self.send_in_turn(id, message, Some(done)).await?;
+        Ok(went.await.unwrap_or(false))
+    }
+
+    async fn send_in_turn(
+        &self,
+        id: RadioId,
+        message: NewMessage,
+        done: Option<tokio::sync::oneshot::Sender<bool>>,
+    ) -> Result<Message, SendFailure> {
         let mesh = self.mesh(id).ok_or(SendFailure::NoSuchRadio)?;
         // A reaction: to a message, and an emoji, a few characters beyond
         // plain text, none a space.
@@ -1630,33 +1660,19 @@ impl Radios {
         if self.link(id) != LinkState::Ready {
             return Err(SendFailure::NotConnected);
         }
-        let sent = mesh
-            .send_text(&outgoing)
-            .await
-            .map_err(|error| match error {
-                SendError::NotConnected => SendFailure::NotConnected,
-                SendError::BadText | SendError::Refused | SendError::Unsupported => {
-                    SendFailure::Invalid
-                }
-            })?;
         let from = mesh.read(|state| state.local.as_ref().map_or(0, |l| l.num));
-        let row = NewMessageRow {
-            packet_id: sent.packet_id,
+        let mut row = NewMessageRow {
+            packet_id: 0,
             from,
             sender_name: None,
             to,
             channel,
-            // As it went on the air, a MeshCore reply's `@[Sender]: ` and all,
+            // As it goes on the air, a MeshCore reply's `@[Sender]: ` and all,
             // as what reacts to it hashes; a reaction, its emoji.
             text: if message.emoji { message.text } else { wire },
             at: now(),
             outgoing: true,
-            // What cannot be acknowledged is as sent as it will ever be.
-            status: if sent.acknowledged {
-                MessageStatus::Sending
-            } else {
-                MessageStatus::Sent
-            },
+            status: MessageStatus::Queued,
             reply_id: message.reply_id,
             emoji: message.emoji,
             snr: None,
@@ -1664,16 +1680,32 @@ impl Radios {
             hops_away: None,
             via_mqtt: false,
             scope: scope_kept,
-            sent_at: sent.sent_at.map(i64::from),
+            sent_at: None,
             author: None,
             position: None,
         };
-        let kept = self
-            .store
-            .add_message(id, &row)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("a packet id was used twice"))?;
+        // Its packet id, until it goes with the radio's: one no Meshtastic
+        // radio gives, the top bit set, and taken by no other.
+        let mut kept = None;
+        for _ in 0..4 {
+            let mut bytes = [0u8; 4];
+            getrandom::fill(&mut bytes).expect("the system has randomness to give");
+            row.packet_id = u32::from_be_bytes(bytes) | 0x8000_0000;
+            kept = self.store.add_message(id, &row).await?;
+            if kept.is_some() {
+                break;
+            }
+        }
+        let kept = kept.ok_or_else(|| anyhow::anyhow!("no packet id free to wait with"))?;
         let _ = self.changes.send(Change::Message(id, kept.clone()));
+        self.queue(
+            id,
+            crate::sending::Waiting {
+                message: kept.id,
+                outgoing,
+                done,
+            },
+        );
         Ok(kept)
     }
 
@@ -4498,6 +4530,10 @@ impl Radios {
     }
 
     /// Tells every client of a change.
+    pub(crate) fn lines(&self) -> &crate::sending::Lines {
+        &self.lines
+    }
+
     pub(crate) fn tell(&self, change: Change) {
         let _ = self.changes.send(change);
     }
@@ -4664,6 +4700,7 @@ impl Radios {
         let store = self.store.clone();
         let changes = self.changes.clone();
         let logins = Arc::clone(&self.logins);
+        let radios = self.clone();
         tokio::spawn(async move {
             let mut connected = false;
             let mut expiry = tokio::time::interval(EXPIRY_TICK);
@@ -4737,6 +4774,15 @@ impl Radios {
                                 let _ = changes.send(Change::Message(id, message));
                             }
                         })
+                    }
+                    // A text of ours the radio refused as sent too soon, as
+                    // when another client of it sent just before: it waits
+                    // its turn again, once, rather than fail.
+                    Ok(mesh::Event::Ack(ack))
+                        if ack.error.as_deref() == Some(crate::sending::TOO_SOON)
+                            && radios.again_if_too_soon(id, ack.packet_id).await =>
+                    {
+                        Ok(())
                     }
                     Ok(mesh::Event::Ack(ack)) => {
                         // A relay giving up on a request, a traceroute among

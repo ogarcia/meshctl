@@ -325,7 +325,7 @@
               <table>
                 <thead><tr><th>Mark</th><th>What it means</th></tr></thead>
                 <tbody>
-                  <tr><td><span class="mc-mark"><span class="ti ti-clock" aria-hidden="true"></span> A clock</span></td><td>Not in the radio yet. Only on MeshCore: a Meshtastic radio has it at once.</td></tr>
+                  <tr><td><span class="mc-mark"><span class="ti ti-clock" aria-hidden="true"></span> A clock</span></td><td>Not in the radio yet: waiting its turn, as a radio's messages go one after another, a Meshtastic one's at least 2 s apart, whoever writes them; on MeshCore, until the radio takes it too.</td></tr>
                   <tr><td><span class="mc-mark"><span class="ti ti-check" aria-hidden="true"></span> One grey tick</span></td><td>Sent, with nobody known to have heard it. On a Meshtastic direct message it may also be on its way: a node passed it on, and the one it was sent to has not confirmed it yet. If that never comes, it stays so for good.</td></tr>
                   <tr><td><span class="mc-mark is-got"><span class="ti ti-checks" aria-hidden="true"></span> Two blue ticks</span></td><td>Got. On a channel, another node was heard passing it on; to a node, that node said it received it.</td></tr>
                   <tr><td><span class="mc-mark is-failed"><span class="ti ti-antenna-off" aria-hidden="true"></span> A crossed antenna</span></td><td>Nobody heard it, after the radio's tries: it can be sent again.</td></tr>

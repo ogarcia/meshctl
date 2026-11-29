@@ -1388,9 +1388,13 @@ impl Live {
                     let peer = peer_of(&message);
                     let open = self.open.get_untracked();
                     if open == Some(peer) {
+                        // One already shown, as one of ours that waited its
+                        // turn and went, is as it is now: its packet id the
+                        // radio's, which replies and reactions name.
                         self.thread.update(|thread| {
-                            if !thread.iter().any(|m| m.id == message.id) {
-                                thread.push(message);
+                            match thread.iter_mut().find(|m| m.id == message.id) {
+                                Some(shown) => *shown = message,
+                                None => thread.push(message),
                             }
                         });
                     } else if let (
