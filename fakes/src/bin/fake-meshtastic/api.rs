@@ -200,7 +200,68 @@ impl Fake for Api {
             "nodes": radio.nodes.len(),
             "contacts": radio.contacts.len(),
             "favorites": radio.favorites.len(),
+            "battery": radio.metrics.battery,
+            "channel_utilization": hundredths(radio.metrics.channel),
+            "air_util_tx": hundredths(radio.metrics.air),
         })
+    }
+
+    fn radio_schema(&self) -> Value {
+        json!({"fields": [
+            {"key": "battery", "label": "Battery, in percent (empty, it wanders)", "type": "integer",
+             "min": 0, "max": 101, "default": null, "secret": false, "repeated": false,
+             "help": "101 as on USB, as the firmware says it"},
+            {"key": "channel_utilization", "label": "Channel heard busy, in percent", "type": "decimal",
+             "min": 0, "max": 100, "default": 4.5, "secret": false, "repeated": false},
+            {"key": "air_util_tx", "label": "Air time it sends, in percent", "type": "decimal",
+             "min": 0, "max": 100, "default": 0.8, "secret": false, "repeated": false},
+        ]})
+    }
+
+    fn change_radio(&self, given: Value) -> Result<(), String> {
+        let Some(given) = given.as_object() else {
+            return Err("an object".into());
+        };
+        if let Some(key) = given
+            .keys()
+            .find(|k| !["battery", "channel_utilization", "air_util_tx"].contains(&k.as_str()))
+        {
+            return Err(format!("unknown field `{key}`"));
+        }
+        let battery = match given.get("battery") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(value) => Some(Some(
+                value
+                    .as_u64()
+                    .and_then(|p| u32::try_from(p).ok())
+                    .filter(|p| *p <= 101)
+                    .ok_or("battery: a percent, 0 to 101, or null")?,
+            )),
+        };
+        let percent = |key: &str| -> Result<Option<f32>, String> {
+            match given.get(key) {
+                None => Ok(None),
+                Some(value) => value
+                    .as_f64()
+                    .filter(|p| (0.0..=100.0).contains(p))
+                    .map(|p| Some(p as f32))
+                    .ok_or(format!("{key}: a percent, 0 to 100")),
+            }
+        };
+        let channel = percent("channel_utilization")?;
+        let air = percent("air_util_tx")?;
+        let mut radio = self.radio();
+        if let Some(battery) = battery {
+            radio.metrics.battery = battery;
+        }
+        if let Some(channel) = channel {
+            radio.metrics.channel = channel;
+        }
+        if let Some(air) = air {
+            radio.metrics.air = air;
+        }
+        Ok(())
     }
 
     fn chats(&self) -> Vec<Value> {
@@ -284,8 +345,11 @@ impl Fake for Api {
     }
 }
 
-/// What a conversation is called: a channel's name, or its slot's; a node's
-/// long name, or its id.
+/// A percent as it was given, to the hundredth: not as a float keeps it.
+fn hundredths(percent: f32) -> f64 {
+    (f64::from(percent) * 100.0).round() / 100.0
+}
+
 /// The channels set, by slot: those not disabled.
 fn set(radio: &Radio) -> Vec<u32> {
     radio
@@ -296,6 +360,8 @@ fn set(radio: &Radio) -> Vec<u32> {
         .collect()
 }
 
+/// What a conversation is called: a channel's name, or its slot's; a node's
+/// long name, or its id.
 fn title(radio: &Radio, chat: &str) -> String {
     match chats::named(chat) {
         Some(Named::Channel(slot)) => radio

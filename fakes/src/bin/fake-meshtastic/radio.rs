@@ -5,7 +5,7 @@
 //! its clients.
 
 use crate::behaviour::Peer;
-use meshctl_fakes::now;
+use meshctl_fakes::{now, random};
 use meshctl_proto::descriptors;
 use meshctl_proto::meshtastic::{
     self as pb, AdminMessage, MeshPacket, admin_message, config, from_radio, module_config,
@@ -71,6 +71,41 @@ pub struct Radio {
     pub canned_messages: String,
     /// Its ringtone, in RTTTL.
     pub ringtone: String,
+    /// How it goes, as its device telemetry tells it.
+    pub metrics: Metrics,
+}
+
+/// How the radio goes, as its device telemetry tells it: its battery and
+/// how busy it hears the channel and itself on it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Metrics {
+    /// In percent, 101 as on USB, as the firmware says it; none, wandering
+    /// a little each time it is told.
+    pub battery: Option<u32>,
+    /// How much of the time the channel is heard busy, in percent.
+    pub channel: f32,
+    /// How much of the time it sends, in percent, over the last hour.
+    pub air: f32,
+}
+
+impl Metrics {
+    /// As the firmware tells them: its battery, the voltage that goes with
+    /// it, and the rest.
+    pub fn device(&self, uptime: u32) -> pb::DeviceMetrics {
+        let battery = self.battery.unwrap_or_else(|| 70 + random(25) as u32);
+        let voltage = if battery > 100 {
+            4.25
+        } else {
+            3.3 + 0.9 * battery as f32 / 100.0
+        };
+        pb::DeviceMetrics {
+            battery_level: Some(battery),
+            voltage: Some(voltage),
+            channel_utilization: Some(self.channel),
+            air_util_tx: Some(self.air),
+            uptime_seconds: Some(uptime),
+        }
+    }
 }
 
 /// A packet's id from one of the counters, each with its own top byte: the
@@ -206,6 +241,11 @@ impl Radio {
             firmware: "0.0.0.fake".into(),
             canned_messages: String::new(),
             ringtone: String::new(),
+            metrics: Metrics {
+                battery: None,
+                channel: 4.5,
+                air: 0.8,
+            },
         }
     }
 
@@ -230,6 +270,7 @@ impl Radio {
                 num: ME,
                 user: Some(self.owner.clone()),
                 position: self.fixed.or(self.told),
+                device_metrics: Some(self.metrics.device(meshctl_fakes::uptime())),
                 ..Default::default()
             }),
         ];

@@ -124,6 +124,14 @@ pub fn now() -> u32 {
         .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))
 }
 
+/// When the radio began, in seconds since the epoch.
+static BEGAN: LazyLock<u32> = LazyLock::new(now);
+
+/// How long the radio has run, in seconds.
+pub fn uptime() -> u32 {
+    now().saturating_sub(*BEGAN)
+}
+
 /// What a radio is started with: `[--config <file>] [port [api port]]`.
 /// The ports, given, win over its file's.
 #[derive(Debug, Default)]
@@ -202,6 +210,8 @@ where
     S: Fn(TcpStream) -> F,
     F: Future<Output = std::io::Result<()>> + Send + 'static,
 {
+    // Its uptime counts from now.
+    LazyLock::force(&BEGAN);
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
     say!("{banner}");
     if let Some(Api {

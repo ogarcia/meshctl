@@ -477,7 +477,9 @@
       .tile .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
       .tile.ok .v { color: var(--ok); }
       .state-grid { border-bottom: 1px solid var(--line); }
-      .state-grid > form { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 20px 20px; }
+      .state-grid form { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 20px 20px; }
+      .state-grid > .stack { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; }
+      .state-grid > .stack > form + form { border-top: 1px solid var(--line); }
       .state-grid > form.where { flex: 2 1 460px; }
       .state-grid h3 { margin: 0; font-size: 13px; color: var(--accent); }
       .state-grid .id { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
@@ -679,7 +681,11 @@
         <section id="state" hidden>
           <div class="tiles" id="tiles"></div>
           <div class="state-grid">
-            <form class="who" id="who-form" novalidate></form>
+            <!-- Who it is and how it goes, one over the other; the map beside. -->
+            <div class="stack">
+              <form class="who" id="who-form" novalidate></form>
+              <form class="how" id="radio-form" novalidate hidden></form>
+            </div>
             <form class="where" id="where-form" novalidate>
               <h3>where it is</h3>
               <div id="map" aria-label="Where it is, on a map; click to move it"></div>
@@ -687,7 +693,6 @@
               <p class="hint">Click the map, or drag the mark, to move it; then save.</p>
               <div class="foot"><button type="submit" class="primary">save</button><span class="said" id="where-said"></span></div>
             </form>
-            <form class="how" id="radio-form" novalidate hidden></form>
           </div>
         </section>
         <section id="events" hidden>
@@ -1080,7 +1085,7 @@
           form.dataset.made = "yes";
           const schema = await api("/radio/schema");
           if (!schema.fields.length) return;
-          const controls = schema.fields.map((f) => control(f, radio[f.key === "battery" ? "battery_mv" : f.key]));
+          const controls = schema.fields.map((f) => control(f, radio[f.key === "battery" && "battery_mv" in radio ? "battery_mv" : f.key]));
           const status = el("span", { className: "said" });
           form.replaceChildren(
             el("h3", { textContent: "how it goes" }),
@@ -1123,7 +1128,18 @@
           const usb = mv >= 4200;
           tiles.push(tile("battery", usb ? "USB" : (mv / 1000).toFixed(2), { unit: usb ? "" : "V", meter: usb ? 100 : ((mv - 3000) / 1200) * 100 }));
         }
+        // Meshtastic's, in percent, 101 as on USB; none, wandering.
+        if ("battery" in radio) {
+          const b = radio.battery;
+          if (b === null) tiles.push(tile("battery", "~", { unit: "wanders" }));
+          else if (b > 100) tiles.push(tile("battery", "USB", { meter: 100 }));
+          else tiles.push(tile("battery", b, { unit: "%", meter: b }));
+        }
         if (typeof radio.busy === "number") tiles.push(tile("busy", radio.busy, { unit: "%", meter: radio.busy }));
+        if (typeof radio.channel_utilization === "number") {
+          tiles.push(tile("channel", radio.channel_utilization.toFixed(1), { unit: "%", meter: radio.channel_utilization }));
+        }
+        if (typeof radio.air_util_tx === "number") tiles.push(tile("air tx", radio.air_util_tx.toFixed(1), { unit: "%", meter: radio.air_util_tx }));
         $("tiles").replaceChildren(...tiles);
       }
 

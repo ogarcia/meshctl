@@ -99,9 +99,13 @@ tiles OpenStreetMap's.
   reaction to a message, by its id. `DELETE /chats/{chat}` forgets one.
   Kept while it runs, and gone with it, as all it is not set to.
 - **`/radio`** is how it is besides what it is set to: its clients, how
-  many nodes it knows, its battery; `PATCH` changes what of it can be, as
-  `/radio/schema` says: on MeshCore, its battery, how busy it hears the
-  channel and whether repeaters are heard passing on what it sends.
+  many nodes it knows (on Meshtastic, those heard and, apart, the contacts
+  its clients added, not heard yet), how many are favourites, its battery;
+  `PATCH` changes what of it can be, as `/radio/schema` says: its battery
+  (left out, wandering), and on Meshtastic how busy it hears the channel
+  and how much it sends, as its device telemetry tells them, at the start
+  and on `own`; on MeshCore how much busier it hears the channel and
+  whether repeaters are heard passing on what it sends.
 - **`/nodes`** are the nodes it sees, each with its `origin` (`made`, by
   its file, the API or as it starts; `crowd`; on Meshtastic, `contact`, a
   client's) and how it behaves (see [Its nodes](#its-nodes)). `POST /nodes` makes one, and on `/nodes/{id}`, `PUT` has one be

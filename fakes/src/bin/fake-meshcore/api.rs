@@ -171,6 +171,7 @@ impl Fake for Api {
             "key": hex(&crate::radio::ME),
             "battery_mv": radio.battery_mv,
             "contacts": radio.contacts.len(),
+            "favorites": radio.contacts.iter().filter(|c| c.flags & 1 != 0).count(),
             "queued": radio.queued.len(),
             "busy": busy,
             "busy_secs": crate::control::busy_secs(&mut radio),
@@ -291,8 +292,6 @@ impl Fake for Api {
     }
 }
 
-/// What a conversation is called: a channel's name, or its slot's; a
-/// contact's name, or its key.
 /// The channels set, by slot: those with a name.
 fn set(radio: &Radio) -> Vec<u32> {
     (0u32..)
@@ -302,6 +301,8 @@ fn set(radio: &Radio) -> Vec<u32> {
         .collect()
 }
 
+/// What a conversation is called: a channel's name, or its slot's; a
+/// contact's name, or its key.
 fn title(radio: &Radio, chat: &str) -> String {
     match chats::named(chat) {
         Some(Named::Channel(slot)) => radio

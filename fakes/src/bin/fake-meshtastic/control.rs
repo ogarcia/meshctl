@@ -464,19 +464,16 @@ pub fn control(
         Some("own") => {
             // As the firmware tells its client now and then: its device
             // telemetry, sent to the mesh too, and how it hears it.
+            // As it goes, as its state has it.
             let now = now();
+            let metrics = lock().metrics;
+            let uptime = meshctl_fakes::uptime();
             let variants = [
-                pb::telemetry::Variant::DeviceMetrics(pb::DeviceMetrics {
-                    battery_level: Some(20 + random(80) as u32),
-                    voltage: Some(3.5 + random(70) as f32 / 100.0),
-                    channel_utilization: Some(random(200) as f32 / 10.0),
-                    air_util_tx: Some(random(50) as f32 / 10.0),
-                    uptime_seconds: Some(3_600 + random(86_400) as u32),
-                }),
+                pb::telemetry::Variant::DeviceMetrics(metrics.device(uptime)),
                 pb::telemetry::Variant::LocalStats(pb::LocalStats {
-                    uptime_seconds: 3_600 + random(86_400) as u32,
-                    channel_utilization: random(200) as f32 / 10.0,
-                    air_util_tx: random(50) as f32 / 10.0,
+                    uptime_seconds: uptime,
+                    channel_utilization: metrics.channel,
+                    air_util_tx: metrics.air,
                     num_packets_tx: 100 + random(900) as u32,
                     num_packets_rx: 1_000 + random(9_000) as u32,
                     num_packets_rx_bad: random(50) as u32,
