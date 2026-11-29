@@ -1131,7 +1131,8 @@
       // a map, as its file has them.
       let map = null;
       let mark = null;
-      function leaflet() {
+      // Not called leaflet: Leaflet takes that name for itself once loaded.
+      function loadLeaflet() {
         if (window.L) return Promise.resolve(window.L);
         document.head.append(el("link", { rel: "stylesheet", href: "/leaflet.css" }));
         return new Promise((done, failed) => {
@@ -1180,7 +1181,7 @@
         if (meshtastic) coords.push(number("alt", "Altitude (m)", place.alt, 1));
         $("where-fields").replaceChildren(...coords.map((c) => c.node));
         const [lat, lon] = coords.map((c) => c.input);
-        const L = await leaflet();
+        const L = await loadLeaflet();
         if (!map) {
           map = L.map("map", { zoomControl: true, attributionControl: true });
           L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
