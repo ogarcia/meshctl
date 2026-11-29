@@ -83,7 +83,7 @@ pub struct Ways {
     pub regions: String,
     pub behind: u32,
     /// The way to it a path discovery finds, repeater by repeater, by their
-    /// keys, if fixed; if not, through Monte and Torre.
+    /// keys, if fixed; if not, through Hill and Tower.
     pub route: Option<Vec<[u8; 32]>>,
     /// The scenario's run that brought it, if one did.
     pub run: Option<u32>,
@@ -285,36 +285,36 @@ impl Radio {
 }
 
 /// The contacts a radio keeps when it is told none, around A Coruña: Ana, a
-/// companion; Monte and Torre, repeaters; Sala Coruña, a room with posts of
+/// companion; Hill and Tower, repeaters; Coruña room, a room with posts of
 /// its own; and a sensor. None is special: what each does is its kind's.
 fn defaults(at: u32, contact: impl Fn(u8, u8, i8, &str, i32, i32) -> Contact) -> Vec<Contact> {
     let ana = contact(0x41, 1, 0, "Ana", 43_365_000, -8_405_000);
-    let mut monte = contact(0x52, 2, 1, "Repetidor Monte", 43_340_000, -8_380_000);
+    let mut monte = contact(0x52, 2, 1, "Hill repeater", 43_340_000, -8_380_000);
     // Its clock far behind, as real ones often are, and regions of its own.
     monte.ways.regions = "*,europe,galicia".into();
     monte.ways.behind = 86_400 * 900;
-    let mut room = contact(0x53, 3, 2, "Sala Coruña", 43_370_000, -8_396_000);
-    room.ways.guest_password = "sala".into();
+    let mut room = contact(0x53, 3, 2, "Coruña room", 43_370_000, -8_396_000);
+    room.ways.guest_password = "room".into();
     room.ways.regions = "coruna,galicia,".into();
     room.ways.behind = 86_400 * 3;
     room.ways.posts = vec![
         (
             key_prefix(&key(0x53)),
-            "Bienvenidos a Sala Coruña".into(),
+            "Welcome to Coruña room".into(),
             at - 7200,
         ),
         (
             key_prefix(&key(0x41)),
-            "¿Alguien para la quedada del sábado?".into(),
+            "Anyone up for Saturday's meetup?".into(),
             at - 3600,
         ),
         (
             key_prefix(&key(0x77)),
-            "Yo me apunto, llevo la antena nueva".into(),
+            "Count me in, I'm bringing the new antenna".into(),
             at - 1800,
         ),
     ];
-    let torre = contact(0x55, 2, 0, "Repetidor Torre", 43_386_000, -8_406_000);
-    let sensor = contact(0x54, 4, -1, "Sensor Faro", 43_385_800, -8_406_400);
+    let torre = contact(0x55, 2, 0, "Tower repeater", 43_386_000, -8_406_000);
+    let sensor = contact(0x54, 4, -1, "Lighthouse sensor", 43_385_800, -8_406_400);
     vec![ana, monte, room, torre, sensor]
 }

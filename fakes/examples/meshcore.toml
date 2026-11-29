@@ -65,7 +65,7 @@ firmware = "v1.18.0-fake"
 # given), or a command, as the command line takes it (`do` and the line).
 # What only tells clients, as a message heard, goes nowhere then.
 [[fake.start]]
-do = "crowd 30"
+do = "crowd 50"
 
 # The contacts it keeps, each with how it behaves, as its kind has it; left
 # out, Ana, two repeaters, a room and a sensor; `node = []`, none. None is

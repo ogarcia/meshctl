@@ -153,7 +153,7 @@ pub struct Saying {
     /// now, if not given.
     pub at: Option<u32>,
     /// On a MeshCore channel, the repeaters it is heard passing through, by
-    /// their keys, in order; twice through Monte and Torre, if not given.
+    /// their keys, in order; twice through Hill and Tower, if not given.
     pub via: Option<Vec<String>>,
 }
 

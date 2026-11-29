@@ -86,7 +86,7 @@ pub fn contact(code: u8, contact: &Contact) -> Vec<u8> {
         contact.flags,
         contact.path_len.cast_unsigned(),
     ]);
-    // Its path out, one byte a hop: through Torre last, Monte before it.
+    // Its path out, one byte a hop: through Tower last, Hill before it.
     let mut path = [0u8; 64];
     let hops = usize::try_from(contact.path_len).unwrap_or(0).min(64);
     for (i, hop) in path.iter_mut().take(hops).enumerate() {

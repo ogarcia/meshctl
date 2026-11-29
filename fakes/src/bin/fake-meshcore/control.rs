@@ -91,9 +91,9 @@ pub fn control(
         Some("advert") => {
             let (kind, called) = match words.next() {
                 None | Some("chat") => (1, "Nodo nuevo"),
-                Some("repeater") => (2, "Repetidor nuevo"),
-                Some("room") => (3, "Sala nueva"),
-                Some("sensor") => (4, "Sensor nuevo"),
+                Some("repeater") => (2, "New repeater"),
+                Some("room") => (3, "New room"),
+                Some("sensor") => (4, "New sensor"),
                 Some(_) => return "usage: advert [chat|repeater|room|sensor]".into(),
             };
             let at = now();

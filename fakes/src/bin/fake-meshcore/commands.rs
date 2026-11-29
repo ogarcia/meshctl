@@ -355,7 +355,7 @@ pub fn answer(
         // A contact heard straight whose hash is the path passes it back
         // with the SNR it heard the radio at; anything else, nothing.
         // SEND_PATH_DISCOVERY_REQ: flooded; the way found comes back after
-        // a while, there by the contact's route, through Monte and Torre if
+        // a while, there by the contact's route, through Hill and Tower if
         // it has none, and back the other way round, by two bytes of each;
         // none comes when answers are off.
         0x34 => {
@@ -366,7 +366,7 @@ pub fn answer(
                 return error(2);
             };
             let answers = sought.ways.answers;
-            // Its way as fixed, or through Monte and Torre; back, the
+            // Its way as fixed, or through Hill and Tower; back, the
             // other way round.
             let there: Vec<[u8; 32]> = sought
                 .ways
@@ -467,8 +467,8 @@ pub fn answer(
                     .map(String::from_utf8_lossy)
                     .unwrap_or_default()
             );
-            // Kept, and heard back as two repeaters pass it on: Torre, then
-            // Monte from Torre.
+            // Kept, and heard back as two repeaters pass it on: Tower, then
+            // Hill from Tower.
             if let (Some(at), Some(text)) = (u32_in(data, 2), data.get(6..)) {
                 let text = String::from_utf8_lossy(text).into_owned();
                 let name = radio.name.clone();

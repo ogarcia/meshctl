@@ -15,7 +15,8 @@ pub const SCENARIOS: &[Scenario] = &[];
 pub const COMMANDS: &[Scenario] = &[
     Scenario {
         name: "crowd",
-        help: "Many nodes heard about Madrid, at every distance, role and hop count, none \
+        help: "Many nodes heard all over Galicia, each about the town it is named after, of \
+               every role and hop count, none \
                answering; the same for the same number, in place of a crowd before. The \
                link drops to have them read; 0, none.",
         args: &[Arg::new(

@@ -5,6 +5,7 @@
 //! nodes to show many. Made the same for the same number, so that what is
 //! seen once is seen again.
 
+use meshctl_fakes::names::{named, near};
 use meshctl_fakes::now;
 use meshctl_proto::meshtastic::{self as pb, config};
 
@@ -14,20 +15,9 @@ pub const MOST: u32 = 1_000;
 /// The first crowd node's number: the rest follow it.
 const FIRST: u32 = 0x0c00_0000;
 
-/// Where the crowd is about: Madrid, where the repeater is.
-const CENTRE: (f64, f64) = (40.42, -3.70);
-
-/// How far from it, at most, in kilometres.
-const SPREAD_KM: f64 = 40.0;
-
-const NAMES: [&str; 12] = [
-    "Ana", "Bea", "Carlos", "Dani", "Elena", "Fran", "Gloria", "Hugo", "Irene", "Javi", "Lucía",
-    "Manu",
-];
-
-const PLACES: [&str; 8] = [
-    "Base", "Coche", "Casa", "Bici", "Monte", "Oficina", "Furgo", "Torre",
-];
+/// How far from its town a node is, at most, in kilometres: each is about
+/// the town it is named after, all over Galicia.
+const SPREAD_KM: f64 = 8.0;
 
 const ROLES: [config::device_config::Role; 10] = [
     config::device_config::Role::Client,
@@ -82,22 +72,26 @@ fn age(index: u32) -> u32 {
     }
 }
 
-/// Where a node is, in ten-millionths of a degree, if it says: one in ten
-/// says nothing, and one in twelve is where the one before it is, for the
-/// map to have nodes on the same spot.
+/// Where a node is, in ten-millionths of a degree, if it says: about its
+/// town; one in ten says nothing, and one in twelve is where the one before
+/// it is, for the map to have nodes on the same spot: one whose name says
+/// no town, not to be put far from the one it says. A landmark, where it
+/// really is.
 fn place(index: u32) -> Option<(i32, i32)> {
-    if mix(index, 3).is_multiple_of(10) {
-        return None;
-    }
-    let at = if index > 0 && index.is_multiple_of(12) {
-        index - 1
+    let here = named(index);
+    let (lat, lon) = if here.landmark {
+        here.about
     } else {
-        index
+        if mix(index, 3).is_multiple_of(10) {
+            return None;
+        }
+        let at = if index % 12 == 2 && !here.town && !named(index - 1).landmark {
+            index - 1
+        } else {
+            index
+        };
+        near(named(at).about, SPREAD_KM, fraction(at, 4), fraction(at, 5))
     };
-    let angle = fraction(at, 4) * std::f64::consts::TAU;
-    let km = fraction(at, 5).sqrt() * SPREAD_KM;
-    let lat = CENTRE.0 + km * angle.sin() / 111.32;
-    let lon = CENTRE.1 + km * angle.cos() / (111.32 * CENTRE.0.to_radians().cos());
     #[allow(clippy::cast_possible_truncation)]
     Some(((lat * 1e7).round() as i32, (lon * 1e7).round() as i32))
 }
@@ -110,9 +104,18 @@ pub fn crowd(count: u32) -> Vec<pb::NodeInfo> {
             // Spread over the three bytes its colour comes from: an odd
             // number times its place, one to one, never two alike.
             let num = FIRST | (i.wrapping_mul(0x009e_3779).wrapping_add(0x005a_c35a) & 0x00ff_ffff);
-            let name = NAMES[i as usize % NAMES.len()];
-            let at = PLACES[(i as usize / NAMES.len()) % PLACES.len()];
-            let role = ROLES[mix(i, 6) as usize % ROLES.len()];
+            let named = named(i);
+            let role = if named.landmark {
+                config::device_config::Role::Router
+            } else {
+                ROLES[mix(i, 6) as usize % ROLES.len()]
+            };
+            // A router says so, as people name theirs; a landmark is one.
+            let long_name = if role == config::device_config::Role::Router && !named.landmark {
+                format!("{} Relay", named.long)
+            } else {
+                named.long
+            };
             // Up to seven hops; one in ten not known, one in twenty by MQTT.
             let hops = match mix(i, 7) % 20 {
                 0 | 1 => None,
@@ -128,14 +131,8 @@ pub fn crowd(count: u32) -> Vec<pb::NodeInfo> {
                 num,
                 user: Some(pb::User {
                     id: format!("!{num:08x}"),
-                    long_name: format!("{name} {at} {i}"),
-                    // Its name's initials and its place, as one would pick.
-                    short_name: format!(
-                        "{}{}{:02}",
-                        name.chars().next().unwrap_or('N'),
-                        at.chars().next().unwrap_or('N'),
-                        i % 100
-                    ),
+                    long_name,
+                    short_name: named.short,
                     hw_model: MODELS[mix(i, 10) as usize % MODELS.len()] as i32,
                     role: role as i32,
                     // Made up, as all of it: no private key goes with it.

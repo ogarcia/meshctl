@@ -29,7 +29,7 @@ pub const COMMANDS: &[Scenario] = &[
     },
     Scenario {
         name: "crowd",
-        help: "Many contacts about A Coruña, as many as asked for and the radio has room \
+        help: "Many contacts all over Galicia, each about the town it is named after, as many as asked for and the radio has room \
                for, none answering; the same for the same number, in place of a crowd \
                before. The link drops to have them read; 0, none.",
         args: &[Arg::new(

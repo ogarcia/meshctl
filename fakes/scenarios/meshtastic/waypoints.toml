@@ -13,8 +13,8 @@ as = "orga"
 long_name = "Organiser"
 short_name = "ORGA"
 hops_away = 1
-lat = 40.4180
-lon = -3.7060
+lat = 43.3712
+lon = -8.3965
 
 [[node]]
 as = "hut"
@@ -23,12 +23,12 @@ short_name = "HUT"
 hops_away = 2
 role = "ROUTER"
 unmessagable = true
-lat = 40.4330
-lon = -3.7120
+lat = 43.3790
+lon = -8.4440
 
 [[step]]
 do = [
-    "waypoint {slot} {orga} 40.4200 -3.7080 icon=🤝 radius=250 notify=enter Meeting point | By the fountain, at ten",
-    "waypoint {slot} {hut} 40.4330 -3.7120 icon=📡 locked box=40.4300,-3.7160,40.4360,-3.7080 notify=exit Repeater hut | Key at the bar below",
-    "waypoint {slot} {orga} 40.4150 -3.7000 icon=🛒 expire=1h Market | This morning only",
+    "waypoint {slot} {orga} 43.3705 -8.3958 icon=🤝 radius=250 notify=enter Meeting point | By the town hall, at ten",
+    "waypoint {slot} {hut} 43.3790 -8.4440 icon=📡 locked box=43.3760,-8.4480,43.3820,-8.4400 notify=exit Repeater hut | Key at the bar below",
+    "waypoint {slot} {orga} 43.3665 -8.4060 icon=🛒 expire=1h Market | This morning only",
 ]

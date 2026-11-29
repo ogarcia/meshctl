@@ -8,6 +8,7 @@
 pub mod api;
 pub mod chats;
 pub mod commands;
+pub mod names;
 pub mod scenarios;
 pub mod stories;
 

@@ -17,8 +17,8 @@ short_name = "WX01"
 hops_away = 1
 role = "SENSOR"
 hw_model = "RAK4631"
-lat = 40.4500
-lon = -3.6900
+lat = 43.3500
+lon = -8.4500
 alt = 720
 
 [[step]]

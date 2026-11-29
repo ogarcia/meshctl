@@ -7,20 +7,11 @@
 //! seen again.
 
 use crate::radio::{Contact, Ways};
+use meshctl_fakes::names::{named, near};
 
-/// Where the crowd is about: A Coruña, where the rest of its mesh is.
-const CENTRE: (f64, f64) = (43.37, -8.40);
-
-/// How far from it, at most, in kilometres.
-const SPREAD_KM: f64 = 40.0;
-
-const NAMES: [&str; 10] = [
-    "Ana", "Brais", "Carme", "Duarte", "Iria", "Lois", "Uxía", "Xoán", "Sabela", "Antía",
-];
-
-const PLACES: [&str; 8] = [
-    "Monte", "Porto", "Faro", "Ría", "Praia", "Castro", "Vila", "Agra",
-];
+/// How far from its town a contact is, at most, in kilometres: each is
+/// about the town it is named after, all over Galicia.
+const SPREAD_KM: f64 = 8.0;
 
 /// A number made of a contact's index and what it is for, always the same
 /// for the same two: chance, but the same each time.
@@ -71,30 +62,34 @@ fn key_of(index: u32) -> [u8; 32] {
 pub fn crowd(count: u32, at: u32) -> Vec<Contact> {
     (0..count)
         .map(|i| {
-            let kind = match mix(i, 6) % 20 {
-                0..12 => 1,
-                12..17 => 2,
-                17..19 => 4,
-                _ => 3,
-            };
-            let name = NAMES[i as usize % NAMES.len()];
-            let place = PLACES[(i as usize / NAMES.len()) % PLACES.len()];
-            let name = match kind {
-                2 => format!("Repetidor {place} {i}"),
-                3 => format!("Sala {place} {i}"),
-                4 => format!("Sensor {place} {i}"),
-                _ => format!("{name} {place} {i}"),
-            };
-            let (lat, lon) = if mix(i, 3).is_multiple_of(10) {
-                (0, 0)
+            let named = named(i);
+            // A landmark is a repeater, where it really is.
+            let kind = if named.landmark {
+                2
             } else {
-                let angle = fraction(i, 4) * std::f64::consts::TAU;
-                let km = fraction(i, 5).sqrt() * SPREAD_KM;
-                let lat = CENTRE.0 + km * angle.sin() / 111.32;
-                let lon = CENTRE.1 + km * angle.cos() / (111.32 * CENTRE.0.to_radians().cos());
-                #[allow(clippy::cast_possible_truncation)]
-                ((lat * 1e6).round() as i32, (lon * 1e6).round() as i32)
+                match mix(i, 6) % 20 {
+                    0..12 => 1,
+                    12..17 => 2,
+                    17..19 => 4,
+                    _ => 3,
+                }
             };
+            let name = match kind {
+                _ if named.landmark => named.long,
+                2 => format!("{} Repeater", named.long),
+                3 => format!("{} Room", named.long),
+                4 => format!("{} Sensor", named.long),
+                _ => named.long,
+            };
+            let (lat, lon) = if named.landmark {
+                named.about
+            } else if mix(i, 3).is_multiple_of(10) {
+                (0.0, 0.0)
+            } else {
+                near(named.about, SPREAD_KM, fraction(i, 4), fraction(i, 5))
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            let (lat, lon) = ((lat * 1e6).round() as i32, (lon * 1e6).round() as i32);
             let heard = at.saturating_sub(age(i));
             Contact {
                 key: key_of(i),

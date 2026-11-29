@@ -187,7 +187,7 @@ And its own commands, done at once, with no undo:
 
 | Command | What it does |
 | --- | --- |
-| `crowd <nodes>` | Many nodes heard, up to 1,000, about Madrid: at every distance up to 40 km, one in ten nowhere and one in twelve on the same spot as the one before; of every role and many models; directly, up to seven hops away, not known how far, or through MQTT; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
+| `crowd <nodes>` | Many nodes heard, up to 1,000, all over Galicia, each named as people name theirs (a Galician name, a real town, an adjective in English, two of them, `Relay` after a router's) and about its town, among them, as routers where they really are, **Hércules Tower**, **Santiago Cathedral**, **Farum Finisterrae**, **Lucus Augusti**, **Ribeira Sacra**, **Millennium Bridge**, **Combarro**, **Santa Trega**, **Monte Faro**, **Cabeza de Manzaneda**, **Pena Trevinca** and **O Piornedo**, all among the first fifty: one in ten nowhere and one in twelve on the same spot as the one before; of every role and many models; directly, up to seven hops away, not known how far, or through MQTT; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
 | `telemetry [<node> [<hours> [stable\|random]]]` | The radio tells its clients its own device telemetry and how it hears the mesh, as it does now and then; or a node its own: now, device and environment, or over the last so many hours (as `24h`), every quarter of an hour as heard then, its battery and warmth by the day, `stable` (the same each time for the same node and hours, as it is if not said) or at `random`. |
 | `position <node> [<lat> <lon> [<alt>]]` | A node tells where it is: where it was, or where it is said to be now, which it keeps. |
 | `waypoint <slot> <node> <lat> <lon> [options] <name> [\| <description>]` | A node shares a waypoint on a channel, its options first: `icon=🤝`, `radius=` in metres, `expire=` as `1h`, `locked` to who shared it, `notify=enter\|exit\|both`, `box=south,west,north,east`. Undone with the scenario that shared it, deleted for everyone by whoever did. |
@@ -213,9 +213,9 @@ on, it says it is at the Tower of Hercules, whatever it was told, until it
 is off again.
 
 Told no contacts, it keeps five, around A Coruña: **Ana**, a companion;
-**Repetidor Monte** and **Repetidor Torre**, repeaters; **Sala Coruña**, a
-room with posts of its own, `sala` its guests' password; and **Sensor
-Faro**, a sensor. None is special (see [Its nodes](#its-nodes)).
+**Hill repeater** and **Tower repeater**, repeaters; **Coruña room**, a
+room with posts of its own, `room` its guests' password; and **Lighthouse
+sensor**, a sensor. None is special (see [Its nodes](#its-nodes)).
 
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
@@ -226,7 +226,7 @@ And its own commands, done at once, with no undo:
 | Command | What it does |
 | --- | --- |
 | `advert [chat\|repeater\|room\|sensor]` | A node not known before advertises, a companion if no kind is given, flooded: one copy through two repeaters, another through one. With no way to it known, as the firmware adds it. The radio takes it as the firmware does: only told of, not added, if its kind is not added by itself or it is further than the hops allowed; added if there is room; in place of the contact changed longest ago, never a favourite, if full and allowed to overwrite one, saying that one is gone; and if not, told of, and the radio says it is full. |
-| `crowd <contacts>` | Many contacts, about A Coruña, as many as asked for and the radio has room for, up to its 350 in all: six in ten companions, a quarter repeaters, the rest sensors and rooms; one in ten nowhere; a path known to most; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
+| `crowd <contacts>` | Many contacts, all over Galicia, named and placed as the Meshtastic crowd is (`Repeater`, `Room` or `Sensor` after what is not a companion), as many as asked for and the radio has room for, up to its 350 in all: six in ten companions, a quarter repeaters, the rest sensors and rooms; one in ten nowhere; a path known to most; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
 | `trace [<repeaters>]` | Someone else's trace heard going by, raw, along the repeaters given (by name, `via` between if wished), three made up if none. |
 | `drop` | The link to every client drops, which reads it all anew. |
 
@@ -276,7 +276,7 @@ none, a radio sees its defaults; `node = []`, none at all.
   admin, its console answers. `answers` off, it does none of it; `missing`,
   it is listed but not found to log in to, as behind a splitter. Its
   `route`, the keys of the repeaters a path discovery to it finds, in
-  order, and back the other way round; none, through Monte and Torre.
+  order, and back the other way round; none, through Hill and Tower.
 
 The scenarios do not count on any of them: what they need, they bring.
 

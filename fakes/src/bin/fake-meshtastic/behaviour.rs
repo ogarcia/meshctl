@@ -153,11 +153,12 @@ pub fn defaults() -> Vec<Peer> {
                 is_unmessagable: Some(true),
                 ..Default::default()
             }),
-            // On a hill near the neighbour, to be on the map.
+            // On a hill near the neighbour, Monte de San Pedro, to be on
+            // the map.
             position: Some(pb::Position {
-                latitude_i: Some(404_310_000),
-                longitude_i: Some(-37_150_000),
-                altitude: Some(780),
+                latitude_i: Some(433_790_000),
+                longitude_i: Some(-84_440_000),
+                altitude: Some(140),
                 location_source: pb::position::LocSource::LocManual as i32,
                 precision_bits: 32,
                 ..Default::default()
@@ -603,16 +604,16 @@ impl Radio {
             ),
             PortNum::PositionApp => (
                 port,
-                // Where it is, or about Madrid if it is nowhere.
+                // Where it is, or about A Coruña if it is nowhere.
                 match peer.info.position {
                     Some(position) => pb::Position {
                         time: now(),
                         ..position
                     },
                     None => pb::Position {
-                        latitude_i: Some(404_168_000 + random(2_000) as i32),
-                        longitude_i: Some(-37_038_000 + random(2_000) as i32),
-                        altitude: Some(650 + random(20) as i32),
+                        latitude_i: Some(433_623_000 + random(2_000) as i32),
+                        longitude_i: Some(-84_115_000 + random(2_000) as i32),
+                        altitude: Some(30 + random(20) as i32),
                         time: now(),
                         location_source: pb::position::LocSource::LocInternal as i32,
                         precision_bits: 32,

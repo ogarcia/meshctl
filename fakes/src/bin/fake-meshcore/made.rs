@@ -49,7 +49,7 @@ pub struct Given {
     /// Listed but not found to log in to.
     pub missing: Option<bool>,
     /// The way to it a path discovery finds, by the keys of the repeaters
-    /// on it, in hex; none, through Monte and Torre.
+    /// on it, in hex; none, through Hill and Tower.
     pub route: Option<Vec<String>>,
 }
 
@@ -87,7 +87,7 @@ pub fn schema() -> Value {
         field("guest_password", "Guests' password (empty, none)", "string", json!("")),
         bulk(field("strict", "A room that says nothing to a wrong password", "boolean", json!(false))),
         bulk(field("missing", "Listed but not found to log in to", "boolean", json!(false))),
-        repeated(field("route", "Route a path discovery finds, repeater keys in order (none, Monte and Torre)", "string", json!([]))),
+        repeated(field("route", "Route a path discovery finds, repeater keys in order (none, Hill and Tower)", "string", json!([]))),
     ]})
 }
 
@@ -348,7 +348,7 @@ mod tests {
         let mut radio = Radio::new();
         let (events, mut told) = broadcast::channel(16);
         let given = Given {
-            name: Some("Repetidor nuevo".into()),
+            name: Some("New repeater".into()),
             kind: Some("repeater".into()),
             path_len: Some(1),
             lat: Some(43.36),
@@ -392,7 +392,7 @@ mod tests {
         let mut radio = Radio::new();
         let (events, _told) = broadcast::channel(16);
         let given = Given {
-            name: Some("Sala nueva".into()),
+            name: Some("New room".into()),
             kind: Some("room".into()),
             ..Given::default()
         };
