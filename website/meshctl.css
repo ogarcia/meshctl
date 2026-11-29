@@ -135,6 +135,10 @@ p, figure, h1, h2, h3 { margin: 0; }
 .ti-send { --icon: url(icons/send.svg); }
 .ti-settings { --icon: url(icons/settings.svg); }
 .ti-map-pin { --icon: url(icons/map-pin.svg); }
+.ti-terminal-2 { --icon: url(icons/terminal-2.svg); }
+.ti-file-code { --icon: url(icons/file-code.svg); }
+.ti-api { --icon: url(icons/api.svg); }
+.ti-flask { --icon: url(icons/flask.svg); }
 
 /* --- the bar on top, as the interface's headings ------------------------- */
 
@@ -482,6 +486,13 @@ pre code { font-size: inherit; }
   white-space: nowrap;
 }
 
+/* A block of lines to type or a file, as it is written. */
+.mc-prose pre code { padding: 0; background: none; white-space: inherit; }
+
+/* A screenshot within a section, its words under it. */
+.mc-prose figure { display: flex; flex-direction: column; gap: 8px; margin: 4px 0; }
+.mc-prose figcaption { font-size: 14px; color: var(--mc-muted); }
+
 .mc-table {
   overflow-x: auto;
   border: 1px solid var(--mc-border);
@@ -508,6 +519,8 @@ pre code { font-size: inherit; }
 }
 
 .mc-table td:first-child { white-space: nowrap; }
+/* One whose first column has long lines: it takes a third, and breaks. */
+.mc-table.is-wrap td:first-child { width: 34%; white-space: normal; }
 
 /* A message's mark, in the colours the chat gives it. */
 .mc-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--mc-muted); }
@@ -580,4 +593,13 @@ pre code { font-size: inherit; }
   .mc-guide-intro h1 { font-size: 26px; }
   .mc-table td:first-child { white-space: normal; }
   .mc-footer-inner { padding: 16px 14px; }
+  /* A long command in a line breaks where it must, not the page. */
+  .mc-prose :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* A narrow phone: the mark alone, for the sections to fit beside it; its
+   name is still there for a screen reader. */
+@media (max-width: 440px) {
+  .mc-brand { gap: 0; font-size: 0; }
+  .mc-nav a { padding: 0 10px; }
 }

@@ -1,0 +1,400 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+  The fake radios: what they are, how to get and run them, their panel, their
+  command line, scenarios, files and API. Their full reference is
+  fakes/README.md. The Spanish one is es/fakes.html, and the two are kept
+  saying the same.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fake radios — meshctl</title>
+
+    <meta name="description" content="Fake Meshtastic and MeshCore radios, to try meshctl or your own app with no radio: a crowd of nodes, scenarios, a panel, a command line and an API." />
+    <link rel="canonical" href="https://meshctl.ogarcia.me/fakes.html" />
+    <link rel="alternate" hreflang="en" href="https://meshctl.ogarcia.me/fakes.html" />
+    <link rel="alternate" hreflang="es" href="https://meshctl.ogarcia.me/es/fakes.html" />
+    <link rel="alternate" hreflang="x-default" href="https://meshctl.ogarcia.me/fakes.html" />
+
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="meshctl" />
+    <meta property="og:title" content="meshctl's fake radios" />
+    <meta property="og:description" content="A Meshtastic radio and a MeshCore one that transmit nothing, to try meshctl or your own app with no radio." />
+    <meta property="og:url" content="https://meshctl.ogarcia.me/fakes.html" />
+    <meta property="og:image" content="https://meshctl.ogarcia.me/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="meshctl's mark, a mesh whose main node is a gear, beside its name and one line: a lean control panel for your mesh radios" />
+    <meta property="og:locale" content="en_GB" />
+    <meta property="og:locale:alternate" content="es_ES" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)" />
+
+    <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="meshctl.css" />
+  </head>
+
+  <body>
+    <header class="mc-header">
+      <div class="mc-header-inner">
+        <a class="mc-brand" href="./">
+          <svg class="mc-logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path stroke-width="2.2" d="M9.31 18.25L6 26M17.9 15.37L26 20M6 26L26 20M18.17 9.15L25 6"/><g fill="currentColor" stroke="none"><circle cx="6" cy="26" r="4.1"/><circle cx="26" cy="20" r="4.1"/><circle cx="25" cy="6" r="4.1"/><path fill-rule="evenodd" d="M11.07 8.01L11.11 6.67L12.89 6.67L12.93 8.01L14.17 8.52L15.14 7.61L16.39 8.86L15.48 9.83L15.99 11.07L17.33 11.11L17.33 12.89L15.99 12.93L15.48 14.17L16.39 15.14L15.14 16.39L14.17 15.48L12.93 15.99L12.89 17.33L11.11 17.33L11.07 15.99L9.83 15.48L8.86 16.39L7.61 15.14L8.52 14.17L8.01 12.93L6.67 12.89L6.67 11.11L8.01 11.07L8.52 9.83L7.61 8.86L8.86 7.61L9.83 8.52ZM13.6 12A1.6 1.6 0 1 0 10.4 12A1.6 1.6 0 1 0 13.6 12Z"/></g></svg>
+          meshctl
+        </a>
+        <nav class="mc-nav" aria-label="Sections">
+          <a class="wide" href="./#features">Features</a>
+          <a class="wide" href="./#install">Install</a>
+          <a href="guide.html">Guide</a>
+          <a href="fakes.html" aria-current="page">Fake radios</a>
+          <a href="https://github.com/ogarcia/meshctl">GitHub<span class="mc-nav-external" aria-hidden="true">↗</span></a>
+        </nav>
+        <a class="mc-lang" href="es/fakes.html" hreflang="es" lang="es" title="Español">ES</a>
+      </div>
+    </header>
+
+    <main class="mc-content mc-guide">
+      <nav class="mc-toc" aria-label="Contents">
+        <p class="mc-toc-title">Contents</p>
+        <ol>
+          <li><a href="#what">What they are</a></li>
+          <li><a href="#get">Getting them</a></li>
+          <li><a href="#panel">The panel</a></li>
+          <li><a href="#line">The command line</a></li>
+          <li><a href="#scenarios">Scenarios</a></li>
+          <li><a href="#own">Your own scenarios</a></li>
+          <li><a href="#file">The node's file</a></li>
+          <li><a href="#api">The API</a></li>
+          <li><a href="#crowd">The crowd</a></li>
+        </ol>
+      </nav>
+
+      <div class="mc-guide-body">
+        <div class="mc-guide-intro">
+          <h1>Fake radios</h1>
+          <p class="lead">
+            A Meshtastic radio and a MeshCore one that transmit nothing, anywhere:
+            to try meshctl, or your own app, with no radio, or without risking
+            one. Your app reaches them over the network as it would a real one,
+            and you decide what the mesh around them says and does.
+          </p>
+        </div>
+
+        <section id="what">
+          <div class="mc-heading"><h2><span class="ti ti-flask" aria-hidden="true"></span> What they are</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              Two programs, <code>fake-meshtastic</code> and <code>fake-meshcore</code>.
+              Each listens on the port a real radio on the network does and speaks
+              its protocol, as its firmware's own source has it: the Meshtastic one
+              hands its clients every setting and module, answers admin requests and
+              keeps what it is told to change; the MeshCore one is a companion radio
+              with its contacts, channels, queued messages, rooms and repeaters to
+              log in to.
+            </p>
+            <p>Around them, a mesh you set up as you like:</p>
+            <ul>
+              <li><strong>Nodes</strong> that answer when asked, or now and then, or never; reached directly, through hops or by MQTT; with a route of their own for a traceroute.</li>
+              <li><strong>A crowd</strong> of up to a thousand nodes, for lists and maps to be full.</li>
+              <li><strong>Scenarios</strong>: conversations, direct messages, waypoints, telemetry over hours, a Store &amp; Forward router; set up at once and undone whole.</li>
+              <li><strong>A panel</strong> in the browser, <strong>a command line</strong> and <strong>an API</strong>, to do it by hand or from a script.</li>
+            </ul>
+            <p>
+              They are meant for work and tests, demos and screenshots. A real radio
+              still has the last word: what the fakes do is what meshctl's authors
+              read in the firmware.
+            </p>
+          </div>
+        </section>
+
+        <section id="get">
+          <div class="mc-heading"><h2><span class="ti ti-download" aria-hidden="true"></span> Getting them</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              Each <a href="https://github.com/ogarcia/meshctl/releases">release</a>
+              brings an archive with both, <code>meshctl-fakes-*.tar.gz</code>, for
+              Linux (x86_64 and aarch64, static, any distribution) and macOS (Apple
+              silicon and Intel). Each program is one file, its panel and scenarios
+              inside; beside them, an example of each node's file and their full
+              reference.
+            </p>
+            <pre><code>tar xzf meshctl-fakes-*-x86_64-unknown-linux-musl.tar.gz
+cd meshctl-fakes-*/
+./fake-meshtastic --config examples/meshtastic.toml</code></pre>
+            <p>
+              The Meshtastic radio listens on port 4403 and the MeshCore one on 5000,
+              as real ones; each answers its API, and its panel, on the port after
+              it, 4404 and 5001. Other ports go after, as
+              <code>./fake-meshcore 5100 5101</code>. With no <code>--config</code>,
+              each starts as a radio of its own with a few nodes; the examples
+              add a crowd of fifty.
+            </p>
+            <p>
+              Then add it to meshctl, or to your app, as a radio on the network:
+              <code>127.0.0.1:4403</code> or <code>127.0.0.1:5000</code>. Its panel is at
+              <code>http://127.0.0.1:4404</code> or <code>:5001</code>; it listens on
+              your machine alone unless its file says otherwise.
+            </p>
+            <p>
+              From the source, with Rust:
+              <code>cargo run -p meshctl-fakes --bin fake-meshtastic</code>.
+            </p>
+          </div>
+        </section>
+
+        <section id="panel">
+          <div class="mc-heading"><h2><span class="ti ti-device-desktop" aria-hidden="true"></span> The panel</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              A terminal in the browser, laid out in five sections on keys
+              <code>1</code> to <code>5</code>, with what the radio says as it goes in
+              a drawer beside, on <code>`</code>. Light, dark or as the system is.
+            </p>
+            <figure>
+              <img src="shots/fakes-do.webp" width="1600" height="900"
+                   alt="The fake Meshtastic radio's panel: the list of what can be done, the chat scenario picked as a form, what is set up below it to undo, and the events drawer beside, with commands, chats and clients as they come." />
+              <figcaption><em>do</em>: your scenarios first, then the radio's, its own commands and the common ones, each as a form; what is set up, to undo.</figcaption>
+            </figure>
+            <figure>
+              <img src="shots/fakes-nodes.webp" width="1600" height="900" loading="lazy"
+                   alt="The list of nodes the radio sees: their short names in their colours, long names such as Rusty Muros or Quiet Anxo, ids, roles, hops, origin and position." />
+              <figcaption><em>nodes</em>: every node it sees, to sort, filter, make, change or forget, many at once.</figcaption>
+            </figure>
+            <figure>
+              <img src="shots/fakes-chats.webp" width="1600" height="900" loading="lazy"
+                   alt="A channel's conversation as lines of a log: messages from over a year ago, days apart, then today's from nodes heard directly, through hops and by MQTT." />
+              <figcaption><em>chats</em>: its conversations as lines of a log, days apart; write in them as any node, reply and react.</figcaption>
+            </figure>
+            <figure>
+              <img src="shots/fakes-meshcore-chats.webp" width="1600" height="900" loading="lazy"
+                   alt="The fake MeshCore radio's chats: the Galicia channel, with messages from Pepe, Uxia and Brais and a thumbs up." />
+              <figcaption>The MeshCore radio, the same panel: on its channels, anyone can speak by name.</figcaption>
+            </figure>
+            <figure>
+              <img src="shots/fakes-node.webp" width="1600" height="900" loading="lazy"
+                   alt="The node's settings, on its channels: the slots in a list, the first one picked, its name, key, role and MQTT switches beside it." />
+              <figcaption><em>node</em>: the node it is, a form for each section of its settings, its channels and its whole file as JSON.</figcaption>
+            </figure>
+            <p>
+              <em>state</em> shows how the radio is, who it is and where, on a map, its
+              battery and how busy it hears the channel, to change; <em>events</em>,
+              all it said, to filter.
+            </p>
+            <div class="mc-phones">
+              <img src="shots/fakes-phone-do.webp" width="786" height="1702" loading="lazy"
+                   alt="The panel on a phone: the sections across the top and what to do picked from a list that opens." />
+              <img src="shots/fakes-phone-chats.webp" width="786" height="1702" loading="lazy"
+                   alt="A conversation on a phone, its days apart, and the line to write in at the foot." />
+            </div>
+          </div>
+        </section>
+
+        <section id="line">
+          <div class="mc-heading"><h2><span class="ti ti-terminal-2" aria-hidden="true"></span> The command line</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              At the foot of the panel, <code>fake&gt;</code> takes everything the
+              panel does as a line. It suggests as you type: <code>Tab</code>
+              completes, the arrows go through the suggestions, and
+              <code>Enter</code> takes the one picked and does it once nothing it needs
+              is missing. <code>help</code> lists every command, scenario and key.
+            </p>
+            <figure>
+              <img src="shots/fakes-line.webp" width="1600" height="900" loading="lazy"
+                   alt="The command line with say #0 as typed, and the nodes it could be said as listed above it, each with its id." />
+              <figcaption>A node to speak as, suggested from those it sees.</figcaption>
+            </figure>
+            <pre><code>run chat 1                         a scenario, on channel 1
+say #1 as NBR hello, everyone      a node says something on a channel
+say #1 as NBR at=-3d long ago      …heard three days ago
+react #1 👍 as NBR                 …and reacts to the last message
+node Ana* answers=always           nodes picked by name, changed
+node add long_name=Ana hops_away=1
+radio pos 43.36 -8.41              where the radio is
+crowd 200                          a crowd of two hundred
+undo                               the last scenario, and all it brought</code></pre>
+            <p>
+              The same program is a command line for a radio running: it says the
+              line to its API and prints what it did. With no line, it reads one per
+              line, as a script, and ends with an error if any went wrong.
+            </p>
+            <pre><code>./fake-meshtastic do run chat 1
+printf 'crowd 50\nrun dms\n' | ./fake-meshtastic do
+./fake-meshcore do --api 192.168.1.20:5001 advert repeater</code></pre>
+          </div>
+        </section>
+
+        <section id="scenarios">
+          <div class="mc-heading"><h2><span class="ti ti-message" aria-hidden="true"></span> Scenarios</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              A scenario brings the nodes it needs, counts on nothing the radio has,
+              and is undone whole, taking away what it brought. The radio's own
+              commands are done at once, with no undo.
+            </p>
+            <div class="mc-table is-wrap">
+              <table>
+                <thead><tr><th>Meshtastic</th><th>What it does</th></tr></thead>
+                <tbody>
+                  <tr><td><code>chat &lt;slot&gt;</code></td><td>Five nodes talk on a channel, heard every way: directly, through hops, by MQTT; when you write there, two react and one answers.</td></tr>
+                  <tr><td><code>past &lt;slot&gt;</code></td><td>A node heard on a channel over the last year, for a conversation to show its days.</td></tr>
+                  <tr><td><code>dms</code></td><td>Nine nodes write to the radio directly.</td></tr>
+                  <tr><td><code>waypoints &lt;slot&gt;</code></td><td>Three waypoints shared on a channel: open, locked, and one that expires.</td></tr>
+                  <tr><td><code>history &lt;hours&gt;</code></td><td>A weather station's telemetry over the last hours, for charts.</td></tr>
+                  <tr><td><code>storeforward</code></td><td>A Store &amp; Forward router and its heartbeat.</td></tr>
+                  <tr><td><code>crowd</code>, <code>telemetry</code>, <code>position</code>, <code>waypoint</code>, <code>heartbeat</code>, <code>trace</code>, <code>drop</code></td><td>Its own commands: a crowd, a node's telemetry or position, a waypoint, a traceroute, the link dropped.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="mc-table is-wrap">
+              <table>
+                <thead><tr><th>MeshCore</th><th>What it does</th></tr></thead>
+                <tbody>
+                  <tr><td><code>chat &lt;slot&gt;</code></td><td>Four people talk on a channel, heard passing through repeaters; when you write there, one answers.</td></tr>
+                  <tr><td><code>advert</code>, <code>crowd</code>, <code>trace</code>, <code>drop</code></td><td>Its own commands: a node never seen advertises, a crowd of contacts, someone else's trace heard going by, the link dropped.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="own">
+          <div class="mc-heading"><h2><span class="ti ti-file-code" aria-hidden="true"></span> Your own scenarios</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              A scenario is a TOML file: what it takes, the nodes it brings, what
+              they do at times, and what they do when something happens, as a client
+              writing or connecting. Put yours in the directory the node's file names
+              in <code>[fake] scenarios</code>: the panel lists them first, and they
+              are set up and undone as the radio's are.
+            </p>
+            <pre><code>name = "hello"
+help = "A node greets a channel, and answers whoever writes there."
+undo = "its node"
+
+[[arg]]
+name = "slot"
+type = "slot"
+
+[[node]]
+as = "ana"
+long_name = "Ana"
+hops_away = 1
+
+[[step]]
+at = "1s"
+do = "say #{slot} as {ana} hello, anyone?"
+
+[[on]]
+heard = "#{slot}"
+do = "reply #{slot} as {ana} I read you: {text}"</code></pre>
+            <p>
+              The radios' own scenarios are written so too, in
+              <a href="https://github.com/ogarcia/meshctl/tree/master/fakes/scenarios">fakes/scenarios</a>,
+              to read as examples; the
+              <a href="https://github.com/ogarcia/meshctl/blob/master/fakes/README.md#a-scenarios-file">reference</a>
+              has every key.
+            </p>
+          </div>
+        </section>
+
+        <section id="file">
+          <div class="mc-heading"><h2><span class="ti ti-settings" aria-hidden="true"></span> The node's file</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              With <code>--config</code>, the radio starts as a TOML file says: its
+              name, channels, LoRa, position and every setting a real node has, and
+              a <code>[fake]</code> section with what only a fake radio has: its
+              ports, where its API listens, its scenarios' directory, the nodes it
+              sees, each with how it behaves, and what it does as it starts.
+            </p>
+            <ul>
+              <li><strong>Meshtastic</strong> takes the shape of what the official CLI exports, <code>meshtastic --export-config</code>: a real node's export, turned into TOML, starts the fake radio as that node.</li>
+              <li><strong>MeshCore</strong> names its settings as <code>meshcore-cli</code>'s <code>set</code> does, its channels slot after slot.</li>
+            </ul>
+            <pre><code>[fake]
+port = 4403
+api = 4404
+listen = "0.0.0.0"
+scenarios = "scenarios"
+
+[[fake.start]]
+do = "crowd 50"
+
+[[fake.node]]
+long_name = "Lab neighbour"
+short_name = "NBR"
+hops_away = 0
+answers = "sometimes"</code></pre>
+            <p>
+              A real node's export carries its Wi-Fi and MQTT passwords and its
+              keys: keep it to yourself. The panel's <em>node</em> downloads the radio
+              as it is now as such a file, to start it so again.
+            </p>
+          </div>
+        </section>
+
+        <section id="api">
+          <div class="mc-heading"><h2><span class="ti ti-api" aria-hidden="true"></span> The API</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              Both radios answer the same API, the one the panel uses: its reference
+              is at <code>/docs</code> on each, and the OpenAPI document behind it at
+              <code>/openapi.json</code>.
+            </p>
+            <figure>
+              <img src="shots/fakes-api.webp" width="1600" height="900" loading="lazy"
+                   alt="The API's reference, on the fake Meshtastic radio: its sections down the side, scenarios, commands, events, node, nodes, chats and state, and what each call does." />
+              <figcaption>Every call, what it takes and what it answers, to try from the page.</figcaption>
+            </figure>
+            <ul>
+              <li><strong><code>/command</code></strong> does a line, as the command line takes it; <code>/command/complete</code> says how a line may go on.</li>
+              <li><strong><code>/scenarios</code></strong> sets them up and undoes them.</li>
+              <li><strong><code>/nodes</code></strong>, <strong><code>/chats</code></strong>, <strong><code>/node</code></strong> and <strong><code>/radio</code></strong>: the nodes it sees, its conversations, the node it is and how it goes.</li>
+              <li><strong><code>/events</code></strong> follows all it says as server-sent events.</li>
+            </ul>
+            <pre><code>curl -X POST http://127.0.0.1:4404/command \
+  -H 'Content-Type: application/json' -d '{"line": "run chat 0"}'</code></pre>
+          </div>
+        </section>
+
+        <section id="crowd">
+          <div class="mc-heading"><h2><span class="ti ti-map-pin" aria-hidden="true"></span> The crowd</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              <code>crowd</code> fills the radio with as many nodes as you ask for, up
+              to a thousand on Meshtastic, and as many as a MeshCore radio has room
+              for. Each is named as people name theirs, with no numbers: a name, a
+              town and an adjective, two at a time, as <em>Uxía Arteixo</em>,
+              <em>Misty Lugo</em>, <em>Quiet Antía</em> or <em>Rusty Muros</em>, over
+              fourteen hundred of them, with a router's <em>Relay</em> or a MeshCore
+              repeater's, room's or sensor's kind after it.
+            </p>
+            <p>
+              Of every role and many models; heard directly, through up to seven hops
+              or by MQTT; minutes, days, weeks or months ago; most where they say,
+              each near the town in its name, some nowhere and a few on the same
+              spot. The same each time for the same number, so that what you saw once
+              is there again.
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="mc-footer">
+      <div class="mc-footer-inner">
+        <p>Made with <span class="heart" aria-label="love">♥</span> in Galicia, Spain, Europe <img class="flag" src="flags/eu.svg" width="21" height="14" alt=""> by Óscar García Amor</p>
+      </div>
+    </footer>
+  </body>
+</html>
