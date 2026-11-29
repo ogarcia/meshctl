@@ -44,8 +44,9 @@ same calls, and `/openapi.json` the document behind it. At `/`, a panel
 uses it by hand, by mouse or keys, as a terminal would: a command line
 that sets scenarios up as `name` and what they take (`crowd 60`, `undo 3`,
 `help`), with Tab to complete them; its sections on keys 1 to 5, folded to
-their keys or not as one leaves them; and what it says as it goes in a
-drawer beside, on its key (`` ` ``). In them: each scenario as a form,
+their keys or not as one leaves them; the system's theme, or light or dark
+as picked; and what it says as it goes in a drawer beside, on its key
+(`` ` ``). In them: each scenario as a form,
 those set up to undo; the nodes it sees, to make, change or forget, many
 at once, picked as in a file manager (a tap each on a phone); its
 conversations, as lines of a log, to write in as its nodes, reply and
@@ -65,7 +66,10 @@ tiles OpenStreetMap's.
   brought as far as it is still there. The tables below have them.
 - **`/events`** follows, as server-sent events, everything the radio says
   it did or saw done to it, as printed on its output: clients come and go,
-  what they ask and change, the scenarios set up and undone.
+  what they ask and change, the scenarios set up and undone. The last 500
+  are kept while it runs, each numbered as its event's id: they come first,
+  all of them, or those after the one `Last-Event-ID` gives, as a browser
+  asks when it follows again; a panel loaded again misses nothing.
 - **`/node`** is the node it is, in its file's shape, as JSON: its secrets
   (keys, passwords, the channels' link) left out unless `?secrets=true`.
   `PATCH` lays only what it is given over it, field by field, as the file

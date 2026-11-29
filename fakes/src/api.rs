@@ -9,11 +9,11 @@
 
 use crate::scenarios::{Kind, Scenario};
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::{Json, Router};
-use futures_util::Stream;
+use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::convert::Infallible;
@@ -322,23 +322,36 @@ struct Undone {
 ///
 /// Server-sent events, one for each thing the radio says it did or saw
 /// done to it, as printed on its output: clients come and go, what they
-/// ask and change, what is done to it.
+/// ask and change, what is done to it. Each has its number as its event's
+/// id. The last 500 said are kept: they come first, those after the one
+/// `Last-Event-ID` gives, as a browser asks on following again, or all of
+/// them.
 #[utoipa::path(get, path = "/events", tag = "events",
+    params(("Last-Event-ID" = Option<u64>, Header, description = "The last one had")),
     responses((status = 200, description = "A stream of them, each JSON", body = crate::Said,
         content_type = "text/event-stream")))]
-async fn events() -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let stream = futures_util::stream::unfold(crate::following(), |mut said| async move {
+async fn events(headers: HeaderMap) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let after = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse().ok());
+    let (past, live) = crate::following(after);
+    let event = |(n, one): crate::Numbered| {
+        Ok(Event::default()
+            .id(n.to_string())
+            .json_data(&one)
+            .unwrap_or_default())
+    };
+    let live = futures_util::stream::unfold(live, |mut said| async move {
         loop {
             match said.recv().await {
-                Ok(one) => {
-                    let event = Event::default().json_data(&one).unwrap_or_default();
-                    return Some((Ok(event), said));
-                }
+                Ok(one) => return Some((one, said)),
                 Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => return None,
             }
         }
     });
+    let stream = futures_util::stream::iter(past).chain(live).map(event);
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 

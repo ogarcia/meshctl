@@ -10,12 +10,13 @@ pub mod chats;
 pub mod scenarios;
 
 use serde::de::DeserializeOwned;
+use std::collections::VecDeque;
 use std::error::Error;
 use std::future::Future;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
@@ -29,18 +30,58 @@ pub struct Said {
     pub text: String,
 }
 
-static SAID: LazyLock<broadcast::Sender<Said>> = LazyLock::new(|| broadcast::channel(256).0);
+/// Something said, with its number: one after another, from 1.
+pub type Numbered = (u64, Said);
 
-/// Says something the radio did, or saw done to it: printed, and told to
-/// whoever follows its events.
-pub fn said(text: String) {
-    println!("{text}");
-    let _ = SAID.send(Said { at: now(), text });
+/// How many of what it said are kept, for whoever comes to follow it late,
+/// or follows it again: while it runs, and gone with it.
+const KEPT: usize = 500;
+
+/// What it said, each with its number, one after another: those kept, and
+/// the next number.
+struct Kept {
+    next: u64,
+    recent: VecDeque<Numbered>,
 }
 
-/// What the radio says from now on.
-pub fn following() -> broadcast::Receiver<Said> {
-    SAID.subscribe()
+static SAID: LazyLock<broadcast::Sender<Numbered>> = LazyLock::new(|| broadcast::channel(256).0);
+static RECENT: LazyLock<Mutex<Kept>> = LazyLock::new(|| {
+    Mutex::new(Kept {
+        next: 1,
+        recent: VecDeque::with_capacity(KEPT),
+    })
+});
+
+/// Says something the radio did, or saw done to it: printed, kept, and
+/// told to whoever follows its events.
+pub fn said(text: String) {
+    println!("{text}");
+    let mut kept = RECENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let one = (kept.next, Said { at: now(), text });
+    kept.next += 1;
+    if kept.recent.len() == KEPT {
+        kept.recent.pop_front();
+    }
+    kept.recent.push_back(one.clone());
+    // Told while kept, so that whoever comes now gets it once, either way.
+    let _ = SAID.send(one);
+}
+
+/// What the radio has said after the one numbered so, of those kept (all
+/// of them if none is given), and what it says from now on.
+pub fn following(after: Option<u64>) -> (Vec<Numbered>, broadcast::Receiver<Numbered>) {
+    let kept = RECENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let past = kept
+        .recent
+        .iter()
+        .filter(|(n, _)| after.is_none_or(|after| *n > after))
+        .cloned()
+        .collect();
+    (past, SAID.subscribe())
 }
 
 /// As `println!`, and told to whoever follows the radio's events.

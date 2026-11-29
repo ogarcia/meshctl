@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>$name</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      try {
+        const theme = localStorage.getItem("fake.theme");
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
     <style>
       :root {
         color-scheme: dark light;
@@ -29,9 +35,19 @@
         --rx: #7cc4e8;
         --run: #d7a6f5;
         --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+        /* Nodes' colours, as meshctl keeps them for each theme. */
+        --av-l-min: 0.38;
+        --av-l-max: 0.78;
+        --av-c-max: 0.14;
+        --av-ink-at: 0.62;
+        --name-l-min: 0.74;
+        --name-l-max: 0.88;
       }
+      /* The theme: the system's, unless one is picked (data-theme). */
+      :root[data-theme="dark"] { color-scheme: dark; }
       @media (prefers-color-scheme: light) {
-        :root {
+        :root:not([data-theme="dark"]) {
+          color-scheme: light;
           --bg: #f6f7f9;
           --panel: #ffffff;
           --raise: #ffffff;
@@ -52,7 +68,42 @@
           --warn: #7d5800;
           --rx: #0b6e99;
           --run: #8250df;
+          --av-l-min: 0.45;
+          --av-l-max: 0.85;
+          --av-c-max: 0.16;
+          --av-ink-at: 0.66;
+          --name-l-min: 0.38;
+          --name-l-max: 0.52;
         }
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #f6f7f9;
+        --panel: #ffffff;
+        --raise: #ffffff;
+        --sunk: #eef0f3;
+        --soft: #e9ecf0;
+        --line: #dfe3e8;
+        --line2: #c9cfd6;
+        --text: #161b22;
+        --dim: #3b444e;
+        --muted: #57606a;
+        --faint: #646c75;
+        --accent: #9a5b00;
+        --on-accent: #ffffff;
+        --accent-soft: #9a5b0016;
+        --accent-line: #d9b780;
+        --ok: #1a7f37;
+        --bad: #cf222e;
+        --warn: #7d5800;
+        --rx: #0b6e99;
+        --run: #8250df;
+        --av-l-min: 0.45;
+        --av-l-max: 0.85;
+        --av-c-max: 0.16;
+        --av-ink-at: 0.66;
+        --name-l-min: 0.38;
+        --name-l-max: 0.52;
       }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
@@ -118,6 +169,7 @@
       .tag { padding: 1px 8px; border: 1px solid var(--line2); border-radius: 4px; color: var(--muted); white-space: nowrap; }
       .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
       header .tools { margin-left: auto; display: flex; gap: 8px; }
+      #theme .ico { font-size: 15px; line-height: 1; }
       #toggle-drawer[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
       #unseen { color: var(--accent); }
 
@@ -306,8 +358,37 @@
       .table { overflow-x: auto; }
       table { border-collapse: collapse; width: 100%; }
       th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-      th { color: var(--faint); font-weight: 400; position: sticky; top: 0; background: var(--bg); }
+      th { color: var(--faint); font-weight: 400; position: sticky; top: 0; z-index: 1; background: var(--bg); }
+      th button.sort { border: 0; padding: 0; color: inherit; background: none; }
+      th button.sort:hover { color: var(--text); background: none; }
+      th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--accent); }
+      th.av, td.av { width: 1%; padding-right: 0; }
       td.dim { color: var(--muted); }
+
+      /* A node's short name in its colour, kept readable in each theme. */
+      .avatar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 4.4em;
+        padding: 0 5px;
+        border-radius: 3px;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.6;
+        background: var(--node-bg);
+        color: var(--node-fg);
+      }
+      .avatar.emoji { font-size: 13px; line-height: 1.3; }
+      .line .nick.tinted { color: var(--node-bg); }
+      @supports (color: oklch(from red l c h)) {
+        .avatar {
+          --lightness: clamp(var(--av-l-min), l, var(--av-l-max));
+          background: oklch(from var(--node-bg) var(--lightness) min(c, var(--av-c-max)) h);
+          color: oklch(from var(--node-bg) clamp(0, (var(--av-ink-at) - var(--lightness)) * 1000, 1) 0 0);
+        }
+        .line .nick.tinted { color: oklch(from var(--node-bg) clamp(var(--name-l-min), l, var(--name-l-max)) min(c, var(--av-c-max)) h); }
+      }
       tr.picked td { background: var(--accent-soft); }
       tr.focused td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
       tr:hover td { background: var(--soft); }
@@ -329,21 +410,17 @@
       .chat-list .top { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
       .chat-list .top .row { display: flex; gap: 6px; align-items: center; }
       .chat-list .top .row .gap { flex: 1; }
-      .chat-list .selbar { margin: 0; padding: 4px 10px; font-size: 12px; }
-      .chat-items { flex: 1; overflow-y: auto; padding: 4px 0 10px; }
-      .chat-items:focus { outline: none; }
+      .chat-items { flex: 1; overflow-y: auto; padding: 4px 0 10px; border-top: 1px solid var(--line); }
       .chat-items .under { padding: 10px 14px 4px; }
-      .chat-item { display: flex; flex-direction: column; padding: 6px 14px; }
+      .chat-item { display: flex; flex-direction: column; width: 100%; padding: 6px 14px; border: 0; border-radius: 0; text-align: left; -webkit-tap-highlight-color: transparent; }
+      .chat-item:focus-visible { outline: 1px dashed var(--accent); outline-offset: -2px; }
       .chat-item .t { display: flex; gap: 8px; align-items: baseline; }
       .chat-item .t b { flex: 1; min-width: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
       .chat-item .t small { color: var(--faint); font-size: 11px; }
       .chat-item .last { color: var(--faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .chat-item:hover { background: var(--soft); }
-      .chat-item.picked { background: var(--accent-soft); }
-      .chat-item.picked .t b { color: var(--text); }
-      .chat-item.open { box-shadow: inset 2px 0 0 var(--accent); }
+      .chat-item.open { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
       .chat-item.open .t b { color: var(--text); }
-      .chat-item.focused { outline: 1px dashed var(--line2); outline-offset: -1px; }
       .chat-pane { display: flex; flex-direction: column; min-height: 0; }
       .chat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
       .chat-head h3 { margin: 0; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
@@ -364,45 +441,48 @@
       .line .acts { display: flex; gap: 2px; visibility: hidden; flex: none; }
       .line:hover .acts, .line:focus-within .acts { visibility: visible; }
       .line .acts button { border: 0; padding: 0 5px; font-size: 12px; }
-      .composer { border-top: 1px solid var(--line); background: var(--panel); padding: 6px 16px 10px; display: flex; flex-direction: column; gap: 4px; }
+      /* One line, as the command line under it. */
+      .composer { border-top: 1px solid var(--line); background: var(--panel); padding: 8px 16px; display: flex; flex-direction: column; gap: 4px; }
       .composer .replying { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
       .composer .replying button { border: 0; padding: 0 6px; }
-      .composer .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .composer .as { display: flex; align-items: center; gap: 6px; padding: 0 0 0 8px; border: 1px solid var(--accent-line); border-radius: 4px; background: var(--accent-soft); color: var(--muted); }
-      .composer .as select { width: auto; max-width: 220px; border: 0; background: transparent; color: var(--accent); }
-      .composer input.sender-name { width: 160px; }
+      .composer .row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+      .composer .as { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
+      .composer .as b { color: var(--accent); font-weight: 400; }
+      .composer .as select { width: auto; max-width: 220px; border: 0; padding: 4px 2px; background: transparent; color: var(--accent); }
+      .composer input.sender-name { width: 160px; padding: 2px 6px; }
       .composer .prompt { color: var(--accent); font-weight: 700; }
-      .composer input.text { flex: 1 1 240px; min-height: 34px; border: 0; background: transparent; }
+      .composer input.text { flex: 1 1 200px; border: 0; padding: 4px 0; background: transparent; }
       .composer input.text:focus { outline: none; }
+      .composer button.say { border: 0; padding: 2px 6px; color: var(--accent); }
 
       /* State. */
-      .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
-      .tile { padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); display: flex; flex-direction: column; gap: 2px; }
+      /* No boxes: lines between, whichever way they wrap. Each piece draws
+         its line above and to its left, and those on the edges are cut. */
+      main > section#state { padding: 0; }
+      .tiles, .state-grid { display: flex; flex-wrap: wrap; margin: -1px 0 0 -1px; clip-path: inset(1px 0 0 1px); }
+      .tiles { border-bottom: 1px solid var(--line); }
+      .tiles > *, .state-grid > * { border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+      .tile { flex: 1 1 150px; padding: 12px 20px; display: flex; flex-direction: column; gap: 2px; }
       .tile .k { color: var(--faint); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
       .tile .v { font-size: 26px; font-weight: 700; line-height: 1.2; color: var(--text); }
       .tile .v small { font-size: 13px; font-weight: 400; color: var(--muted); }
       .tile .meter { height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; margin-top: 4px; }
       .tile .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
       .tile.ok .v { color: var(--ok); }
-      .state-grid { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
-      .state-grid > form { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+      .state-grid { border-bottom: 1px solid var(--line); }
+      .state-grid > form { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 20px 20px; }
       .state-grid > form.where { flex: 2 1 460px; }
       .state-grid h3 { margin: 0; font-size: 13px; color: var(--accent); }
       .state-grid .id { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-      #map { height: 300px; border: 1px solid var(--line); border-radius: 4px; background: var(--sunk); }
+      #map { height: 300px; border-radius: 2px; background: var(--sunk); }
       .leaflet-container { font: 12px var(--mono); background: var(--sunk); }
       .leaflet-control-attribution { font-size: 10px; }
       .here-mark { width: 18px !important; height: 18px !important; margin: -9px 0 0 -9px !important; border-radius: 50%; background: var(--accent); border: 3px solid var(--panel); box-shadow: 0 0 0 2px var(--accent); cursor: grab; }
       @media (prefers-color-scheme: dark) {
-        .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6); }
+        :root:not([data-theme="light"]) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6); }
       }
+      :root[data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6); }
       .fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      details.all > summary { cursor: pointer; color: var(--muted); margin-bottom: 10px; }
-      .state { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
-      .state div { padding: 8px 12px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 0 -1px -1px 0; }
-      .state dt { color: var(--faint); font-size: 11px; }
-      .state dd { margin: 0; overflow-wrap: anywhere; }
-      .card { background: var(--panel); border: 1px solid var(--line2); border-radius: 6px; padding: 14px; }
 
       /* Dialogs and forms. */
       dialog {
@@ -446,7 +526,7 @@
       .sections .under { margin: 8px 10px 2px; }
       /* Room for the focus ring, which the scrolling box would cut. */
       .form { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; padding: 4px 6px 4px 4px; }
-      .radio-form { max-height: none; padding: 14px; }
+
       .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
       .fields label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
       .fields label.wide, .fields fieldset { grid-column: 1 / -1; }
@@ -468,6 +548,7 @@
         header .who { flex: 1; }
         header .tools { gap: 6px; }
         header .tools > * { padding: 4px 8px; }
+        #theme .word { display: none; }
         .frame { flex-direction: column; position: relative; }
         nav.rail, body.folded nav.rail { flex: none; flex-direction: row; overflow-x: auto; padding: 4px 8px; border-right: 0; border-bottom: 1px solid var(--line); }
         nav.rail [data-tab], body.folded nav.rail [data-tab] { flex-direction: row; gap: 6px; min-height: 40px; padding: 4px 10px; white-space: nowrap; }
@@ -514,6 +595,7 @@
       <div class="tools">
         <button type="button" id="open-node">node <kbd>[n]</kbd></button>
         <a class="button" href="/docs">/docs ↗</a>
+        <button type="button" id="theme" title="Theme: the system's, light or dark">auto</button>
         <button type="button" id="toggle-drawer" aria-pressed="false" aria-controls="drawer">events <span id="unseen" hidden></span> <kbd>[`]</kbd></button>
       </div>
     </header>
@@ -580,13 +662,7 @@
                   <span class="said" id="chats-said"></span>
                 </div>
               </div>
-              <div class="selbar idle" id="chat-selbar">
-                <b id="chat-picked">nothing picked</b>
-                <span class="gap"></span>
-                <button type="button" class="danger" id="chat-forget" disabled>forget</button>
-                <button type="button" id="chat-clear" disabled>clear</button>
-              </div>
-              <div class="chat-items" id="chat-items"></div>
+              <div class="chat-items" id="chat-items" aria-label="Conversations"></div>
             </div>
             <div class="chat-pane" id="chat-pane">
               <p class="empty">Pick a conversation, or start one.</p>
@@ -596,20 +672,16 @@
         <section id="state" hidden>
           <div class="tiles" id="tiles"></div>
           <div class="state-grid">
-            <form class="card who" id="who-form" novalidate></form>
-            <form class="card where" id="where-form" novalidate>
+            <form class="who" id="who-form" novalidate></form>
+            <form class="where" id="where-form" novalidate>
               <h3>where it is</h3>
               <div id="map" aria-label="Where it is, on a map; click to move it"></div>
               <div class="fields three" id="where-fields"></div>
               <p class="hint">Click the map, or drag the mark, to move it; then save.</p>
               <div class="foot"><button type="submit" class="primary">save</button><span class="said" id="where-said"></span></div>
             </form>
-            <form class="card form radio-form" id="radio-form" novalidate hidden></form>
+            <form class="how" id="radio-form" novalidate hidden></form>
           </div>
-          <details class="all">
-            <summary>everything it says</summary>
-            <dl class="state" id="radio"></dl>
-          </details>
         </section>
         <section id="events" hidden>
           <div class="bar">
@@ -749,6 +821,13 @@
       const kept = {
         get(key) { try { return localStorage.getItem(`fake.${key}`); } catch { return null; } },
         set(key, value) { try { localStorage.setItem(`fake.${key}`, value); } catch {} },
+      };
+      const keptJson = (key) => {
+        try {
+          return JSON.parse(kept.get(key));
+        } catch {
+          return null;
+        }
       };
 
       // Scenarios: a list, the one picked as a form, those set up to undo.
@@ -930,14 +1009,53 @@
         await loadRuns();
       }
 
-      // State: the radio's, as a grid, and what of how it goes can change.
+      // State: the radio's at a glance, and what of how it goes can change.
       const shown = (v) => (v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
 
-      // Nested objects as keys of their own, as "position lat".
-      function flat(object, prefix = "") {
-        return Object.entries(object).flatMap(([k, v]) =>
-          v && typeof v === "object" && !Array.isArray(v) ? flat(v, `${prefix}${k} `) : [[`${prefix}${k}`, v]],
-        );
+      // Which radio it is, for how its nodes are coloured: known once asked.
+      let isMeshtastic = true;
+      const kindKnown = api("/node/schema")
+        .then((s) => (isMeshtastic = !!s.channel_url))
+        .catch(() => {});
+
+      // A node's colour, as meshctl gives it, as Meshtastic's apps do: its
+      // number's lower three bytes as red, green and blue, under black or
+      // white letters by how bright that is; the page keeps it within a
+      // lightness and chroma of its own for each theme. On MeshCore, known on
+      // channels by its name alone, by its whole name (FNV-1a) instead.
+      function nodeStyle(id, name) {
+        let seed = null;
+        if (isMeshtastic && /^!?[0-9a-f]{1,8}$/i.test(id || "")) seed = parseInt(id.replace("!", ""), 16) >>> 0;
+        if (seed === null) {
+          seed = 0x811c9dc5;
+          for (const byte of new TextEncoder().encode(name || "")) seed = Math.imul(seed ^ byte, 0x01000193) >>> 0;
+        }
+        const [r, g, b] = [16, 8, 0].map((shift) => (seed >>> shift) & 0xff);
+        const bright = (r * 0.299 + g * 0.587 + b * 0.114) / 255 > 0.5;
+        const hex = [r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("");
+        return `--node-bg: #${hex}; --node-fg: ${bright ? "#000000" : "#ffffff"}`;
+      }
+
+      // Two letters for a node with no short name, as meshctl makes them: its
+      // words' first, or its first two; or an emoji it starts with, alone.
+      function initials(name) {
+        const trimmed = (name || "").trimStart();
+        const emoji = [...trimmed]
+          .filter((_, at, all) => all.slice(0, at + 1).every((c) => !/[\p{L}\p{N}\s]/u.test(c)))
+          .filter((c) => c.codePointAt(0) >= 0x2000)
+          .join("");
+        if (emoji) return emoji;
+        const words = trimmed.split(/\s+/).filter(Boolean);
+        const letters = words.length > 1 ? [...words[0]][0] + [...words[1]][0] : words.length ? [...words[0]].slice(0, 2).join("") : "?";
+        return letters.charAt(0).toUpperCase() + letters.slice(1);
+      }
+
+      // A node's short name in its colour.
+      function avatar(id, name, short) {
+        const text = short || initials(name);
+        const box = el("span", { className: `avatar${/[\p{L}\p{N}]/u.test(text) ? "" : " emoji"}`, textContent: text, title: name || id || "" });
+        box.style.cssText = nodeStyle(id, name);
+        return box;
       }
 
       async function loadState() {
@@ -949,10 +1067,6 @@
         $("count-nodes").textContent = radio.nodes ?? radio.contacts ?? "";
         if ($("state").hidden) return;
         drawTiles(radio);
-        const dl = $("radio");
-        dl.replaceChildren(
-          ...flat(radio).map(([k, v]) => el("div", {}, el("dt", { textContent: k.replaceAll("_", " ") }), el("dd", { textContent: shown(v) }))),
-        );
         // What of how it goes can be changed, as a form, once.
         const form = $("radio-form");
         if (!form.dataset.made) {
@@ -1141,7 +1255,7 @@
       // picking on the way, with Ctrl only moving; Space picks or lets go
       // the one there; Ctrl+A, every one shown; Escape, none; Enter or a
       // double click opens one. On a small screen, a tap picks or lets go.
-      function picker({ box, idOf, canPick, onChange, onOpen, tapOpens = false }) {
+      function picker({ box, idOf, canPick, onChange, onOpen }) {
         let items = [];
         let picked = new Set();
         let anchor = null;
@@ -1228,8 +1342,7 @@
               return;
             }
             node.addEventListener("click", (event) => {
-              if (narrow.matches && tapOpens) onOpen?.(item);
-              else if (narrow.matches) choose(index, "toggle");
+              if (narrow.matches) choose(index, "toggle");
               else choose(index, event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : "only");
               box.focus({ preventScroll: true });
             });
@@ -1263,12 +1376,60 @@
         else if (event.key === "Delete") $("node-forget").click();
       });
 
+      // The columns, each what it shows, how it sorts and how it looks: the
+      // short name first, in its colour, as meshctl shows it.
+      const hopsCount = (n) => n.hops_away ?? n.path_len ?? null;
+      const NODE_COLUMNS = {
+        meshtastic: [
+          { label: "short", value: (n) => n.short_name, cell: (n) => avatar(n.id, n.long_name, n.short_name) },
+          { label: "long name", value: (n) => n.long_name },
+          { label: "id", value: (n) => n.id, look: "dim" },
+          { label: "role", value: (n) => n.role, look: "dim" },
+          { label: "hops", value: hopsCount, text: hopsOf },
+          { label: "origin", value: (n) => n.origin.replace("_", " "), look: "dim" },
+          { label: "position", value: (n) => n.lat ?? null, text: placeOf, look: "dim" },
+        ],
+        meshcore: [
+          { label: "", sortLabel: "name", value: (n) => n.name, cell: (n) => avatar(n.id, n.name) },
+          { label: "name", value: (n) => n.name },
+          { label: "key", value: (n) => n.id, text: (n) => keyOf(n.id), look: "dim", title: (n) => n.id },
+          { label: "kind", value: (n) => n.kind, look: "dim" },
+          { label: "path", value: hopsCount, text: hopsOf },
+          { label: "origin", value: (n) => n.origin.replace("_", " "), look: "dim" },
+          { label: "position", value: (n) => n.lat ?? null, text: placeOf, look: "dim" },
+        ],
+      };
+      let nodeSort = (() => {
+        try {
+          return JSON.parse(kept.get("node-sort")) || {};
+        } catch {
+          return {};
+        }
+      })();
+      // Numbers as numbers, words as words, numbers in them too; the unknown
+      // last, whichever way.
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+      function sorted(nodes, columns) {
+        const column = columns.find((c) => c.label === nodeSort.by && c.label);
+        if (!column) return nodes;
+        const sign = nodeSort.down ? -1 : 1;
+        return nodes.slice().sort((a, b) => {
+          const x = column.value(a);
+          const y = column.value(b);
+          const none = (v) => v === null || v === undefined || v === "";
+          if (none(x) || none(y)) return none(x) - none(y);
+          return sign * (typeof x === "number" && typeof y === "number" ? x - y : collator.compare(String(x), String(y)));
+        });
+      }
+
       function drawNodes() {
         const box = $("nodes");
         const wanted = $("node-filter").value.trim().toLowerCase();
         const origin = $("node-origin").value;
-        const nodes = nodeList.filter(
-          (n) => (!origin || n.origin === origin) && (!wanted || JSON.stringify(n).toLowerCase().includes(wanted)),
+        const columns = isMeshtastic ? NODE_COLUMNS.meshtastic : NODE_COLUMNS.meshcore;
+        const nodes = sorted(
+          nodeList.filter((n) => (!origin || n.origin === origin) && (!wanted || JSON.stringify(n).toLowerCase().includes(wanted))),
+          columns,
         );
         $("nodes-said").className = "said";
         $("nodes-said").textContent = nodes.length === nodeList.length ? plural(nodeList.length, "node") : `${nodeList.length} → ${nodes.length}`;
@@ -1294,7 +1455,7 @@
               const card = el(
                 "div",
                 { className: "node-card" },
-                el("div", { className: "top" }, el("b", { textContent: nameOf(n) }), n.short_name ? el("span", { className: "short", textContent: n.short_name }) : ""),
+                el("div", { className: "top" }, avatar(n.id, nameOf(n), n.short_name), el("b", { textContent: nameOf(n) })),
                 el("div", { className: "id", textContent: keyOf(n.id), title: n.id }),
                 el("div", { className: "chips" }, ...chips),
                 n.lat === null || n.lat === undefined ? "" : el("div", { className: "place", textContent: placeOf(n) }),
@@ -1306,16 +1467,26 @@
           nodePicker.paint();
           return;
         }
-        const meshtastic = nodes.some((n) => "long_name" in n);
-        const columns = meshtastic
-          ? [["id", (n) => n.id, "dim"], ["long name", (n) => n.long_name], ["short", (n) => n.short_name], ["role", (n) => n.role, "dim"], ["hops", hopsOf], ["origin", (n) => n.origin.replace("_", " "), "dim"], ["position", placeOf, "dim"]]
-          : [["key", (n) => keyOf(n.id), "dim"], ["name", (n) => n.name], ["kind", (n) => n.kind, "dim"], ["path", hopsOf], ["origin", (n) => n.origin.replace("_", " "), "dim"], ["position", placeOf, "dim"]];
+        // A click on a column's head sorts by it; again, the other way.
+        const heads = columns.map((c) => {
+          if (!c.label) return el("th", { className: "av" });
+          const on = nodeSort.by === c.label;
+          const button = el("button", { type: "button", className: "sort", textContent: c.label + (on ? (nodeSort.down ? " ▼" : " ▲") : "") });
+          button.addEventListener("click", () => {
+            nodeSort = { by: c.label, down: on ? !nodeSort.down : false };
+            kept.set("node-sort", JSON.stringify(nodeSort));
+            drawNodes();
+          });
+          const th = el("th", {}, button);
+          th.setAttribute("aria-sort", on ? (nodeSort.down ? "descending" : "ascending") : "none");
+          return th;
+        });
         box.className = "table";
         box.replaceChildren(
           el(
             "table",
             {},
-            el("thead", {}, el("tr", {}, ...columns.map(([label]) => el("th", { textContent: label })))),
+            el("thead", {}, el("tr", {}, ...heads)),
             el(
               "tbody",
               {},
@@ -1323,7 +1494,11 @@
                 const row = el(
                   "tr",
                   {},
-                  ...columns.map(([label, value, look]) => el("td", { textContent: shown(value(n)), title: label === "key" ? n.id : "", className: look || "" })),
+                  ...columns.map((c) =>
+                    c.cell
+                      ? el("td", { className: "av" }, c.cell(n))
+                      : el("td", { textContent: shown(c.text ? c.text(n) : c.value(n)), title: c.title ? c.title(n) : "", className: c.look || "" }),
+                  ),
                 );
                 nodePicker.wire(row, n, at);
                 return row;
@@ -1407,6 +1582,7 @@
       }
 
       async function loadNodes() {
+        await kindKnown;
         nodeList = await api("/nodes");
         drawNodes();
       }
@@ -1454,6 +1630,7 @@
       let unseen = 0;
       let heard = 0;
       const LOGS = ["log", "drawer-log"];
+      const loadedAt = Math.floor(Date.now() / 1000) - 1;
       const KINDS = ["client", "scenario", "start", "undo", "chat", "node", "radio", "contact"];
       function drawerOpen() {
         return document.body.classList.contains("drawer");
@@ -1489,6 +1666,9 @@
         stream.onmessage = (message) => {
           const event = JSON.parse(message.data);
           const text = event.text;
+          // What it said before the page was loaded, as the radio keeps it:
+          // shown, but neither new nor anything to load again for.
+          const past = event.at < loadedAt;
           heard += 1;
           $("count-events").textContent = heard > 999 ? `${(heard / 1000).toFixed(1)}k` : heard;
           if (!paused) {
@@ -1506,12 +1686,13 @@
               log.prepend(el("div", {}, el("time", { textContent: at }), said));
               while (log.children.length > 500) log.lastChild.remove();
             }
-            if (!drawerOpen() && $("events").hidden) {
+            if (!past && !drawerOpen() && $("events").hidden) {
               unseen += 1;
               $("unseen").hidden = false;
               $("unseen").textContent = `•${unseen}`;
             }
           }
+          if (past) return;
           if (/^client|scenario|node changed|radio changed/.test(text)) loadState().catch(() => {});
           if (!$("chats-tab").hidden && /^chat /.test(text)) loadChats().catch(() => {});
           if (/^(scenario|start)/.test(text)) loadRuns().catch(() => {});
@@ -1785,32 +1966,27 @@
       // Chats: the radio's conversations, one open at a time, written in as
       // its nodes, as lines of a log.
       let chatList = [];
+      // Conversations begun here and nothing said in yet: listed all the same,
+      // and again if the page is loaded again.
+      const begun = new Map((keptJson("begun") || []).map((c) => [c.id, c]));
+      const keepBegun = () => kept.set("begun", JSON.stringify([...begun.values()]));
       let openChat = null;
       let chatSchema = null;
       let replying = null;
       const REACTIONS = ["👍", "❤️", "😂"];
       const timeOf = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
       const STATUS = { sent: "·", delivered: "✓", failed: "✗" };
-      // A colour for each who, the same each time.
-      const NICKS = ["var(--rx)", "var(--run)", "var(--ok)", "var(--warn)", "#f58f8f", "#8fb8f5"];
-      const nickColour = (who) => NICKS[[...who].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7) % NICKS.length];
 
-      const chatPicker = picker({
-        box: $("chat-items"),
-        idOf: (c) => c.id,
-        canPick: () => true,
-        tapOpens: true,
-        onChange: (ids) => {
-          $("chat-selbar").classList.toggle("idle", !ids.length);
-          $("chat-picked").textContent = ids.length ? `${ids.length} picked` : "nothing picked";
-          $("chat-forget").disabled = $("chat-clear").disabled = !ids.length;
-          // One picked, on a wide screen: open.
-          if (ids.length === 1 && !narrow.matches && ids[0] !== openChat?.id) {
-            const chat = chatList.find((c) => c.id === ids[0]);
-            if (chat) showChat(chat.id, chat.title, chat.kind).catch(() => {});
-          }
-        },
-        onOpen: (c) => showChat(c.id, c.title, c.kind).catch(() => {}),
+      // A conversation is opened by a click, or by the arrows and Enter: one
+      // at a time, forgotten from its own head.
+      $("chat-items").addEventListener("keydown", (event) => {
+        const items = [...$("chat-items").querySelectorAll(".chat-item")];
+        const at = items.indexOf(document.activeElement);
+        const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+        if (!step) return;
+        event.preventDefault();
+        if (at + step < 0) $("chat-find").focus();
+        else items[Math.min(at + step, items.length - 1)]?.focus();
       });
 
       function drawChats() {
@@ -1819,15 +1995,13 @@
         const shownChats = chatList
           .filter((c) => !wanted || c.title.toLowerCase().includes(wanted))
           .sort((a, b) => (a.kind === "channel") === (b.kind === "channel") ? 0 : a.kind === "channel" ? -1 : 1);
-        chatPicker.show(shownChats);
         if (!shownChats.length) {
           box.replaceChildren(el("p", { className: "empty", textContent: chatList.length ? "None by that name." : "No conversations yet." }));
-          chatPicker.paint();
           return;
         }
         const nodes = [];
         let group = null;
-        shownChats.forEach((c, at) => {
+        shownChats.forEach((c) => {
           const kind = c.kind === "channel" ? "channels" : "direct";
           if (kind !== group) {
             group = kind;
@@ -1835,23 +2009,35 @@
           }
           const last = c.last ? `${c.last.outgoing ? "you" : c.last.name}: ${c.last.text}` : "";
           const item = el(
-            "div",
-            { className: `chat-item${openChat?.id === c.id ? " open" : ""}` },
-            el("div", { className: "t" }, el("b", { textContent: c.kind === "channel" ? c.title : `@${c.title}` }), el("small", { textContent: c.count })),
-            el("div", { className: "last", textContent: last }),
+            "button",
+            { type: "button", className: `chat-item${openChat?.id === c.id ? " open" : ""}` },
+            el("span", { className: "t" }, el("b", { textContent: c.kind === "channel" ? c.title : `@${c.title}` }), el("small", { textContent: c.count })),
+            el("span", { className: "last", textContent: last }),
           );
-          chatPicker.wire(item, c, at);
+          item.dataset.chat = c.id;
+          if (openChat?.id === c.id) item.setAttribute("aria-current", "true");
+          item.addEventListener("click", () => showChat(c.id, c.title, c.kind).catch(() => {}));
           nodes.push(item);
         });
         box.replaceChildren(...nodes);
-        chatPicker.paint();
       }
 
+      let reopened = false;
       async function loadChats() {
-        chatList = await api("/chats");
+        await kindKnown;
+        const had = await api("/chats");
+        for (const c of had) begun.delete(c.id);
+        keepBegun();
+        chatList = [...had, ...begun.values()];
         $("chats-said").className = "said";
         $("chats-said").textContent = plural(chatList.length, "chat");
         $("count-chats").textContent = chatList.length || "";
+        // The one open before the page was loaded again, if still there.
+        if (!reopened) {
+          reopened = true;
+          const was = keptJson("chat");
+          if (!openChat && was && chatList.some((c) => c.id === was.id) && !narrow.matches) openChat = was;
+        }
         drawChats();
         if (openChat) await showChat(openChat.id, openChat.title, openChat.kind, true);
       }
@@ -1860,12 +2046,12 @@
         // Enter opens the first one found; the arrows go to the list.
         if (event.key === "Enter") {
           event.preventDefault();
-          const first = $("chat-items").querySelector("[data-pick]");
-          const chat = first && chatList.find((c) => c.id === first.dataset.pick);
+          const first = $("chat-items").querySelector(".chat-item");
+          const chat = first && chatList.find((c) => c.id === first.dataset.chat);
           if (chat) showChat(chat.id, chat.title, chat.kind).catch(() => {});
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
-          $("chat-items").focus();
+          $("chat-items").querySelector(".chat-item")?.focus();
         }
       });
 
@@ -1895,14 +2081,23 @@
         const hadFocus = keep && pane.contains(document.activeElement) ? document.activeElement.className : null;
         if (!keep || openChat?.id !== id) replying = null;
         openChat = { id, title, kind };
-        for (const item of $("chat-items").querySelectorAll("[data-pick]")) item.classList.toggle("open", item.dataset.pick === id);
+        kept.set("chat", JSON.stringify(openChat));
+        for (const item of $("chat-items").querySelectorAll(".chat-item")) {
+          item.classList.toggle("open", item.dataset.chat === id);
+          if (item.dataset.chat === id) item.setAttribute("aria-current", "true");
+          else item.removeAttribute("aria-current");
+        }
         $("chats-tab").querySelector(".chats").classList.add("open");
         const byId = new Map(messages.map((m) => [m.id, m]));
         const list = el("div", { className: "messages", tabIndex: 0, ariaLabel: "Messages" });
         for (const m of messages) {
           const who = m.outgoing ? "you" : m.name;
           const nick = el("span", { className: "nick", textContent: who, title: m.from });
-          nick.style.color = m.outgoing ? "var(--accent)" : nickColour(m.from || m.name);
+          if (m.outgoing) nick.style.color = "var(--accent)";
+          else {
+            nick.style.cssText = nodeStyle(m.from, m.name);
+            nick.classList.add("tinted");
+          }
           const line = el(
             "div",
             // Focusable, so that a tap on a small screen shows what it takes.
@@ -1943,7 +2138,7 @@
         // The composer: who says it, then what.
         const status = el("span", { className: "said" });
         const text = el("input", { type: "text", className: "text", placeholder: "write…", value: keptText, ariaLabel: "Message" });
-        const sendButton = el("button", { type: "submit", className: "primary", textContent: "say ⏎" });
+        const sendButton = el("button", { type: "submit", className: "say", textContent: "⏎ say" });
         const row = el("div", { className: "row" });
         let who = null;
         let name = null;
@@ -1957,9 +2152,9 @@
           who.addEventListener("change", () => (name.hidden = who.value !== ""));
           row.append(el("label", { className: "as" }, "as", who), name);
         } else {
-          row.append(el("span", { className: "as" }, "as ", el("b", { textContent: title, style: "color: var(--accent); font-weight: 400; padding-right: 8px" })));
+          row.append(el("span", { className: "as" }, "as ", el("b", { textContent: title })));
         }
-        row.append(el("span", { className: "prompt", textContent: ">" }), text, sendButton);
+        row.append(el("span", { className: "prompt", textContent: ">" }), text, status, sendButton);
         const form = el("form", { className: "composer" });
         if (replying) {
           const cancel = el("button", { type: "button", textContent: "✕", title: "Not replying" });
@@ -1969,7 +2164,7 @@
           });
           form.append(el("div", { className: "replying" }, `↳ replying to ${replying.outgoing ? "you" : replying.name}: “${replying.text.slice(0, 60)}”`, cancel));
         }
-        form.append(row, status);
+        form.append(row);
         text.addEventListener("keydown", (event) => {
           if (event.key === "Escape" && replying) {
             event.stopPropagation();
@@ -2005,15 +2200,19 @@
         const back = el("button", { type: "button", className: "back", textContent: "‹", title: "Back" });
         back.addEventListener("click", () => {
           openChat = null;
+          kept.set("chat", "null");
           $("chats-tab").querySelector(".chats").classList.remove("open");
           drawChats();
         });
         const forget = el("button", { type: "button", className: "danger", textContent: "forget" });
-        forget.hidden = !messages.length;
+        forget.hidden = !messages.length && !begun.has(id);
         forget.addEventListener("click", async () => {
           if (!confirm(`Forget the conversation with ${title}?`)) return;
+          begun.delete(id);
+          keepBegun();
           await api(`/chats/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
           openChat = null;
+          kept.set("chat", "null");
           $("chats-tab").querySelector(".chats").classList.remove("open");
           pane.replaceChildren(el("p", { className: "empty", textContent: "Pick a conversation, or start one." }));
           loadChats().catch(() => {});
@@ -2035,49 +2234,38 @@
         else if (hadFocus) pane.querySelector(`.composer .${hadFocus.split(" ")[0]}`)?.focus({ preventScroll: true });
       }
 
-      // A conversation to begin: a channel, or a node.
+      // A conversation to begin, with a node directly: the channels set are
+      // listed already. It is listed, and open, before anything is said.
       async function newChat() {
-        chatSchema ??= await api("/node/schema");
-        const [channels, nodes] = await Promise.all([api("/node/channels"), api("/nodes")]);
-        const on = channels.filter((c) => (c.role ? c.role !== "DISABLED" : !!c.name));
+        const nodes = await api("/nodes");
         const form = $("seen-form");
         $("seen-title").textContent = "start a conversation";
         const pick = el("select", { ariaLabel: "With" });
-        const channelGroup = el("optgroup", { label: "Channels" });
-        for (const c of on) {
-          const label = c.settings?.name || c.name || (c.index === 0 ? "Primary" : `Channel ${c.index}`);
-          channelGroup.append(el("option", { value: `channel-${c.index}|${label}|channel`, textContent: `#${c.index} ${label}` }));
-        }
-        const nodeGroup = el("optgroup", { label: "Nodes, directly" });
         for (const n of nodes.filter((n) => n.origin !== "contact")) {
           const label = n.long_name || n.name || n.id;
-          nodeGroup.append(el("option", { value: `node-${n.id}|${label}|node`, textContent: label }));
+          pick.append(el("option", { value: `node-${n.id}`, textContent: label }));
         }
-        pick.append(channelGroup, nodeGroup);
         form.replaceChildren(
-          el("div", { className: "fields" }, el("label", { className: "wide" }, "with", pick)),
+          el("div", { className: "fields" }, el("label", { className: "wide" }, "with a node, directly", pick)),
           el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "open" })),
         );
-        form.onsubmit = (event) => {
+        form.onsubmit = async (event) => {
           event.preventDefault();
-          const [id, title, kind] = pick.value.split("|");
+          const id = pick.value;
+          if (!id) return;
+          const title = pick.selectedOptions[0]?.textContent ?? id;
           $("seen-dialog").close();
-          showChat(id, title, kind).catch(() => {});
+          if (!chatList.some((c) => c.id === id)) begun.set(id, { id, title, kind: "node", count: 0, last: null });
+          keepBegun();
+          openChat = { id, title, kind: "node" };
+          kept.set("chat", JSON.stringify(openChat));
+          await loadChats().catch(() => {});
+          $("chat-items").querySelector(`[data-chat="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+          $("chat-pane").querySelector(".composer input.text")?.focus();
         };
         $("seen-dialog").showModal();
       }
       $("new-chat").addEventListener("click", () => newChat().catch(() => {}));
-      $("chat-clear").addEventListener("click", () => chatPicker.clear());
-      $("chat-forget").addEventListener("click", async () => {
-        const ids = chatPicker.picked();
-        if (!ids.length || !confirm(`Forget ${plural(ids.length, "conversation")}?`)) return;
-        for (const id of ids) await api(`/chats/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
-        if (openChat && ids.includes(openChat.id)) {
-          openChat = null;
-          $("chat-pane").replaceChildren(el("p", { className: "empty", textContent: "Pick a conversation, or start one." }));
-        }
-        loadChats().catch(() => {});
-      });
 
       // The sections, folded to their keys or not, everywhere alike, as the
       // viewer leaves them.
@@ -2091,6 +2279,23 @@
         $("fold").title = $("fold").ariaLabel = on ? "Unfold the sections" : "Fold the sections";
       }
       $("fold").addEventListener("click", () => setFolded(!document.body.classList.contains("folded")));
+
+      // The theme: the system's, or one picked, for where the system's does
+      // not reach; kept as the viewer leaves it.
+      const THEMES = { auto: "◐", light: "☀", dark: "☾" };
+      function setTheme(theme) {
+        if (theme === "auto") delete document.documentElement.dataset.theme;
+        else document.documentElement.dataset.theme = theme;
+        kept.set("theme", theme);
+        $("theme").replaceChildren(el("span", { className: "ico", textContent: THEMES[theme] }), el("span", { className: "word", textContent: ` ${theme}` }));
+        $("theme").ariaLabel = `Theme: ${theme}`;
+      }
+      $("theme").addEventListener("click", () => {
+        const order = Object.keys(THEMES);
+        const now = document.documentElement.dataset.theme || "auto";
+        setTheme(order[(order.indexOf(now) + 1) % order.length]);
+      });
+      setTheme(document.documentElement.dataset.theme || "auto");
       setFolded(kept.get("folded") === "yes");
       const showSection = tabs($("tabs"), (name) => {
         section = name;
@@ -2114,7 +2319,8 @@
         { use: "clear", what: "clear the events", name: "clear" },
         { use: "help", what: "all of this", name: "help" },
       ];
-      const entered = [];
+      // What was typed, kept for the next time the page is loaded too.
+      const entered = keptJson("typed") || [];
       let back = 0;
       let suggestions = [];
       let suggested = 0;
@@ -2214,6 +2420,7 @@
         const line = input.value.trim();
         if (!line) return;
         if (entered.at(-1) !== line) entered.push(line);
+        kept.set("typed", JSON.stringify(entered.slice(-100)));
         back = 0;
         input.value = "";
         $("suggest").hidden = true;
