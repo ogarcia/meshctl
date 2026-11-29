@@ -38,11 +38,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(path) => meshctl_fakes::read(path)?,
         None => NodeFile::default(),
     };
-    let start = meshctl_fakes::scenarios::lines(
-        crate::scenarios::SCENARIOS,
-        crate::scenarios::COMMANDS,
-        &file.fake.start,
-    )?;
+    // Its scenarios from files: those it brings, and those in a directory
+    // its file names, by where the file is.
+    let dir = file
+        .fake
+        .scenarios
+        .as_ref()
+        .map(|dir| match &started.config {
+            Some(config) if dir.is_relative() => config.parent().unwrap_or(config).join(dir),
+            _ => dir.clone(),
+        });
+    meshctl_fakes::stories::load(crate::scenarios::STORIES, dir.as_deref())?;
+    let scenarios = meshctl_fakes::stories::scenarios(crate::scenarios::SCENARIOS);
+    let start =
+        meshctl_fakes::scenarios::lines(scenarios, crate::scenarios::COMMANDS, &file.fake.start)?;
     let mut radio = Radio::new();
     file.apply(&mut radio)?;
     // What it was started with, over its file, over a real radio's port.
@@ -51,7 +60,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let radio = Arc::new(Mutex::new(radio));
     let (events, _) = broadcast::channel(64);
     // The radio as its API and commands reach it.
-    let fake = Arc::new(api::Api {
+    let fake: Arc<dyn meshctl_fakes::api::Fake> = Arc::new(api::Api {
         radio: Arc::clone(&radio),
         events: events.clone(),
         ports: (port, api_port),
@@ -60,16 +69,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for start in &start {
         match start {
             Start::Scenario(line) => {
-                let (_, said) = meshctl_fakes::scenarios::set_up(
-                    crate::scenarios::SCENARIOS,
-                    line,
-                    |line, run| control::control(line, &radio, &events, run),
-                );
+                let (_, said) = meshctl_fakes::stories::set_up(&fake, line);
                 meshctl_fakes::say!("start: {line} -> {said}");
             }
             // Said as every command is.
             Start::Do(line) => {
-                meshctl_fakes::commands::run(fake.as_ref(), line)
+                meshctl_fakes::commands::run(&fake, line)
                     .map_err(|wrong| format!("fake.start: {line}: {wrong}"))?;
             }
         }

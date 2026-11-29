@@ -72,7 +72,8 @@ tiles OpenStreetMap's.
   radio's own commands (`crowd 60`, in the tables below), or a command:
   `say #1 as HOP1 hola` (a node says something; a conversation is
   `#slot`, `#channel` or `@node`; on a MeshCore channel, `as` takes any
-  name), `react #1 👍 as HOP1` (to the last message there); `node` for
+  name), `reply #1 as HOP1 te leo` and `react #1 👍 as HOP1` (to the
+  last message there); `node` for
   the nodes it sees: `node C0* answers=always` (only the fields given, as
   `PATCH /nodes/{id}`; `route=VEC,MONT` by their names), `node add
   long_name=Ana short_name=ANA`, `node forget origin:crowd`, `node list
@@ -263,11 +264,54 @@ The scenarios do not count on any of them: what they need, they bring.
 A TOML of what the node is when the radio starts: its name, channels, LoRa,
 position, every setting a real node has; and a `[fake]` section of what
 only a pretend radio has (its ports, its model, the firmware it says it
-runs, where its API listens, and what is done as it starts, in
-`[[fake.start]]`, each a `scenario` and what it takes, by name, as the API
-takes them, or `do` and a command, as the command line takes it). Only what it gives changes; the rest is as the radio has it. A
-key it does not know, or a value that is not one, stops the radio, saying
-which and where.
+runs, where its API listens, a directory of scenarios as files, in
+`scenarios`, and what is done as it starts, in `[[fake.start]]`, each a
+`scenario` and what it takes, by name, as the API takes them, or `do` and
+a command, as the command line takes it). Only what it gives changes; the
+rest is as the radio has it. A key it does not know, or a value that is
+not one, stops the radio, saying which and where.
+
+## A scenario's file
+
+A scenario can be written as a TOML, in the directory `[fake] scenarios`
+names (where the node's file is, if not whole), and set up as those of the
+radio are: listed, with `run`, through the API and the panel. Its `name`
+and `help`; what undoing it takes away, in `undo`; what it takes, each an
+`[[arg]]` with its `name`, `type` (`slot`, `integer` and `decimal` with
+their `min` and `max`, `choice` with its `values`, `word`, `text`, `node`
+or `nodes`), whether `optional` and its `help`; the nodes it brings, each a
+`[[node]]` as `[[fake.node]]` has them and `as` the name its commands call
+it by; commands at times from when it is set up, each a `[[step]]` with
+its `at` (as `1.5s`, `2m`, `1h`; at once, if not said), `every` and
+`times` to do them again (until it is undone, if no times are said), and
+`do`, a command or a list of them; and commands done when a client writes
+in a conversation, each an `[[on]]` with the conversation it `heard` and
+its `do`. In what it does, `{name}` is what an argument was given, or a
+node it brought by its `as`, and, when a client wrote, `{text}` what it
+wrote. All it brings, nodes and what they say, is its run's, and goes when
+it is undone; a command that goes wrong is said, and the rest goes on.
+
+```toml
+name = "hello"
+help = "Two nodes greet each other on a channel, and answer a client."
+
+[[arg]]
+name = "slot"
+type = "slot"
+
+[[node]]
+as = "ana"
+long_name = "Ana"
+hops_away = 1
+
+[[step]]
+at = "1s"
+do = "say #{slot} as {ana} hola, ¿alguien?"
+
+[[on]]
+heard = "#{slot}"
+do = ["reply #{slot} as {ana} te leo: {text}"]
+```
 
 - **fake-meshtastic** takes the shape of what the official Meshtastic CLI
   exports (`meshtastic --export-config`, a YAML): `owner`, `owner_short`,
@@ -298,7 +342,8 @@ and MQTT passwords and its keys: keep it out of the repository.
 served, what it says, the time and chance; `src/chats.rs`, the
 conversations it keeps as it goes; `src/scenarios.rs`, how a scenario is
 declared, checked and written as the line a radio does, and the runs set
-up; `src/api.rs`, the API, each radio a `Fake` to it; `src/commands.rs`,
+up; `src/stories.rs`, scenarios written as files, and how they are run;
+`src/api.rs`, the API, each radio a `Fake` to it; `src/commands.rs`,
 the commands, done through it; and `src/panel.html` the panel on it.
 Each radio is a binary in `src/bin`, in
 modules:

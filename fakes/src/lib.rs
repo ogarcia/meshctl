@@ -9,6 +9,7 @@ pub mod api;
 pub mod chats;
 pub mod commands;
 pub mod scenarios;
+pub mod stories;
 
 use serde::de::DeserializeOwned;
 use std::collections::VecDeque;

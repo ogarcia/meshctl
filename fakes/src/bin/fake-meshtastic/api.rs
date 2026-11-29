@@ -58,7 +58,7 @@ impl Fake for Api {
     }
 
     fn scenarios(&self) -> &'static [Scenario] {
-        crate::scenarios::SCENARIOS
+        meshctl_fakes::stories::scenarios(crate::scenarios::SCENARIOS)
     }
 
     fn commands(&self) -> &'static [Scenario] {
@@ -286,7 +286,7 @@ impl Fake for Api {
         Some(chats::shown(chat, &title(&radio, chat), messages, true))
     }
 
-    fn say(&self, chat: &str, saying: Saying) -> Result<ChatMessage, Refusal> {
+    fn say(&self, chat: &str, saying: Saying, run: Option<u32>) -> Result<ChatMessage, Refusal> {
         if saying.name.is_some() {
             return Err(Refusal::Invalid(
                 "name: only on a MeshCore channel; from, a node's id".into(),
@@ -318,7 +318,7 @@ impl Fake for Api {
             reply_to: saying.reply_to,
             emoji: saying.emoji,
             at: None,
-            run: None,
+            run,
         };
         crate::talk::say(&mut self.radio(), &self.events, chat, &said)
     }
@@ -335,10 +335,15 @@ impl Fake for Api {
         crate::nodes::schema()
     }
 
-    fn add_node(&self, given: Value) -> Result<String, String> {
+    fn add_node(&self, given: Value, run: Option<u32>) -> Result<String, String> {
         let given: crate::nodes::Given =
             serde_json::from_value(given).map_err(|error| error.to_string())?;
-        crate::nodes::add(&mut self.radio(), &given, &self.events)
+        let mut radio = self.radio();
+        let id = crate::nodes::add(&mut radio, &given, &self.events)?;
+        if let Some(peer) = crate::nodes::number(&id).and_then(|num| radio.peer_mut(num)) {
+            peer.run = run;
+        }
+        Ok(id)
     }
 
     fn change_node(&self, id: &str, given: Value) -> Result<(), Refusal> {

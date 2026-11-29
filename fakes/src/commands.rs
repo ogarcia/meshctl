@@ -15,6 +15,7 @@ use crate::chats::Saying;
 use crate::scenarios::{self, Kind, Scenario};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::sync::Arc;
 use utoipa::ToSchema;
 
 /// A command of its own: its name, how it is written, what it does.
@@ -29,6 +30,11 @@ const COMMANDS: &[Command] = &[
         name: "say",
         usage: "say <chat> [as <node>] <text>",
         what: "a node says something in a conversation: #slot, #channel or @node",
+    },
+    Command {
+        name: "reply",
+        usage: "reply <chat> [as <node>] <text>",
+        what: "a node answers the last message there",
     },
     Command {
         name: "react",
@@ -248,7 +254,7 @@ fn one(fake: &dyn Fake, picked: &str) -> Result<Value, String> {
 
 /// A conversation as a word names it: `#2` by its slot, `#Lab` by its
 /// channel's name, `@HOP1` with a node, or by its id.
-fn chat(fake: &dyn Fake, word: &str) -> Result<String, String> {
+pub fn chat_of(fake: &dyn Fake, word: &str) -> Result<String, String> {
     if let Some(channel) = word.strip_prefix('#') {
         if channel.parse::<u8>().is_ok_and(|slot| slot < 8) {
             return Ok(format!("channel-{channel}"));
@@ -301,7 +307,14 @@ fn meshtastic(fake: &dyn Fake) -> bool {
 }
 
 /// Does a line; what it did, in words, or what is wrong with it.
-pub fn run(fake: &dyn Fake, line: &str) -> Result<String, String> {
+pub fn run(fake: &Arc<dyn Fake>, line: &str) -> Result<String, String> {
+    run_in(fake, line, None)
+}
+
+/// Does a line as part of a run, if one: what it brings, nodes and what is
+/// said, marked as the run's, to go with it when it is undone.
+pub fn run_in(shared: &Arc<dyn Fake>, line: &str, run: Option<u32>) -> Result<String, String> {
+    let fake = shared.as_ref();
     let words = words(line);
     let Some((first, rest)) = words.split_first() else {
         return Err("nothing to do".into());
@@ -309,12 +322,13 @@ pub fn run(fake: &dyn Fake, line: &str) -> Result<String, String> {
     let said = match first.as_str() {
         "help" => Ok(help(fake)),
         "undo" => undo(fake, rest),
-        "say" => say(fake, rest),
-        "react" => react(fake, rest),
+        "say" => say(fake, rest, run),
+        "react" => react(fake, rest, run),
+        "reply" => reply(fake, rest, run),
         "node" => match rest {
             [what, rest @ ..] if what == "add" => {
                 let given = routed(fake, fields(rest, false)?)?;
-                fake.add_node(Value::Object(given))
+                fake.add_node(Value::Object(given), run)
                     .map(|id| format!("made {id}"))
             }
             [what, rest @ ..] if what == "forget" => forget(fake, rest),
@@ -327,7 +341,7 @@ pub fn run(fake: &dyn Fake, line: &str) -> Result<String, String> {
             let [word] = rest else {
                 return Err("clear <chat>".into());
             };
-            let id = chat(fake, word)?;
+            let id = chat_of(fake, word)?;
             if fake.forget_chat(&id) {
                 Ok(format!("{id} forgotten"))
             } else {
@@ -340,13 +354,13 @@ pub fn run(fake: &dyn Fake, line: &str) -> Result<String, String> {
             };
             let scenario = scenarios::find(fake.scenarios(), name)
                 .ok_or_else(|| format!("no scenario {name}"))?;
-            return set_up(fake, scenario, rest);
+            return set_up(shared, scenario, rest);
         }
         name => {
             if let Some(command) = scenarios::find(fake.commands(), name) {
                 let line = written_line(fake, command, rest)?;
-                // A run of its own, which nothing keeps: no undo.
-                Ok(fake.act(&line, scenarios::next_run()))
+                // Its run, or one of its own, which nothing keeps: no undo.
+                Ok(fake.act(&line, run.unwrap_or_else(scenarios::next_run)))
             } else if scenarios::find(fake.scenarios(), name).is_some() {
                 Err(format!("{name} is a scenario: run {name} …"))
             } else {
@@ -415,9 +429,10 @@ fn written_line(fake: &dyn Fake, scenario: &Scenario, rest: &[String]) -> Result
 }
 
 /// A scenario, given what it takes in order, as the API sets it up.
-fn set_up(fake: &dyn Fake, scenario: &Scenario, rest: &[String]) -> Result<String, String> {
+fn set_up(shared: &Arc<dyn Fake>, scenario: &Scenario, rest: &[String]) -> Result<String, String> {
+    let fake = shared.as_ref();
     let line = written_line(fake, scenario, rest)?;
-    let (run, said) = scenarios::set_up(fake.scenarios(), &line, |line, run| fake.act(line, run));
+    let (run, said) = crate::stories::set_up(shared, &line);
     crate::say!("scenario: {line} -> {said}");
     Ok(match run {
         Some(run) => format!("#{run} {said}"),
@@ -442,11 +457,11 @@ fn undo(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
     Ok(format!("{}: {said}", run.line))
 }
 
-fn say(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
+fn say(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, String> {
     let [word, rest @ ..] = rest else {
         return Err("say <chat> [as <node>] <text>".into());
     };
-    let id = chat(fake, word)?;
+    let id = chat_of(fake, word)?;
     let mut saying = Saying {
         from: None,
         name: None,
@@ -470,32 +485,68 @@ fn say(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
     if saying.text.trim().is_empty() {
         return Err("say what?".into());
     }
-    let said = fake.say(&id, saying).map_err(refused)?;
+    let said = fake.say(&id, saying, run).map_err(refused)?;
     Ok(format!("{} said in {id}", said.name))
 }
 
-fn react(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
+/// The last message said in a conversation, not a reaction: its id.
+fn last(fake: &dyn Fake, id: &str) -> Option<u32> {
+    fake.chat(id).and_then(|c| {
+        c["messages"].as_array().and_then(|messages| {
+            messages
+                .iter()
+                .rev()
+                .find(|m| m["emoji"] != true)
+                .and_then(|m| m["id"].as_u64())
+                .and_then(|id| u32::try_from(id).ok())
+        })
+    })
+}
+
+fn reply(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, String> {
+    let [word, rest @ ..] = rest else {
+        return Err("reply <chat> [as <node>] <text>".into());
+    };
+    let id = chat_of(fake, word)?;
+    let to = last(fake, &id).ok_or_else(|| format!("nothing said in {id} to reply to"))?;
+    let mut saying = Saying {
+        from: None,
+        name: None,
+        text: String::new(),
+        reply_to: Some(to),
+        emoji: false,
+    };
+    let text = match rest {
+        [r#as, node, text @ ..] if r#as == "as" => {
+            who(fake, node, &mut saying)?;
+            text
+        }
+        text => text,
+    };
+    saying.text = text.join(" ");
+    if saying.text.trim().is_empty() {
+        return Err("reply what?".into());
+    }
+    if id.starts_with("channel-") && saying.from.is_none() && saying.name.is_none() {
+        return Err(format!(
+            "who replies, on a channel: reply {word} as <node> <text>"
+        ));
+    }
+    let said = fake.say(&id, saying, run).map_err(refused)?;
+    Ok(format!("{} replied in {id}", said.name))
+}
+
+fn react(fake: &dyn Fake, rest: &[String], run: Option<u32>) -> Result<String, String> {
     let [word, emoji, rest @ ..] = rest else {
         return Err("react <chat> <emoji> [as <node>]".into());
     };
-    let id = chat(fake, word)?;
-    let last = fake
-        .chat(&id)
-        .and_then(|c| {
-            c["messages"].as_array().and_then(|messages| {
-                messages
-                    .iter()
-                    .rev()
-                    .find(|m| m["emoji"] != true)
-                    .and_then(|m| m["id"].as_u64())
-            })
-        })
-        .ok_or_else(|| format!("nothing said in {id} to react to"))?;
+    let id = chat_of(fake, word)?;
+    let last = last(fake, &id).ok_or_else(|| format!("nothing said in {id} to react to"))?;
     let mut saying = Saying {
         from: None,
         name: None,
         text: emoji.clone(),
-        reply_to: u32::try_from(last).ok(),
+        reply_to: Some(last),
         emoji: true,
     };
     match rest {
@@ -503,7 +554,7 @@ fn react(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
         [r#as, node] if r#as == "as" => who(fake, node, &mut saying)?,
         _ => return Err("react <chat> <emoji> [as <node>]".into()),
     }
-    let said = fake.say(&id, saying).map_err(refused)?;
+    let said = fake.say(&id, saying, run).map_err(refused)?;
     Ok(format!("{} reacted {emoji} in {id}", said.name))
 }
 
@@ -706,13 +757,13 @@ pub fn complete(fake: &dyn Fake, line: &str) -> Vec<Suggestion> {
                     args(fake, scenario, rest.len(), &mut options);
                 }
             }
-            ("say" | "react" | "clear", []) => chats(fake, &mut options),
-            ("say", [_]) => {
+            ("say" | "reply" | "react" | "clear", []) => chats(fake, &mut options),
+            ("say" | "reply", [_]) => {
                 options.push(("as".into(), "as <node>".into(), "who says it".into()));
                 options.push(hint("<text>", "what is said"));
             }
-            ("say", [_, r#as]) if r#as == "as" => nodes(fake, &mut options),
-            ("say", _) => options.push(hint("<text>", "what is said")),
+            ("say" | "reply", [_, r#as]) if r#as == "as" => nodes(fake, &mut options),
+            ("say" | "reply", _) => options.push(hint("<text>", "what is said")),
             ("react", [_]) => {
                 for emoji in ["👍", "❤️", "😂", "😮", "🙏", "👋"] {
                     options.push((emoji.into(), emoji.into(), "the reaction".into()));

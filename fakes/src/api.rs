@@ -81,8 +81,8 @@ pub trait Fake: Send + Sync + 'static {
     fn nodes(&self) -> Vec<Value>;
     /// What a node is made of, field by field, as `schema` says a file.
     fn node_schema(&self) -> Value;
-    /// Makes a node; its id.
-    fn add_node(&self, given: Value) -> Result<String, String>;
+    /// Makes a node, marked as a run's if one brings it; its id.
+    fn add_node(&self, given: Value, run: Option<u32>) -> Result<String, String>;
     /// Has a node be as given.
     fn change_node(&self, id: &str, given: Value) -> Result<(), Refusal>;
     /// Forgets a node.
@@ -93,10 +93,12 @@ pub trait Fake: Send + Sync + 'static {
     fn chat(&self, chat: &str) -> Option<Value>;
     /// Has a node say something in a conversation, heard by the radio as it
     /// would be; one not had before begins with it.
+    /// What is said is marked as a run's if one has it said.
     fn say(
         &self,
         chat: &str,
         saying: crate::chats::Saying,
+        run: Option<u32>,
     ) -> Result<crate::chats::ChatMessage, Refusal>;
     /// Forgets a conversation; whether there was one.
     fn forget_chat(&self, chat: &str) -> bool;
@@ -283,8 +285,7 @@ async fn set_up(
     };
     match scenario.line(&given) {
         Ok(line) => {
-            let (run, said) =
-                crate::scenarios::set_up(fake.scenarios(), &line, |line, run| fake.act(line, run));
+            let (run, said) = crate::stories::set_up(&fake, &line);
             crate::say!("scenario: {line} -> {said}");
             Json(Done { line, said, run }).into_response()
         }
@@ -350,7 +351,7 @@ struct Did {
         (status = 422, description = "Not done, as said", body = Error),
     ))]
 async fn command(State(fake): State<Shared>, Json(given): Json<Line>) -> Response {
-    match crate::commands::run(fake.as_ref(), &given.line) {
+    match crate::commands::run(&fake, &given.line) {
         Ok(said) => Json(Did { said }).into_response(),
         Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
     }
@@ -494,7 +495,7 @@ struct Made {
         (status = 422, description = "Not a node, as said", body = Error),
     ))]
 async fn add_node(State(fake): State<Shared>, Json(given): Json<Value>) -> Response {
-    match fake.add_node(given) {
+    match fake.add_node(given, None) {
         Ok(id) => {
             crate::say!("node {id} made through the API");
             (StatusCode::CREATED, Json(Made { id })).into_response()
@@ -861,7 +862,7 @@ async fn say(
     Path(chat): Path<String>,
     Json(saying): Json<crate::chats::Saying>,
 ) -> Response {
-    match fake.say(&chat, saying) {
+    match fake.say(&chat, saying, None) {
         Ok(message) => (StatusCode::CREATED, Json(message)).into_response(),
         Err(refusal) => refusal.answer(),
     }

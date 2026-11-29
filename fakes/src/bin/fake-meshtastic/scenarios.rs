@@ -106,6 +106,10 @@ pub const COMMANDS: &[Scenario] = &[
     },
 ];
 
+/// The scenarios it brings as files, each its name and its text, as one
+/// in a directory would be.
+pub const STORIES: &[(&str, &str)] = &[];
+
 #[cfg(test)]
 mod tests {
     use super::*;

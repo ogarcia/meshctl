@@ -36,7 +36,7 @@ impl Fake for Api {
     }
 
     fn scenarios(&self) -> &'static [Scenario] {
-        crate::scenarios::SCENARIOS
+        meshctl_fakes::stories::scenarios(crate::scenarios::SCENARIOS)
     }
 
     fn commands(&self) -> &'static [Scenario] {
@@ -194,14 +194,14 @@ impl Fake for Api {
         Some(chats::shown(chat, &title(&radio, chat), messages, true))
     }
 
-    fn say(&self, chat: &str, saying: Saying) -> Result<ChatMessage, Refusal> {
+    fn say(&self, chat: &str, saying: Saying, run: Option<u32>) -> Result<ChatMessage, Refusal> {
         let said = crate::talk::Said {
             from: saying.from.as_deref(),
             name: saying.name.as_deref(),
             text: &saying.text,
             reply_to: saying.reply_to,
             emoji: saying.emoji,
-            run: None,
+            run,
         };
         crate::talk::say(&mut self.radio(), &self.events, chat, &said)
     }
@@ -279,10 +279,19 @@ impl Fake for Api {
         crate::made::schema()
     }
 
-    fn add_node(&self, given: Value) -> Result<String, String> {
+    fn add_node(&self, given: Value, run: Option<u32>) -> Result<String, String> {
         let given: crate::made::Given =
             serde_json::from_value(given).map_err(|error| error.to_string())?;
-        crate::made::add(&mut self.radio(), &given, &self.events)
+        let mut radio = self.radio();
+        let key = crate::made::add(&mut radio, &given, &self.events)?;
+        if let Some(contact) = radio
+            .contacts
+            .iter_mut()
+            .find(|c| crate::file::hex(&c.key) == key)
+        {
+            contact.ways.run = run;
+        }
+        Ok(key)
     }
 
     fn change_node(&self, id: &str, given: Value) -> Result<(), Refusal> {

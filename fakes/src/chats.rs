@@ -8,6 +8,23 @@
 
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
+use tokio::sync::broadcast;
+
+/// What a client wrote in a conversation, as told to whoever waits for it.
+#[derive(Debug, Clone)]
+pub struct Written {
+    pub chat: String,
+    pub text: String,
+    pub id: u32,
+}
+
+static WRITTEN: LazyLock<broadcast::Sender<Written>> = LazyLock::new(|| broadcast::channel(64).0);
+
+/// What clients write from now on, as kept: no reactions.
+pub fn written() -> broadcast::Receiver<Written> {
+    WRITTEN.subscribe()
+}
 
 /// The most a conversation keeps: the oldest go first.
 const MOST: usize = 500;
@@ -152,6 +169,13 @@ impl Chats {
             message.text,
             if message.outgoing { " (sent)" } else { "" }
         );
+        if message.outgoing && !message.emoji {
+            let _ = WRITTEN.send(Written {
+                chat: chat.to_owned(),
+                text: message.text.clone(),
+                id: message.id,
+            });
+        }
         let messages = self.kept.entry(chat.to_owned()).or_default();
         messages.push(message);
         if messages.len() > MOST {

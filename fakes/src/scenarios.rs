@@ -68,7 +68,7 @@ pub fn set_up(
 }
 
 /// A scenario a radio can have set up.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct Scenario {
     pub name: &'static str,
     /// What it sets up, or what happens.
@@ -103,7 +103,7 @@ pub struct Run {
 }
 
 /// One of an action's arguments.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct Arg {
     pub name: &'static str,
     pub kind: Kind,

@@ -125,6 +125,9 @@ pub struct Fake {
     /// an action, as the API takes it, `action` its name.
     #[serde(default)]
     pub start: Vec<toml::Table>,
+    /// A directory of scenarios as files, each a TOML, besides those it
+    /// brings; where this file is, if not whole.
+    pub scenarios: Option<std::path::PathBuf>,
     /// The contacts it keeps, `[[fake.node]]` each, in place of those it
     /// keeps when told none; `node = []`, none.
     pub node: Option<Vec<crate::made::Given>>,
