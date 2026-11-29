@@ -11,7 +11,7 @@ use crate::actions::{Action, Kind};
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::{Json, Router};
 use futures_util::Stream;
 use serde::{Deserialize, Serialize};
@@ -405,6 +405,9 @@ async fn clear_channel(State(fake): State<Shared>, Path(slot): Path<u8>) -> Resp
 )]
 struct Doc;
 
+/// The panel: the API, to use by hand, at `/`.
+const PANEL: &str = include_str!("panel.html");
+
 /// Scalar's page, pinned, under the radio's name and its mesh's icon.
 const PAGE: &str = r##"<!doctype html>
 <html lang="en">
@@ -442,11 +445,11 @@ pub fn router(fake: Shared) -> Router {
         .custom_html(PAGE.replace("$name", fake.name()))
         .to_html();
     let icon = fake.icon();
+    // Its icon in the page, to take the theme's colour, its comments left out.
+    let svg = icon.find("<svg").map_or(icon, |at| &icon[at..]);
+    let panel = PANEL.replace("$name", fake.name()).replace("$icon", svg);
     router
-        .route(
-            "/",
-            axum::routing::get(|| async { Redirect::temporary("/docs") }),
-        )
+        .route("/", axum::routing::get(move || async move { Html(panel) }))
         .route(
             "/docs",
             axum::routing::get(move || async move { Html(page) }),

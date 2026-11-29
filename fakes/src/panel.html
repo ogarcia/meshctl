@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>$name</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f4f5f7;
+        --card: #ffffff;
+        --soft: #eef0f3;
+        --border: #d8dde3;
+        --text: #161b22;
+        --muted: #57606a;
+        --accent: #9a5b00;
+        --accent-soft: #9a5b0018;
+        --ok: #1a7f37;
+        --bad: #cf222e;
+        --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #12161c;
+          --card: #1b222b;
+          --soft: #232c37;
+          --border: #2a3340;
+          --text: #e6edf3;
+          --muted: #9aa7b4;
+          --accent: #f0a63a;
+          --accent-soft: #f0a63a1f;
+          --ok: #3fb950;
+          --bad: #f85149;
+        }
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      button, input, select, textarea { font: inherit; color: inherit; }
+      button {
+        cursor: pointer;
+        border: 1px solid var(--border);
+        background: var(--card);
+        border-radius: 8px;
+        padding: 6px 12px;
+      }
+      button:hover, a.button:hover { background: var(--soft); }
+      a.button {
+        border: 1px solid var(--border);
+        background: var(--card);
+        border-radius: 8px;
+        padding: 6px 12px;
+        color: inherit;
+        text-decoration: none;
+      }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+      button.primary:hover { filter: brightness(1.08); }
+      button.danger { color: var(--bad); }
+      input, select, textarea {
+        width: 100%;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        border-radius: 8px;
+        padding: 6px 8px;
+        min-width: 0;
+      }
+      input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      code, .mono { font-family: var(--mono); font-size: 13px; }
+
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 16px;
+        background: var(--card);
+        border-bottom: 1px solid var(--border);
+      }
+      header .icon { display: flex; color: var(--accent); }
+      header .icon svg { width: 30px; height: 30px; }
+      header .who { min-width: 0; flex: 1; }
+      header .who b { display: block; font-size: 16px; }
+      header .who span { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      header .gap { flex: 1; }
+      .chip {
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      header a { color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 8px; }
+      header a:hover { background: var(--soft); color: var(--text); }
+
+      nav.tabs { display: flex; gap: 4px; padding: 12px 16px 0; border-bottom: 1px solid var(--border); }
+      nav.tabs button {
+        border: 0;
+        border-bottom: 2px solid transparent;
+        border-radius: 0;
+        background: none;
+        padding: 8px 12px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      nav.tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+      nav.tabs .count { margin-left: 6px; }
+      main { padding: 16px; max-width: 1200px; margin: 0 auto; }
+      section[hidden] { display: none; }
+
+      .filter { max-width: 320px; margin-bottom: 12px; }
+      .actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+      .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+      .action { display: flex; flex-direction: column; gap: 8px; }
+      .action h3 { margin: 0; font: 600 14px var(--mono); color: var(--accent); }
+      .action p { margin: 0; color: var(--muted); font-size: 13px; }
+      .action .args { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .action label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+      .action label.wide { grid-column: 1 / -1; }
+      .action .foot { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+      .action .said { font-size: 12px; overflow-wrap: anywhere; }
+      .said.ok { color: var(--ok); }
+      .said.bad { color: var(--bad); }
+
+      .state { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-bottom: 16px; }
+      .state div { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+      .state dt { color: var(--muted); font-size: 12px; }
+      .state dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+      .table { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+      table { border-collapse: collapse; width: 100%; font-size: 13px; }
+      th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+      th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
+      tr:last-child td { border-bottom: 0; }
+
+      .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+      .bar .gap { flex: 1; }
+      .log { background: var(--card); border: 1px solid var(--border); border-radius: 12px; max-height: 70vh; overflow-y: auto; }
+      .log div { display: flex; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--border); }
+      .log div:last-child { border-bottom: 0; }
+      .log time { color: var(--muted); font: 12px var(--mono); flex: none; }
+      .log span { font: 13px var(--mono); overflow-wrap: anywhere; }
+      .empty { color: var(--muted); padding: 16px; text-align: center; }
+
+      dialog {
+        width: min(860px, calc(100vw - 32px));
+        max-height: calc(100vh - 32px);
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--card);
+        color: var(--text);
+      }
+      dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+      dialog .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+      dialog .head h2 { margin: 0; font-size: 16px; flex: 1; }
+      dialog nav.tabs { padding-top: 4px; }
+      dialog .body { padding: 16px; }
+      dialog textarea { height: 50vh; font: 13px/1.4 var(--mono); resize: vertical; }
+      dialog .foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+      dialog .foot .gap { flex: 1; }
+      dialog .check { display: flex; align-items: center; gap: 6px; width: auto; }
+      dialog .check input { width: auto; }
+      .slots { display: flex; flex-direction: column; gap: 8px; }
+      .slot { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+      .slot .n { font: 600 13px var(--mono); color: var(--muted); width: 1.5em; }
+      .slot .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .slot .what small { color: var(--muted); }
+      .slot textarea { height: 8em; }
+
+      button:disabled { opacity: 0.45; cursor: default; }
+      @media (max-width: 640px) {
+        header { gap: 8px; padding: 10px 12px; }
+        header #clients { display: none; }
+        main { padding: 12px; }
+        .action .args { grid-template-columns: minmax(0, 1fr); }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="icon" aria-hidden="true">$icon</span>
+      <div class="who"><b id="name">$name</b><span id="node">…</span></div>
+      <span class="chip" id="clients">…</span>
+      <button type="button" id="open-node">Node</button>
+      <a href="/docs">API</a>
+    </header>
+    <nav class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-tab="actions" aria-selected="true">Actions</button>
+      <button role="tab" data-tab="state" aria-selected="false">State</button>
+      <button role="tab" data-tab="events" aria-selected="false">Events<span class="chip count" id="unseen" hidden></span></button>
+    </nav>
+    <main>
+      <section id="actions">
+        <input class="filter" id="filter" type="search" placeholder="Filter actions" aria-label="Filter actions" />
+        <div class="actions" id="action-list"></div>
+      </section>
+      <section id="state" hidden>
+        <dl class="state" id="radio"></dl>
+        <div class="table" id="nodes"></div>
+      </section>
+      <section id="events" hidden>
+        <div class="bar">
+          <button type="button" id="pause">Pause</button>
+          <button type="button" id="clear">Clear</button>
+          <span class="gap"></span>
+          <span class="said" id="stream"></span>
+        </div>
+        <div class="log" id="log"><p class="empty">Nothing said yet.</p></div>
+      </section>
+    </main>
+
+    <dialog id="node-dialog" aria-labelledby="node-title">
+      <div class="head">
+        <h2 id="node-title">The node</h2>
+        <button type="button" id="close-node" aria-label="Close">✕</button>
+      </div>
+      <nav class="tabs" role="tablist" id="node-tabs">
+        <button role="tab" data-tab="settings" aria-selected="true">Settings</button>
+        <button role="tab" data-tab="channels" aria-selected="false">Channels</button>
+      </nav>
+      <div class="body">
+        <section id="settings">
+          <textarea id="node-json" spellcheck="false" aria-label="The node, in its file's shape"></textarea>
+          <div class="foot">
+            <label class="check"><input type="checkbox" id="secrets" /> Show secrets</label>
+            <span class="said" id="node-said"></span>
+            <span class="gap"></span>
+            <a class="button" href="/node.toml" download>Download TOML</a>
+            <button type="button" id="reload-node">Reload</button>
+            <button type="button" class="primary" id="apply-node">Apply</button>
+          </div>
+        </section>
+        <section id="channels" hidden>
+          <div class="slots" id="slots"></div>
+        </section>
+      </div>
+    </dialog>
+
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const el = (tag, props = {}, ...children) => {
+        const node = Object.assign(document.createElement(tag), props);
+        node.append(...children);
+        return node;
+      };
+
+      // What the API says, or the error it gives, as an Error.
+      async function api(path, options = {}) {
+        const response = await fetch(path, {
+          ...options,
+          headers: options.body ? { "content-type": "application/json" } : {},
+        });
+        if (response.status === 204) return null;
+        const text = await response.text();
+        let body = text;
+        try { body = JSON.parse(text); } catch {}
+        if (!response.ok) throw new Error(body?.error || text || response.statusText);
+        return body;
+      }
+
+      function tabs(nav, onShow) {
+        const buttons = [...nav.querySelectorAll("[data-tab]")];
+        const show = (name) => {
+          for (const button of buttons) {
+            const on = button.dataset.tab === name;
+            button.setAttribute("aria-selected", String(on));
+            $(button.dataset.tab).hidden = !on;
+          }
+          onShow?.(name);
+        };
+        for (const button of buttons) button.addEventListener("click", () => show(button.dataset.tab));
+        return show;
+      }
+
+      // Actions: a card each, its fields by its arguments' kinds.
+      function field(arg) {
+        let input;
+        if (arg.type === "slot" || arg.type === "choice") {
+          input = el("select");
+          if (arg.optional) input.append(el("option", { value: "", textContent: "—" }));
+          const values = arg.type === "slot" ? [0, 1, 2, 3, 4, 5, 6, 7] : arg.values;
+          for (const value of values) input.append(el("option", { value, textContent: value }));
+        } else if (arg.type === "integer" || arg.type === "decimal") {
+          input = el("input", {
+            type: "number",
+            min: arg.min,
+            max: arg.max,
+            step: arg.type === "integer" ? 1 : "any",
+            placeholder: `${arg.min} to ${arg.max}`,
+          });
+        } else {
+          input = el("input", { type: "text" });
+        }
+        input.name = arg.name;
+        input.title = arg.help;
+        const label = el("label", {}, arg.name + (arg.optional ? " (optional)" : ""), input);
+        if (arg.type === "text") label.className = "wide";
+        return { arg, input, label };
+      }
+
+      function value({ arg, input }) {
+        const raw = input.value.trim();
+        if (raw === "") return undefined;
+        if (arg.type === "slot" || arg.type === "integer") return parseInt(raw, 10);
+        if (arg.type === "decimal") return parseFloat(raw);
+        return arg.type === "text" ? input.value : raw;
+      }
+
+      async function loadActions() {
+        const list = $("action-list");
+        const actions = await api("/actions");
+        for (const action of actions) {
+          const fields = action.args.map(field);
+          const said = el("span", { className: "said" });
+          const go = el("button", { type: "button", className: "primary", textContent: "Do" });
+          const card = el(
+            "form",
+            { className: "card action" },
+            el("h3", { textContent: action.name }),
+            el("p", { textContent: action.help }),
+          );
+          if (fields.length) card.append(el("div", { className: "args" }, ...fields.map((f) => f.label)));
+          card.append(el("div", { className: "foot" }, go, said));
+          card.dataset.search = `${action.name} ${action.help}`.toLowerCase();
+          card.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const given = {};
+            for (const f of fields) {
+              const v = value(f);
+              if (v !== undefined) given[f.arg.name] = v;
+            }
+            go.disabled = true;
+            try {
+              const done = await api(`/actions/${action.name}`, { method: "POST", body: JSON.stringify(given) });
+              said.className = "said ok";
+              said.textContent = done.said;
+            } catch (error) {
+              said.className = "said bad";
+              said.textContent = error.message;
+            } finally {
+              go.disabled = false;
+            }
+          });
+          go.type = "submit";
+          list.append(card);
+        }
+        $("filter").addEventListener("input", () => {
+          const wanted = $("filter").value.trim().toLowerCase();
+          for (const card of list.children) card.hidden = !card.dataset.search.includes(wanted);
+        });
+      }
+
+      // State: the radio's, then its nodes, as a table of what they have.
+      const shown = (v) => (v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
+
+      // Nested objects as keys of their own, as "neighbour answers".
+      function flat(object, prefix = "") {
+        return Object.entries(object).flatMap(([k, v]) =>
+          v && typeof v === "object" && !Array.isArray(v) ? flat(v, `${prefix}${k} `) : [[`${prefix}${k}`, v]],
+        );
+      }
+      const FIRST = ["id", "key", "name", "long_name", "short_name", "kind", "hops_away", "path_len", "favorite"];
+
+      async function loadState() {
+        const radio = await api("/radio");
+        $("clients").textContent = `${radio.clients} client${radio.clients === 1 ? "" : "s"}`;
+        $("node").textContent = [radio.name, radio.node].filter(Boolean).join(" · ");
+        if ($("state").hidden) return;
+        const dl = $("radio");
+        dl.replaceChildren(
+          ...flat(radio).map(([k, v]) => el("div", {}, el("dt", { textContent: k.replaceAll("_", " ") }), el("dd", { textContent: shown(v) }))),
+        );
+        const nodes = await api("/nodes");
+        const box = $("nodes");
+        if (!nodes.length) {
+          box.replaceChildren(el("p", { className: "empty", textContent: "No nodes." }));
+          return;
+        }
+        const keys = new Set(nodes.flatMap((n) => Object.keys(n)));
+        const columns = [...FIRST.filter((k) => keys.has(k)), ...[...keys].filter((k) => !FIRST.includes(k))];
+        box.replaceChildren(
+          el(
+            "table",
+            {},
+            el("thead", {}, el("tr", {}, ...columns.map((c) => el("th", { textContent: c.replaceAll("_", " ") })))),
+            el("tbody", {}, ...nodes.map((n) => el("tr", {}, ...columns.map((c) => el("td", { textContent: shown(n[c]) }))))),
+          ),
+        );
+      }
+
+      // Events, newest on top, as they come.
+      let paused = false;
+      let unseen = 0;
+      function follow() {
+        const log = $("log");
+        const stream = new EventSource("/events");
+        stream.onopen = () => { $("stream").className = "said ok"; $("stream").textContent = "Following"; };
+        stream.onerror = () => { $("stream").className = "said bad"; $("stream").textContent = "Lost, trying again…"; };
+        stream.onmessage = (message) => {
+          if (paused) return;
+          const said = JSON.parse(message.data);
+          log.querySelector(".empty")?.remove();
+          const at = new Date(said.at * 1000).toLocaleTimeString();
+          log.prepend(el("div", {}, el("time", { textContent: at }), el("span", { textContent: said.text })));
+          while (log.children.length > 500) log.lastChild.remove();
+          if ($("events").hidden) {
+            unseen += 1;
+            $("unseen").hidden = false;
+            $("unseen").textContent = unseen;
+          }
+          if (/^client|action: (crowd|drop|fill)|node changed/.test(said.text)) loadState().catch(() => {});
+        };
+      }
+      $("pause").addEventListener("click", () => {
+        paused = !paused;
+        $("pause").textContent = paused ? "Resume" : "Pause";
+      });
+      $("clear").addEventListener("click", () => $("log").replaceChildren(el("p", { className: "empty", textContent: "Nothing said yet." })));
+
+      // The node, in its modal: its settings as JSON, its channels by slot.
+      async function loadNode() {
+        const node = await api(`/node${$("secrets").checked ? "?secrets=true" : ""}`);
+        $("node-json").value = JSON.stringify(node, null, 2);
+        $("node-said").textContent = "";
+      }
+
+      async function loadChannels() {
+        const channels = await api("/node/channels?secrets=true");
+        const slots = $("slots");
+        slots.replaceChildren(
+          ...channels.map((channel) => {
+            const slot = channel.index;
+            const { index, ...rest } = channel;
+            const name = channel.name ?? channel.settings?.name;
+            const off = channel.role === "DISABLED" || channel.name === "";
+            const what = el("div", { className: "what" });
+            const summary = () =>
+              what.replaceChildren(off ? el("small", { textContent: "Free" }) : el("span", { textContent: name || "(default name)" }));
+            summary();
+            const said = el("span", { className: "said" });
+            const edit = el("button", { type: "button", textContent: off ? "Set" : "Edit" });
+            const free = el("button", { type: "button", className: "danger", textContent: "Free" });
+            edit.addEventListener("click", () => {
+              const area = el("textarea", { spellcheck: false, value: JSON.stringify(off ? (channel.settings ? { settings: { name: "" } } : { name: "" }) : rest, null, 2) });
+              const save = el("button", { type: "button", className: "primary", textContent: "Save" });
+              const cancel = el("button", { type: "button", textContent: "Cancel" });
+              what.replaceChildren(area, el("div", { className: "foot" }, save, cancel, said));
+              cancel.addEventListener("click", summary);
+              save.addEventListener("click", async () => {
+                try {
+                  await api(`/node/channels/${slot}`, { method: "PUT", body: area.value });
+                  loadChannels();
+                } catch (error) {
+                  said.className = "said bad";
+                  said.textContent = error.message;
+                }
+              });
+            });
+            free.addEventListener("click", async () => {
+              try {
+                await api(`/node/channels/${slot}`, { method: "DELETE" });
+                loadChannels();
+              } catch (error) {
+                said.className = "said bad";
+                said.textContent = error.message;
+              }
+            });
+            const row = el("div", { className: "slot" }, el("span", { className: "n", textContent: slot }), what, edit);
+            if (!off) row.append(free);
+            return row;
+          }),
+        );
+      }
+
+      const showNodeTab = tabs($("node-tabs"), (name) => (name === "channels" ? loadChannels() : loadNode()).catch(() => {}));
+      $("open-node").addEventListener("click", () => {
+        $("node-dialog").showModal();
+        showNodeTab("settings");
+      });
+      $("close-node").addEventListener("click", () => $("node-dialog").close());
+      $("secrets").addEventListener("change", () => loadNode().catch(() => {}));
+      $("reload-node").addEventListener("click", () => loadNode().catch(() => {}));
+      $("apply-node").addEventListener("click", async () => {
+        const said = $("node-said");
+        try {
+          const file = JSON.parse($("node-json").value);
+          // What it shows, not what it took at start: done through actions.
+          if (file.fake) delete file.fake.start;
+          await api("/node", { method: "PATCH", body: JSON.stringify(file) });
+          said.className = "said ok";
+          said.textContent = "Applied";
+          loadState().catch(() => {});
+        } catch (error) {
+          said.className = "said bad";
+          said.textContent = error.message;
+        }
+      });
+
+      tabs($("tabs"), (name) => {
+        if (name === "state") loadState().catch(() => {});
+        if (name === "events") {
+          unseen = 0;
+          $("unseen").hidden = true;
+        }
+      });
+      loadActions().catch((error) => $("action-list").append(el("p", { className: "said bad", textContent: error.message })));
+      loadState().catch(() => {});
+      setInterval(() => loadState().catch(() => {}), 5000);
+      follow();
+    </script>
+  </body>
+</html>

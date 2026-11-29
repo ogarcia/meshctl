@@ -40,7 +40,10 @@ curl -X POST http://127.0.0.1:4404/actions/hear -d '{"slot": 0, "text": "hello"}
 ## Its API
 
 Both radios answer the same API; `/docs` has its reference, built from the
-same calls, and `/openapi.json` the document behind it.
+same calls, and `/openapi.json` the document behind it. At `/`, a panel
+uses it by hand: each action as a form, how the radio is and the nodes it
+knows, what it says as it goes, and, under *Node*, the node it is, as JSON
+to change, and its channels.
 
 - **`/actions`** lists what can be done to the radio, each action with what
   it takes, by name, in order, and what it does; `POST /actions/{name}`
@@ -200,8 +203,8 @@ and MQTT passwords and its keys: keep it out of the repository.
 `src/lib.rs` holds what both share: how a radio is started, its clients
 served, what it says, the time and chance; `src/actions.rs`, how an action
 is declared, checked and written as the line a radio does; `src/api.rs`,
-the API, each radio a `Fake` to it. Each radio is a binary in `src/bin`,
-in modules:
+the API, each radio a `Fake` to it, and `src/panel.html` the panel on it.
+Each radio is a binary in `src/bin`, in modules:
 
 - **fake-meshtastic**: `radio` (what it is set to, and what it hands its
   clients), `file` (the node's file), `actions` (what can be done to it),
