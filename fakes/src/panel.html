@@ -524,6 +524,20 @@
         color: var(--text);
       }
       dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+      /* Head and foot fixed; only the body scrolls, its bar at the edge. */
+      dialog[open] { display: flex; flex-direction: column; }
+      dialog { max-height: calc(100dvh - 32px); overflow: hidden; }
+      dialog .head, dialog nav.tabs { flex: none; }
+      dialog .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+      dialog .bottom { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--panel); }
+      dialog .bottom:empty { display: none; }
+      dialog .bottom .part { display: contents; }
+      dialog .bottom .part[hidden] { display: none !important; }
+      dialog .bottom .gap { flex: 1; }
+      dialog .form { max-height: none; overflow: visible; padding: 0; }
+      dialog .split .sections { position: sticky; top: 0; align-self: start; max-height: none; overflow: visible; }
+      dialog .fields > .wide { grid-column: 1 / -1; }
+      .mini-map { height: 240px; border-radius: 2px; background: var(--sunk); margin-top: 4px; }
       dialog .head { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
       dialog .head h2 { margin: 0; font-size: 14px; flex: 1; color: var(--accent); }
       dialog nav.tabs { display: flex; gap: 0; padding: 0 12px; border-bottom: 1px solid var(--line); }
@@ -535,7 +549,7 @@
       .foot .gap { flex: 1; }
       .check { display: flex; align-items: center; gap: 6px; width: auto; }
       .check input { width: auto; }
-      #seen-dialog { width: min(560px, calc(100vw - 32px)); }
+      #seen-dialog { width: min(640px, calc(100vw - 32px)); }
       #msg-dialog { width: min(640px, calc(100vw - 32px)); }
       .msg-text { margin: 0 0 14px; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
       .msg-text.emoji { font-size: 32px; }
@@ -767,13 +781,13 @@
       <ul id="suggest" role="listbox" aria-label="Commands" hidden></ul>
       <form id="cmd" autocomplete="off">
         <label class="prompt" for="cmd-line">fake&gt;</label>
-        <input id="cmd-line" type="text" spellcheck="false" placeholder="run chat 1 · crowd 60 · say #1 as HOP1 hello · node C0* answers=always · help" aria-describedby="cmd-said" />
+        <input id="cmd-line" type="text" spellcheck="false" placeholder="run chat 1 · crowd 60 · say #1 as HOP1 hello · node Ana* answers=always · help" aria-describedby="cmd-said" />
         <span class="said" id="cmd-said" aria-live="polite"></span>
         <span class="keys">tab complete · ↑↓ pick · ⏎ do · help · : here</span>
       </form>
     </div>
 
-    <dialog id="help-dialog" aria-labelledby="help-title">
+    <dialog id="help-dialog" closedby="closerequest" aria-labelledby="help-title">
       <div class="head">
         <h2 id="help-title">help</h2>
         <label class="find"><input id="help-filter" type="search" placeholder="filter" aria-label="Filter the help" /></label>
@@ -782,25 +796,28 @@
       <div class="body help" id="help-body"></div>
     </dialog>
 
-    <dialog id="msg-dialog" aria-labelledby="msg-title">
+    <dialog id="msg-dialog" closedby="closerequest" aria-labelledby="msg-title">
       <div class="head">
         <h2 id="msg-title">message</h2>
         <button type="button" id="close-msg" aria-label="Close">✕</button>
       </div>
       <div class="body" id="msg-body"></div>
+      <div class="bottom" id="msg-foot"></div>
     </dialog>
 
-    <dialog id="seen-dialog" aria-labelledby="seen-title">
+    <dialog id="seen-dialog" closedby="closerequest" aria-labelledby="seen-title">
       <div class="head">
         <h2 id="seen-title">A node</h2>
         <button type="button" id="close-seen" aria-label="Close">✕</button>
       </div>
+      <nav class="tabs" role="tablist" id="seen-tabs" hidden></nav>
       <div class="body">
         <form class="form" id="seen-form" novalidate></form>
       </div>
+      <div class="bottom" id="seen-foot"></div>
     </dialog>
 
-    <dialog id="node-dialog" aria-labelledby="node-title">
+    <dialog id="node-dialog" closedby="closerequest" aria-labelledby="node-title">
       <div class="head">
         <h2 id="node-title">the node</h2>
         <button type="button" id="close-node" aria-label="Close">✕</button>
@@ -836,15 +853,18 @@
         </section>
         <section id="advanced" hidden>
           <textarea id="node-json" spellcheck="false" aria-label="The node, in its file's shape"></textarea>
-          <div class="foot">
-            <label class="check"><input type="checkbox" id="secrets" /> show secrets</label>
-            <span class="said" id="node-said"></span>
-            <span class="gap"></span>
-            <a class="button" href="/node.toml" download>download TOML</a>
-            <button type="button" id="reload-node">reload</button>
-            <button type="button" class="primary" id="apply-node">apply</button>
-          </div>
         </section>
+      </div>
+      <div class="bottom" id="node-foot">
+        <div class="part" id="settings-foot"></div>
+        <div class="part" id="advanced-foot" hidden>
+          <label class="check"><input type="checkbox" id="secrets" /> show secrets</label>
+          <span class="said" id="node-said"></span>
+          <span class="gap"></span>
+          <a class="button" href="/node.toml" download>download TOML</a>
+          <button type="button" id="reload-node">reload</button>
+          <button type="button" class="primary" id="apply-node">apply</button>
+        </div>
       </div>
     </dialog>
 
@@ -1506,6 +1526,79 @@
       // As the drawer or the window changes its width.
       new ResizeObserver(() => map?.invalidateSize()).observe($("map"));
 
+      // A dialog's foot: what is said, then its buttons, those that submit
+      // its form by its id.
+      function foot(box, status, ...buttons) {
+        box.replaceChildren(status, el("span", { className: "gap" }), ...buttons);
+      }
+      function submits(text, form, primary = true) {
+        const button = el("button", { type: "submit", className: primary ? "primary" : "", textContent: text });
+        button.setAttribute("form", form);
+        return button;
+      }
+      function closes(dialog, text = "cancel") {
+        const button = el("button", { type: "button", textContent: text });
+        button.addEventListener("click", () => $(dialog).close());
+        return button;
+      }
+
+      // Small maps in forms that have a latitude and a longitude: a click,
+      // or the mark dragged, writes them; them written moves the mark. Gone
+      // with the form they are in.
+      let minis = [];
+      function dropMinis() {
+        for (const m of minis) m.remove();
+        minis = [];
+      }
+      async function miniMap(box, lat, lon) {
+        const L = await loadLeaflet();
+        const div = el("div", { className: "mini-map", ariaLabel: "Where it is, on a map; click to move it" });
+        box.append(div, el("p", { className: "hint", textContent: "Click the map, or drag the mark, to move it." }));
+        const m = L.map(div);
+        minis.push(m);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        }).addTo(m);
+        let mark = null;
+        const write = (at) => {
+          lat.value = at.lat.toFixed(5);
+          lon.value = at.lng.toFixed(5);
+          lat.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        const put = (at) => {
+          if (mark) return mark.setLatLng(at);
+          mark = L.marker(at, { icon: L.divIcon({ className: "here-mark" }), draggable: true, keyboard: false }).addTo(m);
+          mark.on("dragend", () => write(mark.getLatLng()));
+        };
+        const at = [parseFloat(lat.value), parseFloat(lon.value)];
+        const has = at.every(Number.isFinite) && (at[0] !== 0 || at[1] !== 0);
+        m.setView(has ? at : [40.4168, -3.7038], has ? 13 : 5, { animate: false });
+        if (has) put(at);
+        m.on("click", (event) => {
+          put(event.latlng);
+          write(event.latlng);
+        });
+        const typed = () => {
+          const at = [parseFloat(lat.value), parseFloat(lon.value)];
+          if (at.every(Number.isFinite)) put(at);
+        };
+        lat.addEventListener("input", typed);
+        lon.addEventListener("input", typed);
+        // As its box changes; no more once it is gone.
+        const watch = new ResizeObserver(() => m.invalidateSize());
+        watch.observe(div);
+        m.on("unload", () => watch.disconnect());
+        return m;
+      }
+      for (const dialog of ["seen-dialog", "node-dialog"]) $(dialog).addEventListener("close", dropMinis);
+      // The latitude and longitude boxes among a form's controls, if both.
+      const placeOfControls = (controls) => {
+        const box = (key) => controls.find((c) => c.field.key === key)?.node.querySelector("input");
+        const [lat, lon] = [box("lat"), box("lon")];
+        return lat && lon ? [lat, lon] : null;
+      };
+
       // Nodes: every one the radio sees.
       let nodeSchema = null;
       let nodeList = [];
@@ -1833,8 +1926,9 @@
         form.replaceChildren(
           el("p", { className: "help", textContent: "Only the fields ticked change; names and places stay each node's own." }),
           el("div", { className: "fields bulk" }, ...rows.flatMap((r) => [r.check, r.c.node])),
-          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "apply" }), status),
         );
+        $("seen-tabs").hidden = true;
+        foot($("seen-foot"), status, closes("seen-dialog"), submits("apply", "seen-form"));
         form.onsubmit = async (event) => {
           event.preventDefault();
           const given = Object.fromEntries(
@@ -1858,6 +1952,26 @@
         drawNodes();
       }
 
+      // Which tab of a node's form each field goes in; the rest, who.
+      const GROUP_OF = {
+        hops_away: "heard",
+        via_mqtt: "heard",
+        snr: "heard",
+        route: "heard",
+        path_len: "heard",
+        favorite: "heard",
+        lat: "where",
+        lon: "where",
+        alt: "where",
+        answers: "behaves",
+        limits: "behaves",
+        admin: "behaves",
+        admin_password: "behaves",
+        guest_password: "behaves",
+        strict: "behaves",
+        missing: "behaves",
+      };
+
       // A node's form, to make one or change it.
       async function nodeForm(node) {
         nodeSchema ??= await api("/nodes/schema");
@@ -1869,10 +1983,42 @@
         const status = el("span", { className: "said" });
         const form = $("seen-form");
         $("seen-title").textContent = node ? `change ${node.long_name || node.name || node.id}` : "add a node";
-        form.replaceChildren(
-          el("div", { className: "fields" }, ...controls.map((c) => c.node)),
-          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: node ? "save" : "add" }), status),
+        // By what each says of it: who it is, how it is heard, where, how it
+        // behaves.
+        const groups = { who: [], heard: [], where: [], behaves: [] };
+        for (const c of controls) groups[GROUP_OF[c.field.key] || "who"].push(c);
+        const boxes = Object.entries(groups)
+          .filter(([, cs]) => cs.length)
+          .map(([name, cs]) => {
+            const box = el("div", { className: "fields" }, ...cs.map((c) => c.node));
+            box.dataset.group = name;
+            return box;
+          });
+        dropMinis();
+        form.replaceChildren(...boxes);
+        const tabsNav = $("seen-tabs");
+        tabsNav.replaceChildren(
+          ...boxes.map((box, at) => {
+            const button = el("button", { type: "button", role: "tab", textContent: box.dataset.group });
+            button.setAttribute("aria-selected", String(at === 0));
+            button.addEventListener("click", () => {
+              for (const other of tabsNav.children) other.setAttribute("aria-selected", String(other === button));
+              for (const b of boxes) b.hidden = b !== box;
+              for (const m of minis) m.invalidateSize();
+            });
+            return button;
+          }),
         );
+        tabsNav.hidden = boxes.length < 2;
+        boxes.forEach((box, at) => (box.hidden = at !== 0));
+        const place = placeOfControls(controls);
+        const where = boxes.find((b) => b.dataset.group === "where");
+        if (place && where) {
+          const holder = el("div", { className: "wide" });
+          where.append(holder);
+          miniMap(holder, ...place).catch(() => {});
+        }
+        foot($("seen-foot"), status, closes("seen-dialog"), submits(node ? "save" : "add", "seen-form"));
         form.onsubmit = async (event) => {
           event.preventDefault();
           const given = Object.fromEntries(controls.map((c) => [c.field.key, c.read()]).filter(([, v]) => v !== undefined && v !== ""));
@@ -2111,8 +2257,7 @@
         const controls = section.fields.map((f) => control(f, current[f.key]));
         const form = $("section-form");
         const status = el("span", { className: "said" });
-        const save = el("button", { type: "submit", className: "primary", textContent: "save" });
-        const foot = el("div", { className: "foot" }, save, status);
+        const buttons = [closes("node-dialog"), submits("save", "section-form")];
         if (section.removable) {
           const remove = el("button", { type: "button", className: "danger", textContent: "remove", disabled: !under(node, section.path) });
           remove.addEventListener("click", async () => {
@@ -2123,9 +2268,18 @@
               said(status, false, error.message);
             }
           });
-          foot.append(remove);
+          buttons.unshift(remove);
         }
-        form.replaceChildren(el("h3", { textContent: section.title }), el("div", { className: "fields" }, ...controls.map((c) => c.node)), foot);
+        dropMinis();
+        const fields = el("div", { className: "fields" }, ...controls.map((c) => c.node));
+        form.replaceChildren(el("h3", { textContent: section.title }), fields);
+        const place = placeOfControls(controls);
+        if (place) {
+          const holder = el("div", { className: "wide" });
+          fields.append(holder);
+          miniMap(holder, ...place).catch(() => {});
+        }
+        foot($("settings-foot"), status, ...buttons);
         form.onsubmit = async (event) => {
           event.preventDefault();
           const values = Object.fromEntries(controls.map((c) => [c.field.key, c.read()]).filter(([, v]) => v !== undefined));
@@ -2252,9 +2406,12 @@
         $("node-said").textContent = "";
       }
 
-      const showNodeTab = tabs($("node-tabs"), (name) =>
-        (name === "channels" ? loadChannels() : name === "advanced" ? loadNode() : loadSettings()).catch(() => {}),
-      );
+      const showNodeTab = tabs($("node-tabs"), (name) => {
+        // Each tab its own foot: the channels have their buttons each.
+        $("settings-foot").hidden = name !== "settings";
+        $("advanced-foot").hidden = name !== "advanced";
+        (name === "channels" ? loadChannels() : name === "advanced" ? loadNode() : loadSettings()).catch(() => {});
+      });
       function openNode() {
         $("node-dialog").showModal();
         showNodeTab("settings");
@@ -2387,7 +2544,7 @@
           }
         });
         actions.append(el("span", { className: "gap" }), copied, copy);
-        body.append(actions);
+        $("msg-foot").replaceChildren(...actions.childNodes);
         $("msg-dialog").showModal();
       }
 
@@ -2706,8 +2863,9 @@
         }
         form.replaceChildren(
           el("div", { className: "fields" }, el("label", { className: "wide" }, "with a node, directly", pick)),
-          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "open" })),
         );
+        $("seen-tabs").hidden = true;
+        foot($("seen-foot"), el("span"), closes("seen-dialog"), submits("open", "seen-form"));
         form.onsubmit = async (event) => {
           event.preventDefault();
           const id = pick.value;

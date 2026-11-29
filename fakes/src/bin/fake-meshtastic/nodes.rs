@@ -382,7 +382,10 @@ fn number_for(radio: &Radio, given: &Given) -> Result<u32, String> {
             }
             Ok(num)
         }
-        None => Ok((MADE..)
+        // Spread over the three bytes its colour comes from, as a real
+        // node's number is: an odd number times a count, one to one.
+        None => Ok((0u32..)
+            .map(|k| MADE | (k.wrapping_mul(0x009e_3779).wrapping_add(0x003c_5a3c) & 0x00ff_ffff))
             .find(|num| !taken(radio, *num) && !radio.removed.contains(num))
             .unwrap_or(MADE)),
     }

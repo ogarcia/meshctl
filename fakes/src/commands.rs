@@ -59,7 +59,7 @@ const COMMANDS: &[Command] = &[
         what: "the nodes it sees: changes those picked (only the fields given; null takes one away; \
                route= by names, by commas), makes one, forgets or lists them",
         examples: &[
-            "node C0* answers=always",
+            "node Ana* answers=always",
             "node role:ROUTER hops_away=2",
             "node NBR route=HILL,C001",
             "node add long_name=Ana short_name=ANA hops_away=1",
@@ -106,7 +106,7 @@ const COMMANDS: &[Command] = &[
 ];
 
 /// How nodes are picked, as `node` takes them.
-const PICKED: &str = "<nodes>: a node by its id, short name or name; a glob (C0*); \
+const PICKED: &str = "<nodes>: a node by its id, short name or name; a glob (Ana*); \
                       a field:value (role:ROUTER, origin:crowd); or * for all";
 
 /// A way for a line to go on.

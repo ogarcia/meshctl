@@ -107,7 +107,9 @@ pub fn crowd(count: u32) -> Vec<pb::NodeInfo> {
     let heard_now = now();
     (0..count.min(MOST))
         .map(|i| {
-            let num = FIRST + i;
+            // Spread over the three bytes its colour comes from: an odd
+            // number times its place, one to one, never two alike.
+            let num = FIRST | (i.wrapping_mul(0x009e_3779).wrapping_add(0x005a_c35a) & 0x00ff_ffff);
             let name = NAMES[i as usize % NAMES.len()];
             let at = PLACES[(i as usize / NAMES.len()) % PLACES.len()];
             let role = ROLES[mix(i, 6) as usize % ROLES.len()];
@@ -127,7 +129,13 @@ pub fn crowd(count: u32) -> Vec<pb::NodeInfo> {
                 user: Some(pb::User {
                     id: format!("!{num:08x}"),
                     long_name: format!("{name} {at} {i}"),
-                    short_name: format!("C{:03}", i % 1_000),
+                    // Its name's initials and its place, as one would pick.
+                    short_name: format!(
+                        "{}{}{:02}",
+                        name.chars().next().unwrap_or('N'),
+                        at.chars().next().unwrap_or('N'),
+                        i % 100
+                    ),
                     hw_model: MODELS[mix(i, 10) as usize % MODELS.len()] as i32,
                     role: role as i32,
                     // Made up, as all of it: no private key goes with it.

@@ -339,12 +339,12 @@ struct Did {
 ///
 /// `run` and a scenario and what it takes, in order (`run chat 1`), one of
 /// the radio's own commands (`crowd 60`), or a command: `say #1 as HOP1
-/// hello`, `reply #1 as HOP1 I read you`, `react #1 👍 as HOP1`; `node C0*
+/// hello`, `reply #1 as HOP1 I read you`, `react #1 👍 as HOP1`; `node Ana*
 /// answers=always`, `node add long_name=Ana short_name=ANA`, `node forget
 /// origin:crowd`, `node list`; `radio name "New node" NN`, `radio pos 43.36
 /// -8.41`, `radio battery=55 config.lora.hopLimit=5`; `clear #1`, `undo 3`,
 /// `help`. A conversation is `#slot`, `#channel` or `@node`; nodes are
-/// picked by id, short name or name, a glob (`C0*`), a `field:value`
+/// picked by id, short name or name, a glob (`Ana*`), a `field:value`
 /// (`role:ROUTER`) or `*`; what has spaces goes in quotes. `GET /commands`
 /// has them all.
 #[utoipa::path(post, path = "/command", tag = "commands", request_body = Line,

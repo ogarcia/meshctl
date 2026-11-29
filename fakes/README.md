@@ -45,7 +45,7 @@ any went wrong.
 
 ```sh
 fake-meshtastic do run chat 1
-fake-meshtastic do node 'C0*' answers=always
+fake-meshtastic do node 'Ana*' answers=always
 printf 'crowd 50\nrun dms\n' | fake-meshtastic do
 ```
 
@@ -60,17 +60,17 @@ Enter doing the one gone to, `help` a dialog with every command, scenario
 and key; its sections on keys 1 to 5, folded to their keys or not as one
 leaves them; the system's theme, or light or dark as picked; and what it
 says as it goes in a drawer beside, on its key (`` ` ``). In them: what
-can be done, the scenarios as forms, those set up to undo, the radio's
-own commands as forms, and every other command with lines to give the
-command line; the nodes it sees, to make, change or forget, many at once,
-picked as in a file manager (a tap each on a phone); its conversations, as
-lines of a log, days apart, a line opened for all known of it, to write in
-as its nodes, reply and react (Ctrl+K finds one, Alt and the arrows go to
-the next); how the radio is, who it is and
-where, on a map, to change; and, under *node*, the node it is: a form for
-each section of its settings, its channels (and, on Meshtastic, their
-link), and its file as JSON for what the forms do not hold. The map is
-meshctl's Leaflet, its tiles OpenStreetMap's.
+can be done, the scenarios as forms, those set up to undo, the radio's own
+commands as forms, and every other command with lines to give the command
+line; the nodes it sees, to make, change (a form by tabs, a map for where)
+or forget, many at once, picked as in a file manager (a tap each on a
+phone); its conversations, as lines of a log, days apart, a line opened
+for all known of it, to write in as its nodes, reply and react (Ctrl+K
+finds one, Alt and the arrows go to the next); how the radio is, who it is
+and where, on a map, to change; and, under *node*, the node it is: a form
+for each section of its settings (a map for its place), its channels (and,
+on Meshtastic, their link), and its file as JSON for what the forms do not
+hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
 
 - **`/scenarios`** lists what the radio can have set up, each scenario with
   what it takes, by name, in order, what it sets up and whether it can be
@@ -90,14 +90,14 @@ meshctl's Leaflet, its tiles OpenStreetMap's.
   name; `at=-3d` before what is said, heard so long ago; on MeshCore,
   `via=REP1,REP2`, the repeaters it is heard passing through), `reply #1 as HOP1 I read you` and `react #1 👍 as HOP1` (to the
   last message there); `node` for
-  the nodes it sees: `node C0* answers=always` (only the fields given, as
+  the nodes it sees: `node Ana* answers=always` (only the fields given, as
   `PATCH /nodes/{id}`; `route=NBR,HILL` by their names), `node add
   long_name=Ana short_name=ANA`, `node forget origin:crowd`, `node list
   role:ROUTER`; `radio` for the node it is: `radio name "New node" NN`,
   `radio pos 43.36 -8.41 [alt]`, `radio battery=55` (how it goes, as
   `/radio/schema` says; `null`, left to wander) or `radio
   config.lora.hopLimit=5` (any of its file, by its path), the two mixed if
-  wished; `clear #1`, `undo [run]` and `help`. Nodes are picked by id, short name or name, a glob (`C0*`), a
+  wished; `clear #1`, `undo [run]` and `help`. Nodes are picked by id, short name or name, a glob (`Ana*`), a
   `field:value` or `*`; a value is JSON if it reads as such, the word if
   not; what has spaces goes in quotes. It answers what it did, or why
   not. `GET /commands` says every command, with what it takes or lines
