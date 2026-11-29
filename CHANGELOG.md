@@ -3,6 +3,12 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.11.2 (2026-11-29)
+
+- An automatic reply that reacts and answers sends its text 5 s after its
+  reaction: sent right behind it, the text was lost through a relay still
+  repeating the reaction ([#4](https://github.com/ogarcia/meshctl/issues/4)).
+
 ## 0.11.1 (2026-11-28)
 
 - On a phone, the notifications' sample without the text is as wide as the
