@@ -192,13 +192,20 @@ impl Fake for Api {
                 "fixed": radio.fixed.is_some(),
             })
         });
+        let unheard = radio
+            .contacts
+            .keys()
+            .filter(|num| !radio.removed.contains(num))
+            .count();
         json!({
             "node": format!("!{ME:08x}"),
             "name": radio.owner.long_name,
             "short_name": radio.owner.short_name,
             "position": position,
-            "nodes": radio.nodes.len(),
-            "contacts": radio.contacts.len(),
+            // All it has, as /nodes lists them; of them, those it knows by
+            // a contact a client added alone, never heard.
+            "nodes": radio.nodes.iter().filter(|p| !radio.removed.contains(&p.num())).count() + unheard,
+            "unheard": unheard,
             "favorites": radio.favorites.len(),
             "battery": radio.metrics.battery,
             "channel_utilization": hundredths(radio.metrics.channel),

@@ -498,6 +498,10 @@
       .fields .slider input[type="number"] { color: var(--text); }
       .fields .slider .name { grid-column: 1 / -1; }
       .fields .slider input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--accent); }
+      /* Its thumb ringed when the keys reach it, not a box round it all. */
+      .fields .slider input[type="range"]:focus { outline: none; }
+      .fields .slider input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
+      .fields .slider input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
       .fields .slider input:disabled { opacity: 0.4; }
       .fields .slider .unset { grid-column: 1 / -1; display: flex; flex-direction: row; justify-self: start; align-items: center; gap: 6px; color: var(--muted); }
       .fields .slider .unset input { width: auto; flex: none; }
@@ -653,7 +657,7 @@
               <option value="">every node</option>
               <option value="made">made here</option>
               <option value="crowd">the crowd's</option>
-              <option value="contact">a client's contacts</option>
+              <option value="added">added, not heard</option>
             </select>
             <span class="said" id="nodes-said"></span>
             <span class="gap"></span>
@@ -1088,7 +1092,8 @@
         $("count-nodes").textContent = radio.nodes ?? radio.contacts ?? "";
         if ($("state").hidden) return;
         drawTiles(radio);
-        // What of how it goes can be changed, as a form, once.
+        // What of how it goes can be changed, as a form: made each time the
+        // view is shown, so that what was moved and not saved goes.
         const form = $("radio-form");
         if (!form.dataset.made) {
           form.dataset.made = "yes";
@@ -1132,8 +1137,8 @@
           return box;
         };
         const tiles = [tile("clients", radio.clients, { ok: radio.clients > 0 })];
-        for (const key of ["nodes", "contacts", "favorites", "queued"]) {
-          if (typeof radio[key] === "number") tiles.push(tile(key, radio[key]));
+        for (const key of ["nodes", "unheard", "contacts", "favorites", "queued"]) {
+          if (typeof radio[key] === "number") tiles.push(tile(key === "unheard" ? "not heard" : key, radio[key]));
         }
         if (typeof radio.battery_mv === "number") {
           const mv = radio.battery_mv;
@@ -2142,7 +2147,7 @@
       async function senders(kind) {
         if (kind !== "channel") return null;
         const nodes = await api("/nodes");
-        return nodes.filter((n) => n.origin !== "contact").map((n) => ({ id: n.id, name: n.long_name || n.name || n.id }));
+        return nodes.filter((n) => n.origin !== "added").map((n) => ({ id: n.id, name: n.long_name || n.name || n.id }));
       }
 
       async function showChat(id, title, kind, keep = false) {
@@ -2346,7 +2351,7 @@
         const form = $("seen-form");
         $("seen-title").textContent = "start a conversation";
         const pick = el("select", { ariaLabel: "With" });
-        for (const n of nodes.filter((n) => n.origin !== "contact")) {
+        for (const n of nodes.filter((n) => n.origin !== "added")) {
           const label = n.long_name || n.name || n.id;
           pick.append(el("option", { value: `node-${n.id}`, textContent: label }));
         }
@@ -2405,7 +2410,10 @@
       const showSection = tabs($("tabs"), (name) => {
         section = name;
         kept.set("section", name);
-        if (name === "state") loadState().then(placeForms).catch(() => {});
+        if (name === "state") {
+          delete $("radio-form").dataset.made;
+          loadState().then(placeForms).catch(() => {});
+        }
         if (name === "nodes-tab") loadNodes().catch(() => {});
         if (name === "chats-tab") loadChats().catch(() => {});
         if (name === "events") {

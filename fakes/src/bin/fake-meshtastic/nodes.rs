@@ -284,7 +284,7 @@ pub fn all(radio: &Radio) -> Vec<Value> {
                     user: Some(user.clone()),
                     ..Default::default()
                 };
-                shown(radio, None, &info, "contact")
+                shown(radio, None, &info, "added")
             }),
     );
     out
