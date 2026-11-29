@@ -60,6 +60,8 @@ pub struct Radio {
     /// The nodes it sees, each with how it behaves: those made, and the
     /// crowd's.
     pub nodes: Vec<Peer>,
+    /// Its conversations, as it goes.
+    pub chats: meshctl_fakes::chats::Chats,
     /// The firmware it says it runs.
     pub firmware: String,
     /// Its canned messages, split by `|`.
@@ -196,6 +198,7 @@ impl Radio {
             told: None,
             contacts: BTreeMap::new(),
             nodes: crate::behaviour::defaults(),
+            chats: meshctl_fakes::chats::Chats::default(),
             firmware: "0.0.0.fake".into(),
             canned_messages: String::new(),
             ringtone: String::new(),

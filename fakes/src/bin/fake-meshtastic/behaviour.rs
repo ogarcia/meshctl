@@ -479,6 +479,26 @@ impl Radio {
         if data.portnum == PortNum::TextMessageApp as i32 && data.emoji == 0 {
             self.last_text = Some(packet.id);
         }
+        // A text a client sends, kept in its conversation as sent.
+        if data.portnum == PortNum::TextMessageApp as i32 {
+            let chat = if packet.to == BROADCAST {
+                meshctl_fakes::chats::channel(packet.channel)
+            } else {
+                meshctl_fakes::chats::node(&format!("!{:08x}", packet.to))
+            };
+            let message = meshctl_fakes::chats::ChatMessage {
+                id: packet.id,
+                at: now(),
+                from: "radio".into(),
+                name: self.owner.long_name.clone(),
+                text: String::from_utf8_lossy(&data.payload).into_owned(),
+                reply_to: (data.reply_id != 0).then_some(data.reply_id),
+                emoji: data.emoji != 0,
+                outgoing: true,
+                status: Some("sent".into()),
+            };
+            self.chats.keep(&chat, message);
+        }
         let acked = data.portnum == PortNum::TextMessageApp as i32
             || ((data.portnum == PortNum::PositionApp as i32
                 || data.portnum == PortNum::WaypointApp as i32)
@@ -515,6 +535,14 @@ impl Radio {
             let mut ack = self.reply(packet, PortNum::RoutingApp, routing.encode_to_vec(), 6.0);
             if !reached_node {
                 ack.from = ME;
+            }
+            if data.portnum == PortNum::TextMessageApp as i32 {
+                let status = if error == pb::routing::Error::None {
+                    "delivered"
+                } else {
+                    "failed"
+                };
+                self.chats.mark(packet.id, status);
             }
             meshctl_fakes::say!(
                 "text to !{:08x}: {error:?} in {} ms",

@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+//! The conversations a radio takes part in, as it goes: one for each
+//! channel, by its slot, and one for each node it has written to or heard
+//! from directly. What its nodes say and what its clients send, kept while
+//! it runs, and gone with it: nothing of it is in its file.
+
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+/// The most a conversation keeps: the oldest go first.
+const MOST: usize = 500;
+
+/// A message, as a conversation keeps it.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ChatMessage {
+    /// Its id: a Meshtastic radio's, its packet's.
+    pub id: u32,
+    /// When, in seconds since the epoch.
+    pub at: u32,
+    /// Who: a node's id, `radio` for its own, or, on a MeshCore channel,
+    /// whoever's name it came under.
+    pub from: String,
+    /// Who, as they are called.
+    pub name: String,
+    pub text: String,
+    /// The message it answers, by its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<u32>,
+    /// Whether it is a reaction, its text an emoji.
+    pub emoji: bool,
+    /// Whether the radio's clients sent it.
+    pub outgoing: bool,
+    /// What became of one sent: `sent`, `delivered`, or `failed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+/// A conversation's id: `channel-2`, or `node-` and the node's id.
+pub fn channel(slot: u32) -> String {
+    format!("channel-{slot}")
+}
+
+pub fn node(id: &str) -> String {
+    format!("node-{id}")
+}
+
+/// What a conversation's id names.
+pub enum Named<'a> {
+    Channel(u32),
+    Node(&'a str),
+}
+
+pub fn named(chat: &str) -> Option<Named<'_>> {
+    if let Some(slot) = chat.strip_prefix("channel-") {
+        return slot.parse().ok().filter(|s| *s < 8).map(Named::Channel);
+    }
+    chat.strip_prefix("node-")
+        .filter(|id| !id.is_empty())
+        .map(Named::Node)
+}
+
+/// A conversation as the API shows it: its id, what it is, what it is
+/// called, and its messages, or only its last and how many.
+pub fn shown(chat: &str, title: &str, messages: &[ChatMessage], whole: bool) -> serde_json::Value {
+    let kind = if chat.starts_with("channel-") {
+        "channel"
+    } else {
+        "node"
+    };
+    let mut out = serde_json::json!({
+        "id": chat,
+        "kind": kind,
+        "title": title,
+        "count": messages.len(),
+        "last": messages.last(),
+    });
+    if whole {
+        out["messages"] = serde_json::to_value(messages).unwrap_or_default();
+    }
+    out
+}
+
+/// What is said in a conversation, as the API is given it.
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Saying {
+    /// Who says it: a node's id. In a direct conversation, its node, if
+    /// left out; on a MeshCore channel, a contact, or `name` instead.
+    pub from: Option<String>,
+    /// On a MeshCore channel, the name it comes under, for one not kept.
+    pub name: Option<String>,
+    pub text: String,
+    /// The message it answers, by its id.
+    pub reply_to: Option<u32>,
+    /// Whether it is a reaction to `reply_to`, `text` its emoji.
+    #[serde(default)]
+    pub emoji: bool,
+}
+
+/// Every conversation a radio has had since it started.
+#[derive(Debug, Default)]
+pub struct Chats {
+    kept: BTreeMap<String, Vec<ChatMessage>>,
+    next: u32,
+}
+
+impl Chats {
+    /// A message's id, where it has none of its own.
+    pub fn fresh_id(&mut self) -> u32 {
+        self.next = self.next.wrapping_add(1);
+        0x4300_0000 | (self.next & 0x00ff_ffff)
+    }
+
+    /// Keeps a message in a conversation, said too.
+    pub fn keep(&mut self, chat: &str, message: ChatMessage) {
+        crate::say!(
+            "chat {chat}: {} {}{}",
+            message.name,
+            message.text,
+            if message.outgoing { " (sent)" } else { "" }
+        );
+        let messages = self.kept.entry(chat.to_owned()).or_default();
+        messages.push(message);
+        if messages.len() > MOST {
+            messages.remove(0);
+        }
+    }
+
+    /// What became of a message sent, by its id, wherever it is.
+    pub fn mark(&mut self, id: u32, status: &str) {
+        for messages in self.kept.values_mut() {
+            if let Some(message) = messages.iter_mut().find(|m| m.id == id && m.outgoing) {
+                message.status = Some(status.to_owned());
+                return;
+            }
+        }
+    }
+
+    /// A message by its id, wherever it is.
+    pub fn find(&self, id: u32) -> Option<&ChatMessage> {
+        self.kept.values().flatten().find(|m| m.id == id)
+    }
+
+    /// The conversations, the latest first: each its id, and its messages.
+    pub fn all(&self) -> Vec<(&String, &Vec<ChatMessage>)> {
+        let mut all: Vec<_> = self.kept.iter().filter(|(_, m)| !m.is_empty()).collect();
+        all.sort_by_key(|(_, messages)| std::cmp::Reverse(messages.last().map(|m| m.at)));
+        all
+    }
+
+    /// A conversation's messages.
+    pub fn get(&self, chat: &str) -> Option<&Vec<ChatMessage>> {
+        self.kept.get(chat)
+    }
+
+    /// Forgets a conversation; whether there was one.
+    pub fn forget(&mut self, chat: &str) -> bool {
+        self.kept.remove(chat).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(id: u32, at: u32, outgoing: bool) -> ChatMessage {
+        ChatMessage {
+            id,
+            at,
+            from: "radio".into(),
+            name: "Radio".into(),
+            text: "hola".into(),
+            reply_to: None,
+            emoji: false,
+            outgoing,
+            status: outgoing.then(|| "sent".into()),
+        }
+    }
+
+    #[test]
+    fn conversations_keep_what_is_said_latest_first() {
+        let mut chats = Chats::default();
+        chats.keep(&channel(0), said(1, 10, false));
+        chats.keep(&node("!0badcafe"), said(2, 20, true));
+        let all = chats.all();
+        assert_eq!(all[0].0, "node-!0badcafe");
+        chats.mark(2, "delivered");
+        assert_eq!(chats.find(2).unwrap().status.as_deref(), Some("delivered"));
+        assert!(chats.forget("channel-0"));
+        assert!(!chats.forget("channel-0"));
+        assert!(matches!(named("channel-3"), Some(Named::Channel(3))));
+        assert!(matches!(
+            named("node-!0badcafe"),
+            Some(Named::Node("!0badcafe"))
+        ));
+        assert!(named("channel-9").is_none());
+        assert!(named("table-1").is_none());
+    }
+
+    #[test]
+    fn a_conversation_keeps_so_many() {
+        let mut chats = Chats::default();
+        for at in 0..(MOST as u32 + 10) {
+            chats.keep("channel-0", said(at, at, false));
+        }
+        let kept = chats.get("channel-0").unwrap();
+        assert_eq!(kept.len(), MOST);
+        assert_eq!(kept[0].at, 10);
+    }
+}

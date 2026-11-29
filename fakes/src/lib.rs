@@ -7,6 +7,7 @@
 
 pub mod actions;
 pub mod api;
+pub mod chats;
 
 use serde::de::DeserializeOwned;
 use std::error::Error;

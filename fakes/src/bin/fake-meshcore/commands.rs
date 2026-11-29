@@ -70,6 +70,26 @@ pub fn answer(
             let mut sent = vec![0x06, 0];
             sent.extend(tag);
             sent.extend(8_000u32.to_le_bytes());
+            // Kept in its conversation: delivered to one that answers, as
+            // its acknowledgement comes; a room's, if it takes it.
+            {
+                let taken =
+                    to.ways.answers && (to.kind != 3 || to.ways.login.is_some_and(|acl| acl >= 2));
+                let id = radio.chats.fresh_id();
+                let message = meshctl_fakes::chats::ChatMessage {
+                    id,
+                    at: now(),
+                    from: "radio".into(),
+                    name: radio.name.clone(),
+                    text: String::from_utf8_lossy(data.get(12..).unwrap_or_default()).into_owned(),
+                    reply_to: None,
+                    emoji: false,
+                    outgoing: true,
+                    status: Some(if taken { "delivered" } else { "sent" }.into()),
+                };
+                let chat = meshctl_fakes::chats::node(&crate::file::hex(&to.key));
+                radio.chats.keep(&chat, message);
+            }
             // To a room: a post, taken and acknowledged only from one let in
             // to write; from any other, not even acknowledged.
             if to.kind == 3 {
@@ -440,6 +460,21 @@ pub fn answer(
                 let text = String::from_utf8_lossy(text).into_owned();
                 let name = radio.name.clone();
                 radio.said.insert(slot, (name.clone(), text.clone(), at));
+                let id = radio.chats.fresh_id();
+                let message = meshctl_fakes::chats::ChatMessage {
+                    id,
+                    at: now(),
+                    from: "radio".into(),
+                    name: name.clone(),
+                    text: text.clone(),
+                    reply_to: None,
+                    emoji: false,
+                    outgoing: true,
+                    status: Some("sent".into()),
+                };
+                radio
+                    .chats
+                    .keep(&meshctl_fakes::chats::channel(u32::from(slot)), message);
                 if let (true, Some((_, secret))) =
                     (radio.echoes, radio.channels.get(usize::from(slot)))
                 {

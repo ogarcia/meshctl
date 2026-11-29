@@ -70,6 +70,19 @@ pub trait Fake: Send + Sync + 'static {
     fn change_node(&self, id: &str, given: Value) -> Result<(), Refusal>;
     /// Forgets a node.
     fn remove_node(&self, id: &str) -> Result<(), Refusal>;
+    /// Its conversations, the latest first, each with its last message.
+    fn chats(&self) -> Vec<Value>;
+    /// A conversation, with its messages.
+    fn chat(&self, chat: &str) -> Option<Value>;
+    /// Has a node say something in a conversation, heard by the radio as it
+    /// would be; one not had before begins with it.
+    fn say(
+        &self,
+        chat: &str,
+        saying: crate::chats::Saying,
+    ) -> Result<crate::chats::ChatMessage, Refusal>;
+    /// Forgets a conversation; whether there was one.
+    fn forget_chat(&self, chat: &str) -> bool;
 }
 
 type Shared = Arc<dyn Fake>;
@@ -649,6 +662,76 @@ async fn clear_channel(State(fake): State<Shared>, Path(slot): Path<u8>) -> Resp
     changed(fake.clear_channel(slot))
 }
 
+/// Its conversations
+///
+/// One for each channel, `channel-` and its slot, and one for each node it
+/// has written to or heard from directly, `node-` and its id; the latest
+/// first, each with its last message and how many it has. Kept while the
+/// radio runs, and gone with it.
+#[utoipa::path(get, path = "/chats", tag = "chats",
+    responses((status = 200, body = Vec<Object>)))]
+async fn chats(State(fake): State<Shared>) -> Json<Vec<Value>> {
+    Json(fake.chats())
+}
+
+/// A conversation
+#[utoipa::path(get, path = "/chats/{chat}", tag = "chats",
+    params(("chat" = String, Path, description = "Its id: `channel-2`, `node-` and a node's id")),
+    responses(
+        (status = 200, body = Object),
+        (status = 404, description = "No such conversation", body = Error),
+    ))]
+async fn chat(State(fake): State<Shared>, Path(chat): Path<String>) -> Response {
+    match fake.chat(&chat) {
+        Some(chat) => Json(chat).into_response(),
+        None => refused(StatusCode::NOT_FOUND, format!("no conversation {chat}")),
+    }
+}
+
+/// Says something in a conversation
+///
+/// A node says it, heard by the radio as it would be, and passed on to its
+/// clients: on a channel, whoever is given; in a direct conversation, its
+/// node. One not had before begins with it. A reaction is an emoji in
+/// answer to a message.
+#[utoipa::path(post, path = "/chats/{chat}/messages", tag = "chats",
+    params(("chat" = String, Path, description = "Its id: `channel-2`, `node-` and a node's id")),
+    request_body = crate::chats::Saying,
+    responses(
+        (status = 201, body = crate::chats::ChatMessage),
+        (status = 404, description = "No such channel or node", body = Error),
+        (status = 422, description = "Not what can be said, as said", body = Error),
+    ))]
+async fn say(
+    State(fake): State<Shared>,
+    Path(chat): Path<String>,
+    Json(saying): Json<crate::chats::Saying>,
+) -> Response {
+    match fake.say(&chat, saying) {
+        Ok(message) => (StatusCode::CREATED, Json(message)).into_response(),
+        Err(refusal) => refusal.answer(),
+    }
+}
+
+/// Forgets a conversation
+///
+/// Only the radio's record of it: its clients keep theirs, as a real
+/// radio's do.
+#[utoipa::path(delete, path = "/chats/{chat}", tag = "chats",
+    params(("chat" = String, Path, description = "Its id")),
+    responses(
+        (status = 204, description = "Forgotten"),
+        (status = 404, description = "No such conversation", body = Error),
+    ))]
+async fn forget_chat(State(fake): State<Shared>, Path(chat): Path<String>) -> Response {
+    if fake.forget_chat(&chat) {
+        crate::say!("chat {chat} forgotten through the API");
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        refused(StatusCode::NOT_FOUND, format!("no conversation {chat}"))
+    }
+}
+
 #[derive(OpenApi)]
 #[openapi(
     info(
@@ -662,6 +745,7 @@ async fn clear_channel(State(fake): State<Shared>, Path(slot): Path<u8>) -> Resp
         (name = "events", description = "What it says as it goes"),
         (name = "node", description = "The node it is, as its file says it"),
         (name = "nodes", description = "The nodes it sees"),
+        (name = "chats", description = "Its conversations, as it goes"),
         (name = "state", description = "How it is now"),
     )
 )]
@@ -702,6 +786,9 @@ pub fn router(fake: Shared) -> Router {
             patch_seen_node,
             remove_node
         ))
+        .routes(routes!(chats))
+        .routes(routes!(chat, forget_chat))
+        .routes(routes!(say))
         .routes(routes!(node, patch_node, put_node))
         .routes(routes!(node_toml))
         .routes(routes!(schema))

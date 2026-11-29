@@ -147,6 +147,37 @@
       #nodes:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
       .fields.bulk { grid-template-columns: auto minmax(0, 1fr); align-items: end; }
       .fields.bulk > label.check { flex-direction: row; align-items: center; gap: 6px; align-self: center; color: var(--muted); font-size: 12px; }
+      .chats { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+      .chat-list .bar { margin-bottom: 8px; }
+      .chat-items { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow-y: auto; padding: 2px; }
+      .chat-items:focus { outline: none; }
+      .chat-item { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; }
+      .chat-item .top { display: flex; gap: 8px; align-items: baseline; }
+      .chat-item .top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .chat-item small { color: var(--muted); font-size: 12px; }
+      .chat-item .last { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .chat-item.picked { border-color: var(--accent); background: var(--accent-soft); }
+      .chat-item.focused { box-shadow: inset 3px 0 0 var(--accent); }
+      .chat-pane { background: var(--card); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; min-height: 60vh; max-height: 75vh; }
+      .chat-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+      .chat-head h3 { margin: 0; flex: 1; font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
+      .chat-head small { color: var(--muted); }
+      .chat-head .back { display: none; }
+      .messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+      .bubble { max-width: 75%; align-self: flex-start; background: var(--soft); border-radius: 12px; padding: 6px 10px; }
+      .bubble.out { align-self: flex-end; background: var(--accent-soft); }
+      .bubble .who { font-size: 12px; font-weight: 600; color: var(--accent); }
+      .bubble .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .bubble .meta { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 11px; margin-top: 2px; }
+      .bubble .meta button { padding: 0 6px; font-size: 11px; border-radius: 6px; }
+      .bubble .quote { border-left: 3px solid var(--border); padding-left: 6px; color: var(--muted); font-size: 12px; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .reaction { align-self: flex-start; font-size: 12px; color: var(--muted); }
+      .reaction.out { align-self: flex-end; }
+      .composer { border-top: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+      .composer .row { display: flex; gap: 8px; align-items: center; }
+      .composer .row select, .composer .row input.sender-name { width: auto; max-width: 50%; }
+      .composer .replying { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+      .composer .replying button { padding: 0 6px; font-size: 11px; }
       .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
       .node-card { display: flex; flex-direction: column; gap: 6px; }
       .node-card .top { display: flex; align-items: baseline; gap: 8px; }
@@ -248,6 +279,15 @@
         main { padding: 12px; }
         .action .args { grid-template-columns: minmax(0, 1fr); }
         .split { grid-template-columns: minmax(0, 1fr); }
+        .chats { grid-template-columns: minmax(0, 1fr); }
+        .chats.open .chat-list { display: none; }
+        .chats:not(.open) .chat-pane { display: none; }
+        .chat-head .back { display: inline-block; }
+        .chat-pane { max-height: none; min-height: 70vh; }
+        .bubble { max-width: 88%; }
+        .composer .row { flex-wrap: wrap; }
+        .composer .row select, .composer .row input.sender-name { flex: 1 1 40%; max-width: none; }
+        .composer .row input.text { flex: 1 1 60%; }
         .sections { display: none; }
         #section-pick { display: block; }
         .fields { grid-template-columns: minmax(0, 1fr); }
@@ -265,6 +305,7 @@
     <nav class="tabs" role="tablist" id="tabs">
       <button role="tab" data-tab="actions" aria-selected="true">Actions</button>
       <button role="tab" data-tab="nodes-tab" aria-selected="false">Nodes</button>
+      <button role="tab" data-tab="chats-tab" aria-selected="false">Chats</button>
       <button role="tab" data-tab="state" aria-selected="false">State</button>
       <button role="tab" data-tab="events" aria-selected="false">Events<span class="chip count" id="unseen" hidden></span></button>
     </nav>
@@ -295,6 +336,26 @@
         </div>
         <div class="table" id="nodes"></div>
         <p class="hint" id="node-hint"></p>
+      </section>
+      <section id="chats-tab" hidden>
+        <div class="chats">
+          <div class="chat-list">
+            <div class="bar">
+              <button type="button" class="primary" id="new-chat">New chat</button>
+              <span class="gap"></span>
+              <span class="said" id="chats-said"></span>
+            </div>
+            <div class="selbar idle" id="chat-selbar">
+              <b id="chat-picked">Nothing picked</b>
+              <button type="button" class="danger" id="chat-forget" disabled>Forget</button>
+              <button type="button" id="chat-clear" disabled>Clear</button>
+            </div>
+            <div class="chat-items" id="chat-items"></div>
+          </div>
+          <div class="chat-pane" id="chat-pane">
+            <p class="empty">Pick a conversation, or start one.</p>
+          </div>
+        </div>
       </section>
       <section id="state" hidden>
         <dl class="state" id="radio"></dl>
@@ -526,7 +587,7 @@
       // the one there; Ctrl+A, every one shown; Escape, none; Enter or a
       // double click opens one. On a small screen, a tap picks or lets go.
       // For any list to come.
-      function picker({ box, idOf, canPick, onChange, onOpen }) {
+      function picker({ box, idOf, canPick, onChange, onOpen, tapOpens = false }) {
         let items = [];
         let picked = new Set();
         let anchor = null;
@@ -612,7 +673,8 @@
               return;
             }
             node.addEventListener("click", (event) => {
-              if (narrow.matches) choose(index, "toggle");
+              if (narrow.matches && tapOpens) onOpen?.(item);
+              else if (narrow.matches) choose(index, "toggle");
               else choose(index, event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : "only");
               box.focus({ preventScroll: true });
             });
@@ -845,6 +907,7 @@
             $("unseen").textContent = unseen;
           }
           if (/^client|action: (crowd|drop|fill)|node changed/.test(said.text)) loadState().catch(() => {});
+          if (!$("chats-tab").hidden && /^chat /.test(said.text)) loadChats().catch(() => {});
           if (!$("nodes-tab").hidden && /^node |action: (crowd|advert|dms)|forgotten|contact/.test(said.text)) loadNodes().catch(() => {});
         };
       }
@@ -1117,6 +1180,239 @@
         }
       });
 
+
+      // Chats: the radio's conversations, one open at a time, written in as
+      // its nodes.
+      let chatList = [];
+      let openChat = null;
+      let chatSchema = null;
+      let replying = null;
+      const REACTIONS = ["👍", "❤️", "😂", "😮", "🙏", "👋"];
+      const timeOf = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+      const chatPicker = picker({
+        box: $("chat-items"),
+        idOf: (c) => c.id,
+        canPick: () => true,
+        tapOpens: true,
+        onChange: (ids) => {
+          $("chat-selbar").classList.toggle("idle", !ids.length);
+          $("chat-picked").textContent = ids.length ? `${ids.length} picked` : "Nothing picked";
+          $("chat-forget").disabled = $("chat-clear").disabled = !ids.length;
+          // One picked, on a wide screen: open.
+          if (ids.length === 1 && !narrow.matches && ids[0] !== openChat?.id) {
+            const chat = chatList.find((c) => c.id === ids[0]);
+            if (chat) showChat(chat.id, chat.title, chat.kind).catch(() => {});
+          }
+        },
+        onOpen: (c) => showChat(c.id, c.title, c.kind).catch(() => {}),
+      });
+
+      async function loadChats() {
+        chatList = await api("/chats");
+        const box = $("chat-items");
+        $("chats-said").className = "said";
+        $("chats-said").textContent = `${chatList.length} conversation${chatList.length === 1 ? "" : "s"}`;
+        chatPicker.show(chatList);
+        if (!chatList.length) {
+          box.replaceChildren(el("p", { className: "empty", textContent: "No conversations yet." }));
+        } else {
+          box.replaceChildren(
+            ...chatList.map((c, at) => {
+              const last = c.last ? `${c.last.outgoing ? "You" : c.last.name}: ${c.last.text}` : "";
+              const item = el(
+                "div",
+                { className: "card chat-item" },
+                el("div", { className: "top" }, el("b", { textContent: c.title }), el("small", { textContent: c.last ? timeOf(c.last.at) : "" })),
+                el("small", { textContent: `${c.kind === "channel" ? "Channel" : "Direct"} · ${c.count}` }),
+                el("div", { className: "last", textContent: last }),
+              );
+              chatPicker.wire(item, c, at);
+              return item;
+            }),
+          );
+        }
+        chatPicker.paint();
+        if (openChat) await showChat(openChat.id, openChat.title, openChat.kind, true);
+      }
+
+      // Who can write in a conversation: in a direct one, its node; on a
+      // channel, any node the radio sees, or, on MeshCore, any name.
+      async function senders(kind) {
+        if (kind !== "channel") return null;
+        const nodes = await api("/nodes");
+        return nodes.filter((n) => n.origin !== "contact").map((n) => ({ id: n.id, name: n.long_name || n.name || n.id }));
+      }
+
+      async function showChat(id, title, kind, keep = false) {
+        chatSchema ??= await api("/node/schema");
+        const meshcore = !chatSchema.channel_url;
+        const pane = $("chat-pane");
+        let messages = [];
+        try {
+          messages = (await api(`/chats/${encodeURIComponent(id)}`)).messages;
+        } catch {
+          // A conversation not had yet: it begins with what is said.
+        }
+        const wasAtEnd = keep && pane.querySelector(".messages") ? pane.querySelector(".messages").scrollTop + pane.querySelector(".messages").clientHeight >= pane.querySelector(".messages").scrollHeight - 20 : true;
+        const keptText = keep ? pane.querySelector(".composer textarea, .composer input.text")?.value ?? "" : "";
+        const keptSender = keep ? pane.querySelector(".composer select")?.value : undefined;
+        const keptName = keep ? pane.querySelector(".composer input.sender-name")?.value ?? "" : "";
+        if (!keep || openChat?.id !== id) replying = null;
+        openChat = { id, title, kind };
+        $("chats-tab").querySelector(".chats").classList.add("open");
+        const byId = new Map(messages.map((m) => [m.id, m]));
+        const list = el("div", { className: "messages" });
+        for (const m of messages) {
+          const side = m.outgoing ? " out" : "";
+          if (m.emoji) {
+            const to = byId.get(m.reply_to);
+            list.append(el("div", { className: `reaction${side}`, textContent: `${m.outgoing ? "You" : m.name} reacted ${m.text}${to ? ` to “${to.text.slice(0, 40)}”` : ""}` }));
+            continue;
+          }
+          const bubble = el("div", { className: `bubble${side}` });
+          if (!m.outgoing && kind === "channel") bubble.append(el("div", { className: "who", textContent: m.name }));
+          const quoted = m.reply_to ? byId.get(m.reply_to) : null;
+          if (quoted) bubble.append(el("div", { className: "quote", textContent: `${quoted.outgoing ? "You" : quoted.name}: ${quoted.text}` }));
+          bubble.append(el("div", { className: "text", textContent: m.text }));
+          const meta = el("div", { className: "meta" }, el("span", { textContent: timeOf(m.at) }));
+          if (m.status) meta.append(el("span", { textContent: m.status }));
+          const reply = el("button", { type: "button", textContent: "Reply" });
+          reply.addEventListener("click", () => {
+            replying = m;
+            showChat(id, title, kind, true).catch(() => {});
+          });
+          meta.append(reply);
+          for (const emoji of REACTIONS.slice(0, 3)) {
+            const react = el("button", { type: "button", textContent: emoji, title: `React ${emoji}` });
+            react.addEventListener("click", () => send({ text: emoji, emoji: true, reply_to: m.id }));
+            meta.append(react);
+          }
+          bubble.append(meta);
+          list.append(bubble);
+        }
+        if (!messages.length) list.append(el("p", { className: "empty", textContent: "Nothing said yet: write the first." }));
+
+        // The composer.
+        const status = el("span", { className: "said" });
+        const text = el("input", { type: "text", className: "text", placeholder: "Write…", value: keptText });
+        const sendButton = el("button", { type: "submit", className: "primary", textContent: "Send" });
+        const row = el("div", { className: "row" });
+        let who = null;
+        let name = null;
+        const people = await senders(kind);
+        if (people) {
+          who = el("select", { title: "Who says it" });
+          for (const p of people) who.append(el("option", { value: p.id, textContent: p.name }));
+          if (meshcore) who.append(el("option", { value: "", textContent: "Another name…" }));
+          if (keptSender !== undefined) who.value = keptSender;
+          name = el("input", { type: "text", className: "sender-name", placeholder: "Their name", value: keptName, hidden: who.value !== "" || !meshcore });
+          who.addEventListener("change", () => (name.hidden = who.value !== ""));
+          row.append(who, name);
+        }
+        row.append(text, sendButton);
+        const form = el("form", { className: "composer" });
+        if (replying) {
+          const cancel = el("button", { type: "button", textContent: "✕" });
+          cancel.addEventListener("click", () => {
+            replying = null;
+            showChat(id, title, kind, true).catch(() => {});
+          });
+          form.append(el("div", { className: "replying" }, `Replying to ${replying.outgoing ? "you" : replying.name}: ${replying.text.slice(0, 60)}`, cancel));
+        }
+        form.append(row, status);
+
+        async function send(saying) {
+          if (who) {
+            if (who.value) saying.from = who.value;
+            else saying.name = name.value.trim();
+          }
+          try {
+            await api(`/chats/${encodeURIComponent(id)}/messages`, { method: "POST", body: JSON.stringify(saying) });
+            text.value = "";
+            replying = null;
+            await loadChats();
+            await showChat(id, title, kind, true);
+          } catch (error) {
+            said(status, false, error.message);
+          }
+        }
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          if (!text.value.trim()) return;
+          const saying = { text: text.value };
+          if (replying) saying.reply_to = replying.id;
+          send(saying);
+        });
+
+        const back = el("button", { type: "button", className: "back", textContent: "←", title: "Back" });
+        back.addEventListener("click", () => {
+          openChat = null;
+          $("chats-tab").querySelector(".chats").classList.remove("open");
+        });
+        const forget = el("button", { type: "button", className: "danger", textContent: "Forget" });
+        forget.hidden = !messages.length;
+        forget.addEventListener("click", async () => {
+          if (!confirm(`Forget the conversation with ${title}?`)) return;
+          await api(`/chats/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+          openChat = null;
+          $("chats-tab").querySelector(".chats").classList.remove("open");
+          pane.replaceChildren(el("p", { className: "empty", textContent: "Pick a conversation, or start one." }));
+          loadChats().catch(() => {});
+        });
+        pane.replaceChildren(
+          el("div", { className: "chat-head" }, back, el("h3", { textContent: title }), el("small", { textContent: kind === "channel" ? "Channel" : "Direct" }), forget),
+          list,
+          form,
+        );
+        if (wasAtEnd) list.scrollTop = list.scrollHeight;
+        if (!keep) text.focus({ preventScroll: true });
+      }
+
+      // A conversation to begin: a channel, or a node.
+      async function newChat() {
+        chatSchema ??= await api("/node/schema");
+        const [channels, nodes] = await Promise.all([api("/node/channels"), api("/nodes")]);
+        const on = channels.filter((c) => (c.role ? c.role !== "DISABLED" : !!c.name));
+        const form = $("seen-form");
+        $("seen-title").textContent = "Start a conversation";
+        const pick = el("select", { "aria-label": "With" });
+        const channelGroup = el("optgroup", { label: "Channels" });
+        for (const c of on) {
+          const label = c.settings?.name || c.name || (c.index === 0 ? "Primary" : `Channel ${c.index}`);
+          channelGroup.append(el("option", { value: `channel-${c.index}|${label}|channel`, textContent: `#${c.index} ${label}` }));
+        }
+        const nodeGroup = el("optgroup", { label: "Nodes, directly" });
+        for (const n of nodes.filter((n) => n.origin !== "contact")) {
+          const label = n.long_name || n.name || n.id;
+          nodeGroup.append(el("option", { value: `node-${n.id}|${label}|node`, textContent: label }));
+        }
+        pick.append(channelGroup, nodeGroup);
+        form.replaceChildren(
+          el("div", { className: "fields" }, el("label", { className: "wide" }, "With", pick)),
+          el("div", { className: "foot" }, el("button", { type: "submit", className: "primary", textContent: "Open" })),
+        );
+        form.onsubmit = (event) => {
+          event.preventDefault();
+          const [id, title, kind] = pick.value.split("|");
+          $("seen-dialog").close();
+          showChat(id, title, kind).catch(() => {});
+        };
+        $("seen-dialog").showModal();
+      }
+      $("new-chat").addEventListener("click", () => newChat().catch(() => {}));
+      $("chat-clear").addEventListener("click", () => chatPicker.clear());
+      $("chat-forget").addEventListener("click", async () => {
+        const ids = chatPicker.picked();
+        if (!ids.length || !confirm(`Forget ${ids.length} conversation${ids.length === 1 ? "" : "s"}?`)) return;
+        for (const id of ids) await api(`/chats/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+        if (openChat && ids.includes(openChat.id)) {
+          openChat = null;
+          $("chat-pane").replaceChildren(el("p", { className: "empty", textContent: "Pick a conversation, or start one." }));
+        }
+        loadChats().catch(() => {});
+      });
+
       // What sticks under the header, right under it, whatever it measures.
       const header = document.querySelector("header");
       new ResizeObserver(() =>
@@ -1126,6 +1422,7 @@
       tabs($("tabs"), (name) => {
         if (name === "state") loadState().catch(() => {});
         if (name === "nodes-tab") loadNodes().catch(() => {});
+        if (name === "chats-tab") loadChats().catch(() => {});
         if (name === "events") {
           unseen = 0;
           $("unseen").hidden = true;

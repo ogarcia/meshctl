@@ -148,6 +148,8 @@ pub struct Radio {
     /// otherwise, a little different each time it is asked.
     pub battery_mv: Option<u16>,
     pub contacts: Vec<Contact>,
+    /// Its conversations, as it goes.
+    pub chats: meshctl_fakes::chats::Chats,
     /// Each slot's name and secret, both empty when unset.
     pub channels: Vec<(String, [u8; 16])>,
     /// Messages heard, waiting to be pulled, as the frames that carry them.
@@ -251,6 +253,7 @@ impl Radio {
             busy: (0, at, 0),
             battery_mv: None,
             contacts: defaults(at, contact),
+            chats: meshctl_fakes::chats::Chats::default(),
             channels,
             queued: VecDeque::new(),
             adverts: 0,

@@ -7,6 +7,7 @@ use crate::file::{NodeFile, export};
 use crate::radio::{Event, ME, Radio};
 use meshctl_fakes::actions::Action;
 use meshctl_fakes::api::{Fake, Refusal};
+use meshctl_fakes::chats::{self, ChatMessage, Named, Saying};
 use meshctl_proto::meshtastic::{self as pb, channel};
 use prost::Message;
 use prost_reflect::DynamicMessage;
@@ -198,6 +199,123 @@ impl Fake for Api {
         })
     }
 
+    fn chats(&self) -> Vec<Value> {
+        let radio = self.radio();
+        radio
+            .chats
+            .all()
+            .into_iter()
+            .map(|(chat, messages)| chats::shown(chat, &title(&radio, chat), messages, false))
+            .collect()
+    }
+
+    fn chat(&self, chat: &str) -> Option<Value> {
+        let radio = self.radio();
+        let messages = radio.chats.get(chat)?;
+        Some(chats::shown(chat, &title(&radio, chat), messages, true))
+    }
+
+    fn say(&self, chat: &str, saying: Saying) -> Result<ChatMessage, Refusal> {
+        use meshctl_proto::meshtastic::{MeshPacket, PortNum, mesh_packet};
+        use std::sync::atomic::AtomicU32;
+        static NEXT_ID: AtomicU32 = AtomicU32::new(0x6800_0000);
+        let named = chats::named(chat).ok_or_else(|| {
+            Refusal::NotFound(format!("no conversation {chat}: channel-N or node-!id"))
+        })?;
+        if saying.name.is_some() {
+            return Err(Refusal::Invalid(
+                "name: only on a MeshCore channel; from, a node's id".into(),
+            ));
+        }
+        let text = saying.text.trim().to_owned();
+        if text.is_empty() || text.len() > 200 {
+            return Err(Refusal::Invalid("text: 1 to 200 bytes".into()));
+        }
+        if saying.emoji && saying.reply_to.is_none() {
+            return Err(Refusal::Invalid(
+                "emoji: a reaction answers a message: reply_to".into(),
+            ));
+        }
+        let mut radio = self.radio();
+        let (to, slot, from) = match named {
+            Named::Channel(slot) => {
+                let on = radio
+                    .channels
+                    .get(&(slot as i32))
+                    .is_some_and(|c| c.role != channel::Role::Disabled as i32);
+                if !on {
+                    return Err(Refusal::NotFound(format!("no channel in slot {slot}")));
+                }
+                let from = saying.from.as_deref().ok_or_else(|| {
+                    Refusal::Invalid("from: who says it on a channel, a node's id".into())
+                })?;
+                (crate::radio::BROADCAST, slot, from.to_owned())
+            }
+            Named::Node(id) => {
+                if saying.from.as_deref().is_some_and(|from| from != id) {
+                    return Err(Refusal::Invalid(format!(
+                        "from: in a direct conversation, {id} says it"
+                    )));
+                }
+                (ME, 0, id.to_owned())
+            }
+        };
+        let num = crate::nodes::number(&from)
+            .ok_or_else(|| Refusal::NotFound(format!("no node {from}")))?;
+        let peer = radio
+            .peer(num)
+            .ok_or_else(|| Refusal::NotFound(format!("no node {from} the radio sees")))?;
+        let name = peer
+            .info
+            .user
+            .as_ref()
+            .map_or_else(|| from.clone(), |u| u.long_name.clone());
+        let hops = peer.info.hops_away.unwrap_or(0).min(7);
+        let packet = MeshPacket {
+            from: num,
+            to,
+            channel: slot,
+            id: crate::radio::fresh_id(&NEXT_ID),
+            rx_time: Some(meshctl_fakes::now()),
+            rx_snr: peer.info.snr,
+            hop_limit: 7 - hops,
+            hop_start: 7,
+            via_mqtt: peer.info.via_mqtt,
+            payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
+                portnum: PortNum::TextMessageApp as i32,
+                payload: text.as_bytes().to_vec(),
+                reply_id: saying.reply_to.unwrap_or(0),
+                emoji: u32::from(saying.emoji),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let message = ChatMessage {
+            id: packet.id,
+            at: meshctl_fakes::now(),
+            from: format!("!{num:08x}"),
+            name,
+            text,
+            reply_to: saying.reply_to,
+            emoji: saying.emoji,
+            outgoing: false,
+            status: None,
+        };
+        // A direct conversation is the node's, whoever it is to.
+        let chat = if to == ME {
+            chats::node(&format!("!{num:08x}"))
+        } else {
+            chat.to_owned()
+        };
+        radio.chats.keep(&chat, message.clone());
+        let _ = self.events.send(Event::Heard(packet));
+        Ok(message)
+    }
+
+    fn forget_chat(&self, chat: &str) -> bool {
+        self.radio().chats.forget(chat)
+    }
+
     fn nodes(&self) -> Vec<Value> {
         crate::nodes::all(&self.radio())
     }
@@ -224,5 +342,35 @@ impl Fake for Api {
         let num =
             crate::nodes::number(id).ok_or_else(|| Refusal::NotFound(format!("no node {id}")))?;
         crate::nodes::remove(&mut self.radio(), num)
+    }
+}
+
+/// What a conversation is called: a channel's name, or its slot's; a node's
+/// long name, or its id.
+fn title(radio: &Radio, chat: &str) -> String {
+    match chats::named(chat) {
+        Some(Named::Channel(slot)) => radio
+            .channels
+            .get(&(slot as i32))
+            .and_then(|c| c.settings.as_ref())
+            .map(|s| s.name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| {
+                if slot == 0 {
+                    "Primary".into()
+                } else {
+                    format!("Channel {slot}")
+                }
+            }),
+        Some(Named::Node(id)) => crate::nodes::number(id)
+            .and_then(|num| {
+                radio
+                    .peer(num)
+                    .and_then(|p| p.info.user.as_ref())
+                    .map(|u| u.long_name.clone())
+                    .or_else(|| radio.contacts.get(&num).map(|u| u.long_name.clone()))
+            })
+            .unwrap_or_else(|| id.to_owned()),
+        None => chat.to_owned(),
     }
 }

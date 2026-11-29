@@ -202,7 +202,7 @@ pub fn given(contact: &Contact) -> Value {
 
 /// The contact an id names: its key in hex, or enough of its start to tell
 /// it from the rest.
-fn find(radio: &Radio, id: &str) -> Result<usize, Refusal> {
+pub fn find(radio: &Radio, id: &str) -> Result<usize, Refusal> {
     let id = id.to_lowercase();
     let found: Vec<usize> = radio
         .contacts

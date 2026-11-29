@@ -43,7 +43,7 @@ Both radios answer the same API; `/docs` has its reference, built from the
 same calls, and `/openapi.json` the document behind it. At `/`, a panel
 uses it by hand: each action as a form, the nodes it sees, to make, change
 or forget, many at once, picked as in a file manager (a tap each on a
-phone), how the radio is, what it says as it goes, and, under *Node*, the node it is: a form
+phone), its conversations, to write in as its nodes, reply and react, how the radio is, what it says as it goes, and, under *Node*, the node it is: a form
 for each section of its settings, its channels (and, on Meshtastic, their
 link), and its file as JSON for what the forms do not hold.
 
@@ -71,6 +71,15 @@ link), and its file as JSON for what the forms do not hold.
   and field by field (its label, type, values, range, unit, whether a
   secret), for a form to be made of it: a Meshtastic radio's from the
   protobufs, so that it follows them.
+- **`/chats`** are its conversations as it goes: one for each channel,
+  `channel-` and its slot, and one for each node it has written to or heard
+  from directly, `node-` and its id; what its nodes say and what its
+  clients send, each with what became of it (`sent`, `delivered`,
+  `failed`). `POST /chats/{chat}/messages` has a node say something there,
+  heard by the radio as it would be: on a channel, whoever is given (on
+  MeshCore, a contact or any name); directly, the node; a reply or a
+  reaction to a message, by its id. `DELETE /chats/{chat}` forgets one.
+  Kept while it runs, and gone with it, as all it is not set to.
 - **`/radio`** is how it is besides what it is set to: its clients, how
   many nodes it knows, its battery.
 - **`/nodes`** are the nodes it sees, each with its `origin` (`made`, by
@@ -232,7 +241,8 @@ and MQTT passwords and its keys: keep it out of the repository.
 ## How they are made
 
 `src/lib.rs` holds what both share: how a radio is started, its clients
-served, what it says, the time and chance; `src/actions.rs`, how an action
+served, what it says, the time and chance; `src/chats.rs`, the conversations it keeps as it goes;
+`src/actions.rs`, how an action
 is declared, checked and written as the line a radio does; `src/api.rs`,
 the API, each radio a `Fake` to it, and `src/panel.html` the panel on it.
 Each radio is a binary in `src/bin`, in modules:
