@@ -480,8 +480,10 @@ fn author_style(live: Live, message: &Message) -> Option<String> {
 /// read starts; and what is said.
 #[derive(Clone)]
 enum Item {
-    /// A day, as [`day_of`] gives it.
-    Day(i64),
+    /// A day, as [`day_of`] gives it, and the message it heads: a day may
+    /// head more than one stretch, as when a message heard late is of a day
+    /// before, and each must be told apart from the others.
+    Day(i64, MessageId),
     Unread,
     /// A message, and whether it starts a run of its author's: only that
     /// one says who it is.
@@ -491,7 +493,7 @@ enum Item {
 impl Item {
     fn key(&self) -> (i64, i64, MessageStatus, bool) {
         match self {
-            Self::Day(day) => (*day, 0, MessageStatus::Received, false),
+            Self::Day(day, first) => (*day, *first, MessageStatus::Received, false),
             Self::Unread => (-1, 0, MessageStatus::Received, false),
             Self::Said(m, first) => (0, m.id, m.status, *first),
         }
@@ -635,7 +637,7 @@ pub fn ChatView() -> impl IntoView {
             }) {
                 let day = day_of(m.at);
                 if last_day != Some(day) {
-                    items.push(Item::Day(day));
+                    items.push(Item::Day(day, m.id));
                     last_day = Some(day);
                     before = None;
                 }
@@ -875,7 +877,7 @@ pub fn ChatView() -> impl IntoView {
                     <div class="messages" node_ref=list on:scroll=scrolled>
                         <For each=shown key=Item::key let:item>
                             {match item {
-                                Item::Day(day) => view! { <DayLine day /> }.into_any(),
+                                Item::Day(day, _) => view! { <DayLine day /> }.into_any(),
                                 Item::Unread => view! {
                                     <div class="unread-line" role="separator">
                                         <span>{t!(i18n, chat_unread)}</span>
