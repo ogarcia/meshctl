@@ -15,7 +15,20 @@ use prost_reflect::{DynamicMessage, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-pub const ME: u32 = 0x1234_abcd;
+/// Its own node number, as it started: its file's `id`, a ship's, or one
+/// at random; once, before anything reads it.
+static OWN_NUM: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// Its own node number, as it started; before it is set, as in a test, the
+/// one the fake radios always had.
+pub fn me() -> u32 {
+    OWN_NUM.get().copied().unwrap_or(0x1234_abcd)
+}
+
+/// Sets its own node number, once, as it starts.
+pub fn set_me(num: u32) {
+    let _ = OWN_NUM.set(num);
+}
 pub const PASSKEY: [u8; 8] = [7; 8];
 /// What the neighbour gives out to change its settings.
 pub const NODE_PASSKEY: [u8; 8] = [9; 8];
@@ -73,6 +86,8 @@ pub struct Radio {
     pub uplinks: Option<tokio::sync::mpsc::UnboundedSender<MeshPacket>>,
     /// Who it last said it was on its broker, not to say it again.
     pub uplinked_as: Option<pb::User>,
+    /// What it was at random as it started, as its file asked.
+    pub at_random: meshctl_fakes::names::AtRandom,
     /// How many nodes its node list holds, its own among them, if not its
     /// board's.
     pub max_nodes: Option<usize>,
@@ -287,18 +302,21 @@ impl Radio {
                 (index, channel)
             })
             .collect();
-        // A ship of the Culture's, as Iain M. Banks named them, picked as it
-        // starts: its file names it otherwise.
-        let (long_name, short_name) = meshctl_fakes::names::a_ship();
+        // A ship of the Culture's, as Iain M. Banks named them: the one its
+        // number is, or one picked as it starts; its file names it otherwise.
+        let ship =
+            meshctl_fakes::names::ship_numbered(me()).unwrap_or_else(meshctl_fakes::names::a_ship);
+        let (long_name, short_name) = (ship.long, ship.short);
         Self {
             mqtt_state: None,
             mqtt_uplink: None,
             uplinks: None,
             uplinked_as: None,
+            at_random: meshctl_fakes::names::AtRandom::default(),
             max_nodes: None,
             last_full_admit: None,
             owner: pb::User {
-                id: format!("!{ME:08x}"),
+                id: format!("!{:08x}", me()),
                 long_name: long_name.into(),
                 short_name: short_name.into(),
                 hw_model: pb::HardwareModel::HeltecV3 as i32,
@@ -333,7 +351,7 @@ impl Radio {
     pub fn configuration(&self, nonce: u32) -> Vec<from_radio::PayloadVariant> {
         use from_radio::PayloadVariant as V;
         let mine = V::MyInfo(pb::MyNodeInfo {
-            my_node_num: ME,
+            my_node_num: me(),
             ..Default::default()
         });
         // As a Heltec V3 says it: Wi-Fi and Bluetooth, no Ethernet.
@@ -346,7 +364,7 @@ impl Radio {
             ..Default::default()
         });
         let own = V::NodeInfo(pb::NodeInfo {
-            num: ME,
+            num: me(),
             user: Some(self.owner.clone()),
             position: self.fixed.or(self.told),
             device_metrics: Some(self.metrics.device(meshctl_fakes::uptime())),
@@ -592,7 +610,7 @@ impl Radio {
     /// older than what it has, as a packet heard back in time, of a
     /// history. Of the nodes it has only, and not itself.
     pub fn heard(&mut self, packet: &MeshPacket) {
-        if packet.from == ME {
+        if packet.from == me() {
             return;
         }
         let at = packet.rx_time.filter(|at| *at > 0).unwrap_or_else(now);

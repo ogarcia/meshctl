@@ -121,6 +121,12 @@ pub struct Fake {
     pub one_client: Option<bool>,
     /// Its battery's voltage, in millivolts; left out, it wanders.
     pub battery: Option<u16>,
+    /// Its key, 64 hex digits, as it starts: a ship's, as its name, if
+    /// left out.
+    pub key: Option<String>,
+    /// What it is at random as it starts: its key, `id`, its `name` (as a
+    /// crowd's nodes are named, over `name`), or both.
+    pub random: Option<Vec<String>>,
     /// Its model, as it says it.
     pub model: Option<String>,
     /// The firmware it says it runs.
@@ -141,9 +147,62 @@ pub struct Fake {
     pub node: Option<Vec<crate::made::Given>>,
 }
 
+/// A key as a file gives it, 64 hex digits.
+pub fn own_key(given: &str) -> Result<[u8; 32], String> {
+    let given = given.trim();
+    let bytes: Option<Vec<u8>> = (given.len() == 64)
+        .then(|| {
+            (0..32)
+                .map(|i| u8::from_str_radix(given.get(2 * i..2 * i + 2)?, 16).ok())
+                .collect()
+        })
+        .flatten();
+    bytes
+        .and_then(|b| <[u8; 32]>::try_from(b).ok())
+        .ok_or(format!("fake.key: {given}? 64 hex digits"))
+}
+
 impl NodeFile {
+    /// Its key, if its file gives one: empty, none.
+    fn given_key(&self) -> Option<&str> {
+        self.fake
+            .key
+            .as_deref()
+            .filter(|key| !key.trim().is_empty())
+    }
+
+    /// What it is to be at random as it starts.
+    pub fn at_random(&self) -> Result<meshctl_fakes::names::AtRandom, String> {
+        meshctl_fakes::names::AtRandom::listed(self.fake.random.as_deref().unwrap_or_default())
+    }
+
+    /// Its key as it starts: at random if told, its file's, or a ship's.
+    pub fn starting_key(&self) -> Result<[u8; 32], String> {
+        use meshctl_fakes::names;
+        if self.at_random()?.id {
+            return Ok(names::a_key());
+        }
+        if let Some(key) = self.given_key() {
+            return own_key(key);
+        }
+        Ok(names::a_ship().key())
+    }
+
     /// Lays the file over a radio.
     pub fn apply(&self, radio: &mut Radio) -> Result<(), String> {
+        // What it is as it starts, the same, or nothing changes.
+        if let Some(key) = self.given_key()
+            && !radio.at_random.id
+            && own_key(key)? != crate::radio::me()
+        {
+            return Err(format!(
+                "fake.key: only as it starts; it is {}",
+                meshctl_fakes::hex(&crate::radio::me())
+            ));
+        }
+        if self.fake.random.is_some() && self.at_random()? != radio.at_random {
+            return Err("fake.random: only as it starts".into());
+        }
         if let Some(name) = &self.name {
             radio.name.clone_from(name);
         }
@@ -272,6 +331,13 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
     if let Some(battery) = radio.battery_mv {
         fake.insert("battery".into(), battery.into());
     }
+    // Its key, as it started, but at random: so again, as copied.
+    if !radio.at_random.id {
+        fake.insert("key".into(), meshctl_fakes::hex(&crate::radio::me()).into());
+    }
+    if let Some(list) = radio.at_random.list() {
+        fake.insert("random".into(), list.into());
+    }
     fake.insert("model".into(), radio.model.clone().into());
     fake.insert("firmware".into(), radio.firmware.clone().into());
     // Its contacts, but the crowd's, which the scenario makes again.
@@ -362,6 +428,9 @@ pub fn schema() -> serde_json::Value {
                 range("af", "Airtime factor", "decimal", 0.0, 9.0),
             ]},
             {"title": "Fake radio", "path": ["fake"], "fields": [
+                json!({"key": "key", "label": "Its key, as it starts", "type": "string",
+                       "default": "", "secret": false, "repeated": false, "readonly": true,
+                       "help": "set in its file, [fake] key, or at random, [fake] random = [\"id\"]; a ship's if neither"}),
                 range("battery", "Battery, in millivolts", "integer", 0.0, 5000.0),
                 field("model", "Model it says it is", "string", json!("")),
                 field("firmware", "Firmware it says it runs", "string", json!("")),
@@ -550,5 +619,13 @@ firmware = "v1.19.0"
         assert!(wrong("telemetry_mode_base = \"sometimes\"").contains("sometimes"));
         assert!(wrong("path_hash_mode = 3").contains("path_hash_mode"));
         assert!(wrong("[[channels]]\nname = \"X\"\nsecret = \"abc\"").contains("X"));
+    }
+
+    #[test]
+    fn its_key_is_read_as_given() {
+        let key = super::own_key(&"ab".repeat(32)).unwrap();
+        assert_eq!(key, [0xab; 32]);
+        assert!(super::own_key("abcd").is_err());
+        assert!(super::own_key(&"zz".repeat(32)).is_err());
     }
 }

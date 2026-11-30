@@ -9,7 +9,7 @@
 //! tells it nothing. The contacts a client added are listed too, to forget.
 
 use crate::behaviour::{Answers, Origin, Peer};
-use crate::radio::{BROADCAST, Event, ME, Radio, fresh_id};
+use crate::radio::{BROADCAST, Event, Radio, fresh_id, me};
 use meshctl_fakes::api::Refusal;
 use meshctl_fakes::now;
 use meshctl_proto::meshtastic::{self as pb, MeshPacket, PortNum, config, mesh_packet};
@@ -428,7 +428,10 @@ fn announce(peer: &Peer, events: &broadcast::Sender<Event>) {
 
 /// Whether a number is taken: the radio's own, a node's, a contact's.
 fn taken(radio: &Radio, num: u32) -> bool {
-    num == ME || num == BROADCAST || radio.peer(num).is_some() || radio.contacts.contains_key(&num)
+    num == me()
+        || num == BROADCAST
+        || radio.peer(num).is_some()
+        || radio.contacts.contains_key(&num)
 }
 
 /// The number a node is given, or the next free one.

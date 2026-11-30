@@ -82,6 +82,12 @@ pub struct Fake {
     /// to another, or its module set to another broker, publishes nothing.
     /// Empty, nowhere.
     pub mqtt_uplink: Option<String>,
+    /// Its node number, as `!deadbeef`, as it starts: a ship's, as its
+    /// name, if left out.
+    pub id: Option<String>,
+    /// What it is at random as it starts: its `id`, its `name` (long and
+    /// short, as a crowd's nodes are named, over `owner`), or both.
+    pub random: Option<Vec<String>>,
     /// Its model, by name, as `HELTEC_V3`.
     pub hw_model: Option<String>,
     /// The firmware it says it runs.
@@ -98,7 +104,44 @@ pub struct Fake {
     pub node: Option<Vec<crate::nodes::Given>>,
 }
 
+/// A node number as a file gives it, `!deadbeef` or `deadbeef`: none the
+/// firmware keeps for itself, 0 to 3 and everyone's.
+pub fn node_num(given: &str) -> Result<u32, String> {
+    let hex = given.trim().trim_start_matches('!');
+    let num = u32::from_str_radix(hex, 16)
+        .ok()
+        .filter(|_| (1..=8).contains(&hex.len()))
+        .ok_or(format!("fake.id: {given}? a node number, as !deadbeef"))?;
+    if num <= 3 || num == u32::MAX {
+        return Err(format!("fake.id: {given} is the firmware's own"));
+    }
+    Ok(num)
+}
+
 impl NodeFile {
+    /// Its node number, if its file gives one: empty, none.
+    fn given_id(&self) -> Option<&str> {
+        self.fake.id.as_deref().filter(|id| !id.trim().is_empty())
+    }
+
+    /// What it is to be at random as it starts.
+    pub fn at_random(&self) -> Result<meshctl_fakes::names::AtRandom, String> {
+        meshctl_fakes::names::AtRandom::listed(self.fake.random.as_deref().unwrap_or_default())
+    }
+
+    /// Its node number as it starts: at random if told, its file's, or a
+    /// ship's.
+    pub fn starting_num(&self) -> Result<u32, String> {
+        use meshctl_fakes::names;
+        if self.at_random()?.id {
+            return Ok(names::a_number());
+        }
+        match self.given_id() {
+            Some(id) => node_num(id),
+            None => Ok(names::a_ship().num),
+        }
+    }
+
     /// Lays the file over a radio, in the order the CLI does: its owner,
     /// its channels, its canned messages and ringtone, where it is, then
     /// its settings, which win over the LoRa its channels came with.
@@ -139,6 +182,19 @@ impl NodeFile {
                 "module_config",
                 sections,
             )?;
+        }
+        // What it is as it starts, the same, or nothing changes.
+        if let Some(id) = self.given_id()
+            && !radio.at_random.id
+            && node_num(id)? != crate::radio::me()
+        {
+            return Err(format!(
+                "fake.id: only as it starts; it is !{:08x}",
+                crate::radio::me()
+            ));
+        }
+        if self.fake.random.is_some() && self.at_random()? != radio.at_random {
+            return Err("fake.random: only as it starts".into());
         }
         if let Some(max) = self.fake.max_nodes {
             if max != 0 && !(2..=10_000).contains(&max) {
@@ -210,6 +266,13 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
     fake.insert("port".into(), ports.0.into());
     if let Some(api) = ports.1 {
         fake.insert("api".into(), api.into());
+    }
+    // Its number, as it started, but at random: so again, as copied.
+    if !radio.at_random.id {
+        fake.insert("id".into(), format!("!{:08x}", crate::radio::me()).into());
+    }
+    if let Some(list) = radio.at_random.list() {
+        fake.insert("random".into(), list.into());
     }
     if let Ok(model) = pb::HardwareModel::try_from(radio.owner.hw_model) {
         fake.insert("hw_model".into(), model.as_str_name().into());
@@ -611,5 +674,15 @@ firmware = "2.7.15"
         assert!(wrong("[config.lora]\nregion = \"MARS\"").contains("config.lora"));
         assert!(wrong("channel_url = \"https://meshtastic.org/e/#!!\"").contains("channel_url"));
         assert!(wrong("[fake]\nhw_model = \"TOASTER\"").contains("TOASTER"));
+    }
+
+    #[test]
+    fn its_number_is_read_as_given_but_the_firmwares_own() {
+        assert_eq!(super::node_num("!0badcafe"), Ok(0x0bad_cafe));
+        assert_eq!(super::node_num("deadbeef"), Ok(0xdead_beef));
+        assert!(super::node_num("!3").is_err());
+        assert!(super::node_num("!ffffffff").is_err());
+        assert!(super::node_num("!123456789").is_err());
+        assert!(super::node_num("Óscar").is_err());
     }
 }

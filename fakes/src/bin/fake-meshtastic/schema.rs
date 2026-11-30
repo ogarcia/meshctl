@@ -226,6 +226,9 @@ pub fn schema() -> Value {
         "title": "Fake radio",
         "path": ["fake"],
         "fields": [
+            json!({"key": "id", "label": "Its node number, as it starts", "type": "string",
+                   "default": "", "secret": false, "repeated": false, "readonly": true,
+                   "help": "set in its file, [fake] id, or at random, [fake] random = [\"id\"]; a ship's if neither"}),
             model,
             plain("firmware", "Firmware it says it runs", "string", json!("")),
             json!({"key": "max_nodes", "label": "Nodes its node list holds", "type": "integer",

@@ -7,7 +7,7 @@
 //! as its PhoneAPI paces each connection (PhoneAPI.cpp,
 //! `handleToRadioPacket`).
 
-use crate::radio::{Event, ME, Paces, Radio};
+use crate::radio::{Event, Paces, Radio, me};
 use meshctl_proto::frame::{self, FrameParser};
 use meshctl_proto::meshtastic::{
     self as pb, AdminMessage, FromRadio, MeshPacket, PortNum, ToRadio, from_radio, mesh_packet,
@@ -293,8 +293,8 @@ fn warning(
 /// firmware's `sendRoutingErrorResponse`: from itself, to itself.
 fn refusal(packet: &MeshPacket, error: pb::routing::Error) -> MeshPacket {
     MeshPacket {
-        from: ME,
-        to: ME,
+        from: me(),
+        to: me(),
         channel: packet.channel,
         payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
             portnum: PortNum::RoutingApp as i32,
@@ -328,7 +328,7 @@ pub async fn serve(
                     Ok(Event::Heard(packet)) => {
                         // The radio's own answer to what was sent, its
                         // routing to itself; what else, heard.
-                        let own = packet.from == ME && packet.to == ME && matches!(
+                        let own = packet.from == me() && packet.to == me() && matches!(
                             &packet.payload_variant,
                             Some(mesh_packet::PayloadVariant::Decoded(data))
                                 if data.portnum == PortNum::RoutingApp as i32
@@ -404,7 +404,7 @@ pub async fn serve(
                         (radio.metrics.silent_minutes, radio.metrics.queue_free)
                     };
                     let free_now = free.unwrap_or(TX_QUEUE);
-                    if let (Ok(()), Some(minutes)) = (&paced, spent.filter(|_| packet.to != ME)) {
+                    if let (Ok(()), Some(minutes)) = (&paced, spent.filter(|_| packet.to != me())) {
                         refused(
                             received,
                             &packet,
@@ -441,7 +441,7 @@ pub async fn serve(
                     // send it with, so refused as its Router does, with a
                     // QueueStatus and a routing error, NO_CHANNEL.
                     if paced.is_ok()
-                        && packet.to != ME
+                        && packet.to != me()
                         && !radio.lock().unwrap().has_channel(packet.channel)
                     {
                         refused(
@@ -468,7 +468,7 @@ pub async fn serve(
                     // is dropped, as the firmware drops what it has no room
                     // for, its own retries for it stopped, and only its
                     // QueueStatus says so; no routing error.
-                    if paced.is_ok() && packet.to != ME && free == Some(0) {
+                    if paced.is_ok() && packet.to != me() && free == Some(0) {
                         refused(
                             received,
                             &packet,
@@ -488,7 +488,7 @@ pub async fn serve(
                             );
                             // A slot taken, while they are counted.
                             let free = match free {
-                                Some(free) if packet.to != ME => {
+                                Some(free) if packet.to != me() => {
                                     let left = free - 1;
                                     radio.lock().unwrap().metrics.queue_free = Some(left);
                                     left
@@ -545,7 +545,7 @@ pub async fn serve(
                     }
                     // A position to its own node: where it is, from the
                     // client, as the firmware takes a phone's.
-                    if data.portnum == PortNum::PositionApp as i32 && packet.to == ME {
+                    if data.portnum == PortNum::PositionApp as i32 && packet.to == me() {
                         if let Ok(position) = pb::Position::decode(data.payload.as_slice()) {
                             meshctl_fakes::say!(
                                 "{}",
@@ -587,13 +587,13 @@ pub async fn serve(
                     // To a node the radio does not see, or one not reached,
                     // over the air: nobody answers, and the radio gives up
                     // soon, as after its tries.
-                    let answer = (packet.to != ME)
+                    let answer = (packet.to != me())
                         .then(|| radio.lock().unwrap().node_admin(&packet, admin.clone()));
                     if matches!(answer, Some(None)) {
                         meshctl_fakes::say!("admin to !{:08x}: nobody answers", packet.to);
                         let gave_up = MeshPacket {
-                            from: ME,
-                            to: ME,
+                            from: me(),
+                            to: me(),
                             payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
                                 portnum: PortNum::RoutingApp as i32,
                                 payload: pb::Routing {
@@ -645,8 +645,8 @@ pub async fn serve(
                         None => continue,
                     };
                     vec![from_radio::PayloadVariant::Packet(MeshPacket {
-                        from: ME,
-                        to: ME,
+                        from: me(),
+                        to: me(),
                         payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
                             portnum: portnum as i32,
                             payload,

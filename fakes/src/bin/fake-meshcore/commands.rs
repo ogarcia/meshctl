@@ -11,7 +11,7 @@ use crate::frames::{
 };
 use crate::nodes::{console, node_neighbours, node_series, node_status, node_telemetry, room_sync};
 use crate::radio::{
-    Contact, Event, GPS_AT, MAX_CONTACTS, ME, REPEAT_FREQUENCIES, Radio, SendScope, Ways, key,
+    Contact, Event, GPS_AT, MAX_CONTACTS, REPEAT_FREQUENCIES, Radio, SendScope, Ways, key, me,
 };
 use meshctl_core::meshcore::raw;
 use meshctl_fakes::{now, random};
@@ -124,7 +124,7 @@ pub fn answer(
                     let text = String::from_utf8_lossy(text).into_owned();
                     meshctl_fakes::say!("posted to {}: {text}", to.name);
                     if let Some(room) = radio.keyed(&to.key) {
-                        room.ways.posts.push((key_prefix(&ME), text, at));
+                        room.ways.posts.push((key_prefix(&me()), text, at));
                     }
                     let events = events.clone();
                     tokio::spawn(async move {
@@ -344,7 +344,7 @@ pub fn answer(
                 (Some(3), 0x05) => {
                     let mut list = Vec::new();
                     // The radio, its admin, and a companion it keeps, a guest.
-                    list.extend(&ME[..6]);
+                    list.extend(&me()[..6]);
                     list.push(3);
                     if let Some(guest) = radio.first_of_kind(1) {
                         list.extend(&radio.contacts[guest].key[..6]);

@@ -94,7 +94,9 @@ impl Fake for Api {
         }
         let file: NodeFile = serde_json::from_value(file).map_err(|error| error.to_string())?;
         // On a radio of its own first: nothing changes if any of it is wrong.
-        file.apply(&mut Radio::new())?;
+        let mut trial = Radio::new();
+        trial.at_random = self.radio().at_random;
+        file.apply(&mut trial)?;
         let mut radio = self.radio();
         if whole {
             let fresh = Radio::new();
@@ -179,7 +181,7 @@ impl Fake for Api {
         let busy = radio.busy.0;
         json!({
             "name": radio.name,
-            "key": hex(&crate::radio::ME),
+            "key": hex(&crate::radio::me()),
             "battery_mv": radio.battery_mv,
             "contacts": radio.contacts.len(),
             "favorites": radio.contacts.iter().filter(|c| c.flags & 1 != 0).count(),

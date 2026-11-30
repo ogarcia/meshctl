@@ -20,7 +20,7 @@
 //! MQTT 3.1.1 as little as it takes, written here: CONNECT, SUBSCRIBE, a
 //! PUBLISH received at QoS 0 or 1, one sent at QoS 0, and PINGREQ.
 
-use crate::radio::{BROADCAST, Event, ME, Radio};
+use crate::radio::{BROADCAST, Event, Radio, me};
 use aes::cipher::{Array, BlockCipherEncrypt, KeyInit};
 use aes::{Aes128, Aes256};
 use meshctl_proto::meshtastic::{self as pb, MeshPacket, config, module_config};
@@ -278,7 +278,7 @@ fn opened(key: &[u8], id: u32, from: u32, encrypted: &[u8]) -> Option<Vec<u8>> {
 /// it reads, or not for it.
 fn taken(wanted: &Wanted, envelope: pb::ServiceEnvelope) -> Option<MeshPacket> {
     let mut packet = envelope.packet?;
-    if envelope.gateway_id == format!("!{ME:08x}") || packet.from == ME {
+    if envelope.gateway_id == format!("!{:08x}", me()) || packet.from == me() {
         return None;
     }
     if packet.hop_limit > 7 || packet.hop_start > 7 {
@@ -356,7 +356,7 @@ fn uplinked(
     };
     let hops = lora.map_or(3, |l| if l.hop_limit > 0 { l.hop_limit } else { 3 });
     let ok_to_mqtt = u32::from(lora.is_some_and(|l| l.config_ok_to_mqtt));
-    let gateway = format!("!{ME:08x}");
+    let gateway = format!("!{:08x}", me());
     let sent = |id: u32, data: pb::Data| {
         let data = pb::Data {
             bitfield: Some(ok_to_mqtt),
@@ -365,13 +365,13 @@ fn uplinked(
         let port = data.portnum;
         let payload = if wanted.encrypted_only && !channel.key.is_empty() {
             pb::mesh_packet::PayloadVariant::Encrypted(
-                opened(&channel.key, id, ME, &data.encode_to_vec()).unwrap_or_default(),
+                opened(&channel.key, id, me(), &data.encode_to_vec()).unwrap_or_default(),
             )
         } else {
             pb::mesh_packet::PayloadVariant::Decoded(data)
         };
         let packet = MeshPacket {
-            from: ME,
+            from: me(),
             to: BROADCAST,
             id,
             channel: u32::from(channel.hash),
@@ -800,8 +800,8 @@ mod tests {
             Some(pb::mesh_packet::PayloadVariant::Decoded(data))
         );
         // Its own, as it would publish it, never.
-        assert!(taken(&wanted, envelope(ME, "!0a0b0c0d")).is_none());
-        assert!(taken(&wanted, envelope(0x0c0f_fee0, &format!("!{ME:08x}"))).is_none());
+        assert!(taken(&wanted, envelope(me(), "!0a0b0c0d")).is_none());
+        assert!(taken(&wanted, envelope(0x0c0f_fee0, &format!("!{:08x}", me()))).is_none());
         // On a channel it only publishes on, nothing.
         let only_up = Wanted {
             channels: vec![Linked {
@@ -898,12 +898,12 @@ mod tests {
             ]
         );
         let (topic, _, sent, envelope) = &out[1];
-        assert_eq!(topic, &format!("msh/EU_868/2/e/LongFast/!{ME:08x}"));
+        assert_eq!(topic, &format!("msh/EU_868/2/e/LongFast/!{:08x}", me()));
         assert_eq!(
             (sent.from, sent.to, sent.id, sent.channel),
-            (ME, BROADCAST, 77, 8)
+            (me(), BROADCAST, 77, 8)
         );
-        assert_eq!(envelope.gateway_id, format!("!{ME:08x}"));
+        assert_eq!(envelope.gateway_id, format!("!{:08x}", me()));
         // Its own, never taken back as the broker hands it again; sealed
         // with its channel's key, as anybody else on it opens it.
         assert!(taken(&wanted, envelope.clone()).is_none());
@@ -913,7 +913,7 @@ mod tests {
             panic!("sealed, its MQTT encryption on");
         };
         let data =
-            pb::Data::decode(opened(&DEFAULT_KEY, 77, ME, sealed).unwrap().as_slice()).unwrap();
+            pb::Data::decode(opened(&DEFAULT_KEY, 77, me(), sealed).unwrap().as_slice()).unwrap();
         assert_eq!((data.portnum, &data.payload), (text.portnum, &text.payload));
         // Who it is, once; again, once it is someone else.
         assert_eq!(uplinked(&wanted, &mut radio, &packet).unwrap().len(), 1);

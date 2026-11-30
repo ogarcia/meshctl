@@ -27,7 +27,7 @@ mod schema;
 mod talk;
 
 use crate::file::NodeFile;
-use crate::radio::{ME, Radio};
+use crate::radio::{Radio, me};
 use meshctl_fakes::scenarios::Start;
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
@@ -60,8 +60,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scenarios = meshctl_fakes::stories::scenarios(crate::scenarios::SCENARIOS);
     let start =
         meshctl_fakes::scenarios::lines(scenarios, crate::scenarios::COMMANDS, &file.fake.start)?;
+    // Who it is: its number first, as everything reads it, then its name,
+    // its ship's, its file's, or one at random.
+    let at_random = file.at_random()?;
+    radio::set_me(file.starting_num()?);
     let mut radio = Radio::new();
+    radio.at_random = at_random;
     file.apply(&mut radio)?;
+    if at_random.name {
+        let taken: std::collections::HashSet<String> = radio
+            .nodes
+            .iter()
+            .filter_map(|peer| peer.info.user.as_ref().map(|u| u.long_name.clone()))
+            .collect();
+        let named = meshctl_fakes::names::a_name(&taken);
+        radio.owner.long_name = named.long;
+        radio.owner.short_name = named.short;
+    }
     // What it was started with, over its file, over a real radio's port.
     let port = started.port.or(file.fake.port).unwrap_or(4403);
     let api_port = meshctl_fakes::api_port(started.api, file.fake.api, port);
@@ -120,7 +135,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     meshctl_fakes::run(
         port,
         api,
-        &format!("fake radio !{ME:08x}, {name}"),
+        &format!("fake radio !{:08x}, {name}", me()),
         one_client,
         started.ready_file.as_deref(),
         serve,

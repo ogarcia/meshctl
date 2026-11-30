@@ -205,9 +205,15 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
 
 ## fake-meshtastic
 
-Node `!1234abcd`, named as it starts after a ship of Iain M. Banks'
-Culture, picked at random (*Problem Child*, `PRCH`; *So Much For
-Subtlety*, `SMFS`…), unless its file names it. It sends every part of the
+A ship of Iain M. Banks' Culture, picked at random as it starts, named and
+numbered after it, its number in hexspeak (*Problem Child*, `PRCH`,
+`!baadf00d`; *So Much For Subtlety*, `SMFS`, `!deadbeef`…): the same
+eleven, so a radio is always one known. Its file names it otherwise
+(`owner`), or numbers it, `[fake] id = "!0badcafe"`, as it starts only;
+or asks for either at random, `[fake] random = ["id", "name"]`: a number
+not the firmware's own nor a ship's, a name as a crowd's nodes are named,
+over `owner`; exported so, a file copied is at random again. Two radios
+on one broker, or one mesh, each its own number: give it. It sends every part of the
 configuration and every module the protobufs know, in the firmware's order,
 or only the settings or only the nodes for its special nonces (69420,
 69421); answers admin requests, giving a passkey but asking a client for
@@ -348,9 +354,12 @@ And its own commands, done at once, with no undo:
 
 ## fake-meshcore
 
-A companion radio, named as it starts after a ship of Iain M. Banks'
-Culture, picked at random (*Just Testing*, *Sleeper Service*…), unless its
-file names it. It speaks the companion protocol as the
+A companion radio, a ship of Iain M. Banks' Culture, picked at random as
+it starts, named after it and keyed with its number eight times over
+(*Just Testing*, `acce55edacce…`; *Sleeper Service*, `feedfacefeed…`).
+Its file names it otherwise (`name`), or keys it, `[fake] key` (64 hex
+digits), as it starts only; or asks for either at random, `[fake] random
+= ["id", "name"]`, as a Meshtastic radio does. It speaks the companion protocol as the
 firmware does, keeps its contacts and channels, queues the messages it hears
 to be pulled, in the form the last client's DEVICE_QUERY asks for (below
 version 3, or with none, the older one), and acknowledges direct messages

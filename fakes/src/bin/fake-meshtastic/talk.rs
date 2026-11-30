@@ -5,7 +5,7 @@
 //! would be, from as far away as the node is, and kept in the conversation.
 //! The API and the scenarios say things alike.
 
-use crate::radio::{BROADCAST, Event, ME, Radio, fresh_id};
+use crate::radio::{BROADCAST, Event, Radio, fresh_id, me};
 use meshctl_fakes::api::Refusal;
 use meshctl_fakes::chats::{self, ChatMessage, Named};
 use meshctl_fakes::now;
@@ -66,7 +66,7 @@ pub fn say(
                     "from: in a direct conversation, {id} says it"
                 )));
             }
-            (ME, 0)
+            (me(), 0)
         }
     };
     let peer = radio
@@ -111,7 +111,7 @@ pub fn say(
         run: said.run,
     };
     // A direct conversation is the node's.
-    let chat = if to == ME {
+    let chat = if to == me() {
         chats::node(&format!("!{:08x}", said.from))
     } else {
         chat.to_owned()

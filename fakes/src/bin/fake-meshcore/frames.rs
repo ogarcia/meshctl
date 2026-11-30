@@ -4,7 +4,7 @@
 //! The frames the radio sends its clients, made, and what is read from
 //! theirs.
 
-use crate::radio::{Contact, MAX_CHANNELS, MAX_CONTACTS, ME, Radio};
+use crate::radio::{Contact, MAX_CHANNELS, MAX_CONTACTS, Radio, me};
 use meshctl_core::meshcore::raw;
 use meshctl_fakes::random;
 
@@ -19,7 +19,7 @@ pub fn field(text: &str, len: usize) -> Vec<u8> {
 
 pub fn self_info(radio: &Radio) -> Vec<u8> {
     let mut frame = vec![0x05, 1, radio.tx_power.cast_unsigned(), 22];
-    frame.extend(ME);
+    frame.extend(me());
     frame.extend(radio.lat.to_le_bytes());
     frame.extend(radio.lon.to_le_bytes());
     frame.extend([

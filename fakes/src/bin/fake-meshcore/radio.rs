@@ -14,8 +14,21 @@ pub const GPS_AT: (i32, i32) = (43_385_833, -8_406_389);
 /// The frequencies, in kHz, on which the firmware lets a client repeat.
 pub const REPEAT_FREQUENCIES: [u32; 3] = [433_000, 869_495, 918_000];
 
-/// The radio's own key: its first four bytes are its node number in meshctl.
-pub const ME: [u8; 32] = [0xc0; 32];
+/// The radio's own key, as it started: its file's `key`, a ship's, or one
+/// at random; once, before anything reads it. Its first four bytes are its
+/// node number in meshctl.
+static OWN_KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+
+/// Its own key, as it started; before it is set, as in a test, the one the
+/// fake radios always had.
+pub fn me() -> [u8; 32] {
+    OWN_KEY.get().copied().unwrap_or([0xc0; 32])
+}
+
+/// Sets its own key, once, as it starts.
+pub fn set_me(key: [u8; 32]) {
+    let _ = OWN_KEY.set(key);
+}
 /// How many contacts and channel slots it says it has room for.
 pub const MAX_CONTACTS: u16 = 350;
 pub const MAX_CHANNELS: u8 = 40;
@@ -116,6 +129,8 @@ impl Ways {
 /// What the radio is set to, and what it holds.
 pub struct Radio {
     pub name: String,
+    /// What it was at random as it started, as its file asked.
+    pub at_random: meshctl_fakes::names::AtRandom,
     pub lat: i32,
     pub lon: i32,
     /// In kHz and Hz.
@@ -391,9 +406,14 @@ impl Radio {
             channels[slot] = (name.into(), region_key(name));
         }
         Self {
-            // A ship of the Culture's, as Iain M. Banks named them, picked as
-            // it starts: its file names it otherwise.
-            name: meshctl_fakes::names::a_ship().0.into(),
+            // A ship of the Culture's, as Iain M. Banks named them: the one
+            // its key is, or one picked as it starts; its file names it
+            // otherwise.
+            name: meshctl_fakes::names::ship_keyed(&me())
+                .unwrap_or_else(meshctl_fakes::names::a_ship)
+                .long
+                .into(),
+            at_random: meshctl_fakes::names::AtRandom::default(),
             lat: 43_362_300,
             lon: -8_411_500,
             frequency: 869_618,

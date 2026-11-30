@@ -113,26 +113,131 @@ const LANDMARKS: [(u32, &str, &str, f64, f64); 12] = [
 
 /// Ships of the Culture, as Iain M. Banks named them, that fit a node's
 /// long name as firmware 2.8 keeps it (24 bytes): one here and there among
-/// a crowd, by its index, a node as any other, about anywhere.
-const SHIPS: [(u32, &str, &str); 11] = [
-    (13, "Problem Child", "PRCH"),
-    (29, "So Much For Subtlety", "SMFS"),
-    (61, "Just Testing", "JUST"),
-    (97, "Arbitrary", "ARBT"),
-    (131, "Sleeper Service", "SLPR"),
-    (173, "Killing Time", "KILL"),
-    (211, "Zero Gravitas", "ZERO"),
-    (263, "Honest Mistake", "OOPS"),
-    (307, "Warm, Considering", "WARM"),
-    (349, "You Call This Clean?", "CLEN"),
-    (401, "Little Rascal", "RSCL"),
+/// a crowd, by its index, a node as any other, about anywhere; and each, a
+/// radio as it starts, with its own number, in hexspeak.
+const SHIPS: [(u32, &str, &str, u32); 11] = [
+    (13, "Problem Child", "PRCH", 0xbaad_f00d),
+    (29, "So Much For Subtlety", "SMFS", 0xdead_beef),
+    (61, "Just Testing", "JUST", 0xacce_55ed),
+    (97, "Arbitrary", "ARBT", 0xd15e_a5e5),
+    (131, "Sleeper Service", "SLPR", 0xfeed_face),
+    (173, "Killing Time", "KILL", 0xdead_c0de),
+    (211, "Zero Gravitas", "ZERO", 0xf005_ba11),
+    (263, "Honest Mistake", "OOPS", 0xc0de_babe),
+    (307, "Warm, Considering", "WARM", 0xcafe_babe),
+    (349, "You Call This Clean?", "CLEN", 0x5ca1_ab1e),
+    (401, "Little Rascal", "RSCL", 0xba5e_ba11),
 ];
 
-/// A ship of the Culture's, its long name and its four letters, picked at
-/// random: what a radio is named as it starts, unless its file names it.
-pub fn a_ship() -> (&'static str, &'static str) {
-    let (_, long, short) = SHIPS[crate::random(SHIPS.len() as u64) as usize];
-    (long, short)
+/// A ship of the Culture's a radio is as it starts: its long name, its four
+/// letters, and its number, a Meshtastic radio's node number and, eight
+/// times over, a MeshCore radio's key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ship {
+    pub long: &'static str,
+    pub short: &'static str,
+    pub num: u32,
+}
+
+impl Ship {
+    /// Its number as a MeshCore radio's key: its four bytes, eight times.
+    pub fn key(&self) -> [u8; 32] {
+        let mut key = [0; 32];
+        for chunk in key.chunks_mut(4) {
+            chunk.copy_from_slice(&self.num.to_be_bytes());
+        }
+        key
+    }
+}
+
+fn ship(at: usize) -> Ship {
+    let (_, long, short, num) = SHIPS[at];
+    Ship { long, short, num }
+}
+
+/// A ship of the Culture's, picked at random: what a radio is as it starts,
+/// named and numbered, unless its file says otherwise.
+pub fn a_ship() -> Ship {
+    ship(crate::random(SHIPS.len() as u64) as usize)
+}
+
+/// The ship a node number is, if any.
+pub fn ship_numbered(num: u32) -> Option<Ship> {
+    (0..SHIPS.len()).map(ship).find(|s| s.num == num)
+}
+
+/// The ship a key is, if any.
+pub fn ship_keyed(key: &[u8; 32]) -> Option<Ship> {
+    (0..SHIPS.len()).map(ship).find(|s| s.key() == *key)
+}
+
+/// A node number at random, for a radio told to be one: none the firmware
+/// keeps for itself (0 to 3, and everyone's), nor a ship's.
+pub fn a_number() -> u32 {
+    loop {
+        let num = u32::try_from(crate::random(u64::from(u32::MAX))).unwrap_or(0);
+        if num > 3 && num != u32::MAX && ship_numbered(num).is_none() {
+            return num;
+        }
+    }
+}
+
+/// A key at random, for a MeshCore radio told to be one: none a ship's, nor
+/// one a crowd's contacts start with (0xcc).
+pub fn a_key() -> [u8; 32] {
+    loop {
+        let mut key = [0u8; 32];
+        for byte in &mut key {
+            *byte = u8::try_from(crate::random(256)).unwrap_or(0);
+        }
+        if key[0] != 0xcc && ship_keyed(&key).is_none() {
+            return key;
+        }
+    }
+}
+
+/// A name at random, as a crowd's nodes are named, for a radio told to be
+/// one: never a landmark's or a ship's, nor one `taken`.
+pub fn a_name(taken: &HashSet<String>) -> Named {
+    loop {
+        let index = u32::try_from(crate::random(MANY as u64)).unwrap_or(0);
+        let named = chosen(index, taken);
+        if !named.landmark && !named.ship && !taken.contains(&named.long) {
+            return named;
+        }
+    }
+}
+
+/// What a radio's file asks to be at random as it starts, `[fake] random`:
+/// its `id` (a MeshCore radio's key), its `name`, or both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AtRandom {
+    pub id: bool,
+    pub name: bool,
+}
+
+impl AtRandom {
+    /// As its file lists them; none other.
+    pub fn listed(list: &[String]) -> Result<Self, String> {
+        let mut out = Self::default();
+        for one in list {
+            match one.as_str() {
+                "id" => out.id = true,
+                "name" => out.name = true,
+                other => return Err(format!("fake.random: {other}? id or name")),
+            }
+        }
+        Ok(out)
+    }
+
+    /// As its file lists them, for its export; none if neither.
+    pub fn list(self) -> Option<Vec<&'static str>> {
+        let list: Vec<&str> = [("id", self.id), ("name", self.name)]
+            .into_iter()
+            .filter_map(|(what, on)| on.then_some(what))
+            .collect();
+        (!list.is_empty()).then_some(list)
+    }
 }
 
 /// A step through each way of naming, and where it starts, one to one with
@@ -201,7 +306,7 @@ fn chosen(index: u32, taken: &HashSet<String>) -> Named {
             town: true,
         };
     }
-    if let Some((_, long, short)) = SHIPS.iter().find(|s| s.0 == index && !taken.contains(s.1)) {
+    if let Some((_, long, short, _)) = SHIPS.iter().find(|s| s.0 == index && !taken.contains(s.1)) {
         // About anywhere, as one with no town in its name.
         let town = TOWNS[(index as usize * 7 + 5) % TOWNS.len()];
         return Named {
@@ -321,7 +426,7 @@ mod tests {
 
     #[test]
     fn a_radio_is_named_after_any_ship() {
-        let picked: HashSet<&str> = (0..500).map(|_| a_ship().0).collect();
+        let picked: HashSet<&str> = (0..500).map(|_| a_ship().long).collect();
         assert!(picked.len() > 5, "{picked:?}");
         assert!(picked.iter().all(|long| SHIPS.iter().any(|s| s.1 == *long)));
     }
@@ -356,5 +461,39 @@ mod tests {
         let named = named(0);
         assert_eq!(named.long, "Uxía A Coruña");
         assert_eq!(named.short, "UXCO");
+    }
+
+    #[test]
+    fn each_ship_is_numbered_its_own_and_keyed_so() {
+        let ships: Vec<Ship> = (0..SHIPS.len()).map(ship).collect();
+        let nums: HashSet<u32> = ships.iter().map(|s| s.num).collect();
+        assert_eq!(nums.len(), ships.len());
+        assert!(ships.iter().all(|s| s.num > 3 && s.num != u32::MAX));
+        let deadbeef = ship_numbered(0xdead_beef).unwrap();
+        assert_eq!(deadbeef.long, "So Much For Subtlety");
+        assert_eq!(&deadbeef.key()[..6], &[0xde, 0xad, 0xbe, 0xef, 0xde, 0xad]);
+        assert_eq!(ship_keyed(&deadbeef.key()), Some(deadbeef));
+        // Never a crowd's contact's, on MeshCore.
+        assert!(ships.iter().all(|s| s.key()[0] != 0xcc));
+        // At random, none of them.
+        assert!((0..200).all(|_| ship_numbered(a_number()).is_none()));
+        assert!((0..50).all(|_| a_key()[0] != 0xcc));
+        let named = a_name(&HashSet::new());
+        assert!(!named.landmark && !named.ship && named.short.chars().count() <= 4);
+    }
+
+    #[test]
+    fn what_is_at_random_is_listed_as_given() {
+        let both = AtRandom::listed(&["id".into(), "name".into()]).unwrap();
+        assert_eq!(
+            both,
+            AtRandom {
+                id: true,
+                name: true
+            }
+        );
+        assert_eq!(both.list(), Some(vec!["id", "name"]));
+        assert_eq!(AtRandom::listed(&[]).unwrap().list(), None);
+        assert!(AtRandom::listed(&["key".into()]).is_err());
     }
 }

@@ -4,7 +4,7 @@
 //! What the other nodes of its mesh do, as their kind has it: a room's
 //! posts, a repeater's console, their status and what they hear.
 
-use crate::radio::{Contact, Event, ME, Radio};
+use crate::radio::{Contact, Event, Radio, me};
 use meshctl_fakes::{now, random};
 use std::time::Duration;
 use tokio::sync::broadcast;
@@ -34,7 +34,7 @@ pub fn room_sync(radio: &mut Radio, key: &[u8; 32]) -> usize {
         .ways
         .posts
         .iter()
-        .filter(|(author, _, at)| *at > room.ways.synced && author[..] != ME[..4])
+        .filter(|(author, _, at)| *at > room.ways.synced && author[..] != me()[..4])
         .cloned()
         .collect();
     let mut synced = room.ways.synced;
@@ -214,7 +214,7 @@ pub fn node_neighbours(radio: &Radio, to: &Contact) -> Vec<u8> {
         data.push(i8::try_from(28 - 8 * i).unwrap_or(0).cast_unsigned());
     }
     // And the radio itself, as one it hears.
-    data.extend(&ME[..4]);
+    data.extend(&me()[..4]);
     data.extend(120u32.to_le_bytes());
     data.push(18);
     data

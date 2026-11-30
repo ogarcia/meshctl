@@ -63,8 +63,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scenarios = meshctl_fakes::stories::scenarios(crate::scenarios::SCENARIOS);
     let start =
         meshctl_fakes::scenarios::lines(scenarios, crate::scenarios::COMMANDS, &file.fake.start)?;
+    // Who it is: its key first, as everything reads it, then its name, its
+    // ship's, its file's, or one at random.
+    let at_random = file.at_random()?;
+    radio::set_me(file.starting_key()?);
     let mut radio = Radio::new();
+    radio.at_random = at_random;
     file.apply(&mut radio)?;
+    if at_random.name {
+        let taken: std::collections::HashSet<String> =
+            radio.contacts.iter().map(|c| c.name.clone()).collect();
+        radio.name = meshctl_fakes::names::a_name(&taken).long;
+    }
     let radio = Arc::new(Mutex::new(radio));
     let (events, _) = broadcast::channel(64);
     // The radio as its API and commands reach it.
@@ -102,7 +112,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     meshctl_fakes::run(
         port,
         api,
-        &format!("fake MeshCore radio {name}"),
+        &format!(
+            "fake MeshCore radio {}, {name}",
+            meshctl_fakes::hex(&radio::me()[..6])
+        ),
         one_client,
         started.ready_file.as_deref(),
         serve,

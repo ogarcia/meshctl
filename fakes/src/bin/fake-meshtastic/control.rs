@@ -8,7 +8,7 @@
 
 use crate::behaviour::{Answers, Origin, Peer, history};
 use crate::nodes::number;
-use crate::radio::{BROADCAST, Event, ME, Radio, fresh_id};
+use crate::radio::{BROADCAST, Event, Radio, fresh_id, me};
 use meshctl_fakes::{now, random};
 use meshctl_proto::meshtastic::{self as pb, MeshPacket, PortNum, mesh_packet};
 use prost::Message;
@@ -425,12 +425,12 @@ pub fn control(
             ];
             for variant in variants {
                 let to = if matches!(variant, pb::telemetry::Variant::LocalStats(_)) {
-                    ME
+                    me()
                 } else {
                     BROADCAST
                 };
                 let packet = MeshPacket {
-                    from: ME,
+                    from: me(),
                     to,
                     id: fresh_id(&NEXT_ID),
                     rx_time: Some(now),
@@ -496,7 +496,7 @@ pub fn control(
             static NEXT_ID: AtomicU32 = AtomicU32::new(0x6800_0000);
             let packet = MeshPacket {
                 from,
-                to: ME,
+                to: me(),
                 id: fresh_id(&NEXT_ID),
                 rx_time: Some(now()),
                 rx_snr: snrs.last().map_or(0.0, |s| *s as f32 / 4.0),

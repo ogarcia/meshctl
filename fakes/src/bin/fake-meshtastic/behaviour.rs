@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU32;
 use std::time::{Duration, Instant};
 
-use crate::radio::{BROADCAST, ME, NODE_PASSKEY, Radio, fresh_id, part_name};
+use crate::radio::{BROADCAST, NODE_PASSKEY, Radio, fresh_id, me, part_name};
 
 /// A node's settings, which its admin reads and changes.
 #[derive(Debug, Clone)]
@@ -174,7 +174,7 @@ impl Radio {
             {
                 device.role = owner.role;
             }
-            let mut nodes = BTreeMap::from([(ME, (false, false))]);
+            let mut nodes = BTreeMap::from([(me(), (false, false))]);
             nodes.extend(
                 self.nodes
                     .iter()
@@ -452,7 +452,7 @@ impl Radio {
             };
             let mut ack = self.reply(packet, PortNum::RoutingApp, routing.encode_to_vec(), 6.0);
             if !reached_node {
-                ack.from = ME;
+                ack.from = me();
             }
             if data.portnum == PortNum::TextMessageApp as i32 {
                 let status = if error == pb::routing::Error::None {
@@ -592,7 +592,7 @@ impl Radio {
                     // others as a busy router hears.
                     neighbors: (hops == 0)
                         .then_some(pb::Neighbor {
-                            node_id: ME,
+                            node_id: me(),
                             snr,
                             ..Default::default()
                         })
@@ -678,7 +678,7 @@ impl Radio {
         let start = hops.max(3);
         MeshPacket {
             from: packet.to,
-            to: ME,
+            to: me(),
             channel: packet.channel,
             id: fresh_id(&NEXT_ID),
             rx_time: Some(now()),

@@ -605,6 +605,7 @@
       .link h3, .form h3 { margin: 0; font-size: 13px; color: var(--accent); }
       .link p, .form p.help { margin: 0; color: var(--muted); font-size: 12px; }
       label small.warn { color: var(--warn); font-size: 12px; }
+      input[readonly] { color: var(--muted); }
       .split { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
       .sections { display: flex; flex-direction: column; gap: 1px; max-height: 60vh; overflow-y: auto; }
       .sections button { text-align: left; border: 0; padding: 5px 10px; color: var(--muted); }
@@ -2330,6 +2331,8 @@
           if (field.type === "string" && !field.secret) label.className = "wide";
         }
         if (field.secret) input.placeholder = "Unchanged unless typed";
+        // What only its file sets, as it starts: shown, not changed here.
+        if (field.readonly) input.readOnly = true;
         label.append(input);
         // What must be read before it is set, in sight, not a tooltip.
         if (field.warn) label.append(el("small", { className: "warn", textContent: field.warn }));

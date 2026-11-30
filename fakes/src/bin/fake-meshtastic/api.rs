@@ -4,7 +4,7 @@
 //! The radio as its API reaches it.
 
 use crate::file::{NodeFile, export};
-use crate::radio::{Event, ME, Radio};
+use crate::radio::{Event, Radio, me};
 use meshctl_fakes::api::{Fake, Refusal};
 use meshctl_fakes::chats::{self, ChatMessage, Named, Saying};
 use meshctl_fakes::scenarios::Scenario;
@@ -127,7 +127,9 @@ impl Fake for Api {
         }
         let file: NodeFile = serde_json::from_value(file).map_err(|error| error.to_string())?;
         // On a radio of its own first: nothing changes if any of it is wrong.
-        file.apply(&mut Radio::new())?;
+        let mut trial = Radio::new();
+        trial.at_random = self.radio().at_random;
+        file.apply(&mut trial)?;
         let mut radio = self.radio();
         let uplink = radio.mqtt_uplink.clone();
         if whole {
@@ -218,7 +220,7 @@ impl Fake for Api {
             .filter(|num| !radio.removed.contains(num))
             .count();
         json!({
-            "node": format!("!{ME:08x}"),
+            "node": format!("!{:08x}", me()),
             "name": radio.owner.long_name,
             "short_name": radio.owner.short_name,
             "position": position,
