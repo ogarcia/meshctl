@@ -360,7 +360,7 @@ answers = "sometimes"</code></pre>
               <li><strong><code>/command</code></strong> does a line, as the command line takes it; <code>/command/complete</code> says how a line may go on.</li>
               <li><strong><code>/scenarios</code></strong> sets them up and undoes them.</li>
               <li><strong><code>/nodes</code></strong>, <strong><code>/chats</code></strong>, <strong><code>/node</code></strong> and <strong><code>/radio</code></strong>: the nodes it sees, its conversations, the node it is and how it goes.</li>
-              <li><strong><code>/events</code></strong> follows all it says as server-sent events.</li>
+              <li><strong><code>/events</code></strong> follows all it says as server-sent events, or answers it as JSON, by kind and waiting for it: what clients sent and were answered, byte for byte, for tests to check.</li>
             </ul>
             <pre><code>curl -X POST http://127.0.0.1:4404/command \
   -H 'Content-Type: application/json' -d '{"line": "run chat 0"}'</code></pre>

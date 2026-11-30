@@ -361,7 +361,7 @@ answers = "sometimes"</code></pre>
               <li><strong><code>/command</code></strong> ejecuta una línea, como la línea de órdenes; <code>/command/complete</code> dice cómo puede seguir una línea.</li>
               <li><strong><code>/scenarios</code></strong> los monta y los deshace.</li>
               <li><strong><code>/nodes</code></strong>, <strong><code>/chats</code></strong>, <strong><code>/node</code></strong> y <strong><code>/radio</code></strong>: los nodos que ve, sus conversaciones, el nodo que es y cómo está.</li>
-              <li><strong><code>/events</code></strong> sigue todo lo que dice como eventos enviados por el servidor.</li>
+              <li><strong><code>/events</code></strong> sigue todo lo que dice como eventos enviados por el servidor, o lo devuelve en JSON, por tipo y esperándolo: lo que enviaron los clientes y lo que se les contestó, byte a byte, para que lo comprueben los tests.</li>
             </ul>
             <pre><code>curl -X POST http://127.0.0.1:4404/command \
   -H 'Content-Type: application/json' -d '{"line": "run chat 0"}'</code></pre>
