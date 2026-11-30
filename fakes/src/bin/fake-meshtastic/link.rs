@@ -555,6 +555,10 @@ pub async fn serve(
                         continue;
                     }
                     if data.portnum != PortNum::AdminApp as i32 {
+                        // A text to everyone, to its broker too, if told.
+                        if data.portnum == PortNum::TextMessageApp as i32 {
+                            radio.lock().unwrap().uplink(&packet);
+                        }
                         meshctl_fakes::say!(
                             "packet to !{:08x} on port {}, not sent anywhere",
                             packet.to,

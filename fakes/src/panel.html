@@ -168,6 +168,7 @@
       header #node { color: var(--muted); }
       .tag { padding: 1px 8px; border: 1px solid var(--line2); border-radius: 4px; color: var(--muted); white-space: nowrap; }
       .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+      .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
       header .tools { margin-left: auto; display: flex; gap: 8px; }
       #theme .ico { font-size: 15px; line-height: 1; }
       #toggle-drawer[aria-pressed="true"], .wire[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
@@ -692,6 +693,7 @@
       </div>
       <div class="tags">
         <span class="tag ok" id="clients">…</span>
+        <span class="tag warn" id="uplink" hidden title="What its clients write on a channel with its uplink on goes to its real MQTT broker, for everyone on it to see">⚠ publishing to MQTT</span>
       </div>
       <div class="tools">
         <button type="button" id="open-node">node <kbd>[n]</kbd></button>
@@ -1415,6 +1417,7 @@
         $("node").textContent = radio.node || (radio.key ? `${radio.key.slice(0, 12)}…` : "");
         if (radio.key) $("node").title = radio.key;
         $("count-nodes").textContent = radio.nodes ?? radio.contacts ?? "";
+        $("uplink").hidden = radio.mqtt_uplink !== true;
         if ($("state").hidden) return;
         drawTiles(radio);
         // What of how it goes can be changed, as a form: made each time the
@@ -1438,6 +1441,14 @@
           form.onsubmit = async (event) => {
             event.preventDefault();
             const given = Object.fromEntries(controls.map((c) => [c.field.key, c.read() ?? null]));
+            // Its real broker: asked twice, as others on it will see it.
+            if (given.mqtt_uplink === true) {
+              const now = await api("/radio").catch(() => ({}));
+              if (!now.mqtt_uplink && !confirm("Publish to its real MQTT broker? Everyone on it will see this radio, who it is, and what its clients write on channels with their uplink on.")) {
+                said(status, false, "Not changed");
+                return;
+              }
+            }
             try {
               await api("/radio", { method: "PATCH", body: JSON.stringify(given) });
               said(status, true, "Changed");

@@ -224,6 +224,7 @@ impl Fake for Api {
             "duty_cycle_wait": radio.metrics.silent_minutes,
             "tx_queue_free": radio.metrics.queue_free,
             "mqtt": radio.mqtt_state,
+            "mqtt_uplink": radio.mqtt_uplink,
             "max_nodes": radio.node_cap(),
             "kept_nodes": radio.kept_nodes() + 1,
             "pace_text": radio.metrics.paces.text,
@@ -259,6 +260,9 @@ impl Fake for Api {
             {"key": "pace_traceroute", "label": "Seconds between a client's traceroutes", "type": "decimal",
              "min": 0, "max": 600, "default": 30, "secret": false, "repeated": false,
              "help": "null, the firmware's 30"},
+            {"key": "mqtt_uplink", "label": "Publishes to its real MQTT broker", "type": "boolean",
+             "default": false, "secret": false, "repeated": false, "api_only": true,
+             "help": "what its clients write to everyone on a channel with its uplink on, and its node info before; others see it. Only here, never from its file or a command; off as it starts"},
         ]})
     }
 
@@ -277,6 +281,7 @@ impl Fake for Api {
                 "pace_reports",
                 "pace_traceroute",
                 "max_nodes",
+                "mqtt_uplink",
             ]
             .contains(&k.as_str())
         }) {
@@ -353,7 +358,24 @@ impl Fake for Api {
                     .ok_or("max_nodes: 2 to 10000, or null")?,
             )),
         };
+        let uplink = match given.get("mqtt_uplink") {
+            None => None,
+            Some(value) => Some(value.as_bool().ok_or("mqtt_uplink: true or false")?),
+        };
         let mut radio = self.radio();
+        if let Some(uplink) = uplink.filter(|on| *on != radio.mqtt_uplink) {
+            radio.mqtt_uplink = uplink;
+            // Who it is said again, once on again.
+            radio.uplinked_as = None;
+            meshctl_fakes::say!(
+                "MQTT uplink {}",
+                if uplink {
+                    "ON: what its clients write on a channel with its uplink on is published"
+                } else {
+                    "off"
+                }
+            );
+        }
         if let Some(max_nodes) = max_nodes {
             radio.max_nodes = max_nodes;
             radio.trim_nodes();

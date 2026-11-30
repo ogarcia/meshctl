@@ -65,6 +65,14 @@ pub enum Event {
 pub struct Radio {
     /// How its MQTT downlink goes, while it is set to read one.
     pub mqtt_state: Option<String>,
+    /// Whether what its own clients write on a channel goes to its MQTT
+    /// broker too, as on its channel's uplink: off unless turned on
+    /// through its API, never from its file, and off again as it starts.
+    pub mqtt_uplink: bool,
+    /// Where what it publishes goes, to its MQTT link.
+    pub uplinks: Option<tokio::sync::mpsc::UnboundedSender<MeshPacket>>,
+    /// Who it last said it was on its broker, not to say it again.
+    pub uplinked_as: Option<pb::User>,
     /// How many nodes its node list holds, its own among them, if not its
     /// board's.
     pub max_nodes: Option<usize>,
@@ -281,6 +289,9 @@ impl Radio {
         let (long_name, short_name) = meshctl_fakes::names::a_ship();
         Self {
             mqtt_state: None,
+            mqtt_uplink: false,
+            uplinks: None,
+            uplinked_as: None,
             max_nodes: None,
             last_full_admit: None,
             owner: pb::User {
@@ -426,6 +437,20 @@ impl Radio {
         self.metrics.silent_minutes = None;
         self.metrics.queue_free = None;
         self.metrics.paces = Paces::default();
+        self.mqtt_uplink = false;
+        self.uplinked_as = None;
+    }
+
+    /// A text one of its clients sent to everyone on a channel, to its
+    /// MQTT broker too, if its uplink is on; whether its channel's is, its
+    /// MQTT link says.
+    pub fn uplink(&self, packet: &MeshPacket) {
+        if !self.mqtt_uplink || packet.to != BROADCAST {
+            return;
+        }
+        if let Some(uplinks) = &self.uplinks {
+            let _ = uplinks.send(packet.clone());
+        }
     }
 
     /// Whether it drops a packet from its MQTT downlink, as the firmware's

@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! The radio's MQTT downlink, read only, as the firmware's MQTT module has
-//! it (MQTT.cpp): with its module on and a channel with its downlink on, it
-//! connects to its broker, subscribes to `{root}/2/e/{channel}/+` for each
-//! such channel and to `{root}/2/e/PKI/+`, and takes each packet that comes
-//! as heard through MQTT, opened with its channel's key, but its own,
-//! those heard already through another gateway, and those it is set to
-//! drop: from a node ignored, or any with its LoRa's `ignore_mqtt` on. It never publishes: a fake
-//! radio on a real mesh's broker would show on its map.
+//! The radio's MQTT link, as the firmware's MQTT module has it (MQTT.cpp):
+//! with its module on and a channel with its downlink on, it connects to
+//! its broker, subscribes to `{root}/2/e/{channel}/+` for each such channel
+//! and to `{root}/2/e/PKI/+`, and takes each packet that comes as heard
+//! through MQTT, opened with its channel's key, but its own, those heard
+//! already through another gateway, and those it is set to drop: from a
+//! node ignored, or any with its LoRa's `ignore_mqtt` on.
+//!
+//! It publishes only if told through its API, its uplink off otherwise, as
+//! a fake radio on a real mesh's broker shows on its map: then, only the
+//! texts its own clients write to everyone on a channel with its uplink
+//! on, to `{root}/2/e/{channel}/!{its id}`, and who it is, its node info,
+//! before the first, and again if it changes; never its nodes', nor its
+//! position or telemetry, nor anything on its own.
 //!
 //! MQTT 3.1.1 as little as it takes, written here: CONNECT, SUBSCRIBE, a
-//! PUBLISH received at QoS 0 or 1, and PINGREQ.
+//! PUBLISH received at QoS 0 or 1, one sent at QoS 0, and PINGREQ.
 
-use crate::radio::{Event, ME, Radio};
+use crate::radio::{BROADCAST, Event, ME, Radio};
 use aes::cipher::{Array, BlockCipherEncrypt, KeyInit};
 use aes::{Aes128, Aes256};
 use meshctl_proto::meshtastic::{self as pb, MeshPacket, config, module_config};
@@ -23,7 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 
 /// The broker the firmware uses unless told, and its root.
 const DEFAULT_SERVER: &str = "mqtt.meshtastic.org";
@@ -44,14 +50,16 @@ const KEEP_ALIVE: u16 = 60;
 /// gateways, as the firmware's router does with what it has seen.
 const SEEN: usize = 256;
 
-/// A channel it reads through MQTT: its index, its name as the topic has
-/// it, its key as used, and its hash.
+/// A channel it reads or publishes through MQTT: its index, its name as
+/// the topic has it, its key as used, its hash, and which ways.
 #[derive(Debug, Clone, PartialEq)]
-struct Downlink {
+struct Linked {
     index: u32,
     name: String,
     key: Vec<u8>,
     hash: u8,
+    down: bool,
+    up: bool,
 }
 
 /// How it is set to read MQTT, as it compares from one look to the next.
@@ -62,19 +70,24 @@ struct Wanted {
     username: String,
     password: String,
     root: String,
-    /// Whether what comes decoded, not encrypted, is to be dropped.
+    /// Whether what comes decoded, not encrypted, is to be dropped, and
+    /// what it publishes, encrypted.
     encrypted_only: bool,
-    channels: Vec<Downlink>,
+    channels: Vec<Linked>,
 }
 
 impl Wanted {
+    /// What it subscribes to: none if it only publishes.
     fn topics(&self) -> Vec<String> {
         let mut topics: Vec<String> = self
             .channels
             .iter()
+            .filter(|c| c.down)
             .map(|c| format!("{}/2/e/{}/+", self.root, c.name))
             .collect();
-        topics.push(format!("{}/2/e/PKI/+", self.root));
+        if !topics.is_empty() {
+            topics.push(format!("{}/2/e/PKI/+", self.root));
+        }
         topics
     }
 }
@@ -130,8 +143,9 @@ fn preset_name(lora: Option<&config::LoRaConfig>) -> &'static str {
     }
 }
 
-/// How it is set to read MQTT now; none if not: its module off, over TLS,
-/// which this does not speak, or no channel with its downlink on.
+/// How it is set to link to MQTT now; none if not: its module off, over
+/// TLS, which this does not speak, or no channel with its downlink on, nor
+/// with its uplink, its own uplink turned on.
 fn wanted(radio: &Radio) -> Option<Wanted> {
     let mqtt = match radio
         .modules
@@ -151,13 +165,17 @@ fn wanted(radio: &Radio) -> Option<Wanted> {
         Some(config::PayloadVariant::Lora(lora)) => Some(lora),
         _ => None,
     };
-    let channels: Vec<Downlink> = radio
+    let channels: Vec<Linked> = radio
         .channels
         .values()
         .filter(|c| c.role != pb::channel::Role::Disabled as i32)
         .filter_map(|c| {
             let settings = c.settings.as_ref()?;
-            if !settings.downlink_enabled {
+            let (down, up) = (
+                settings.downlink_enabled,
+                radio.mqtt_uplink && settings.uplink_enabled,
+            );
+            if !down && !up {
                 return None;
             }
             let name = if settings.name.is_empty() {
@@ -166,11 +184,13 @@ fn wanted(radio: &Radio) -> Option<Wanted> {
                 settings.name.clone()
             };
             let key = key_in_use(&settings.psk);
-            Some(Downlink {
+            Some(Linked {
                 index: u32::try_from(c.index).unwrap_or(0),
                 hash: channel_hash(&name, &key),
                 name,
                 key,
+                down,
+                up,
             })
         })
         .collect();
@@ -261,7 +281,7 @@ fn taken(wanted: &Wanted, envelope: pb::ServiceEnvelope) -> Option<MeshPacket> {
             let (channel, data) = wanted
                 .channels
                 .iter()
-                .filter(|c| c.hash == hash && !c.key.is_empty())
+                .filter(|c| c.down && c.hash == hash && !c.key.is_empty())
                 .find_map(|c| {
                     let plain = opened(&c.key, packet.id, packet.from, &sealed)?;
                     let data = pb::Data::decode(plain.as_slice()).ok()?;
@@ -276,7 +296,7 @@ fn taken(wanted: &Wanted, envelope: pb::ServiceEnvelope) -> Option<MeshPacket> {
             let channel = wanted
                 .channels
                 .iter()
-                .find(|c| c.name == envelope.channel_id)?;
+                .find(|c| c.down && c.name == envelope.channel_id)?;
             if wanted.encrypted_only || data.portnum == pb::PortNum::AdminApp as i32 {
                 return None;
             }
@@ -292,6 +312,98 @@ fn taken(wanted: &Wanted, envelope: pb::ServiceEnvelope) -> Option<MeshPacket> {
     packet.rx_rssi = None;
     packet.pki_encrypted = false;
     Some(packet)
+}
+
+/// What it publishes for a text one of its clients sent to everyone: its
+/// node info first, if it has not said who it is or is someone else now,
+/// then the text, each as its topic and envelope, from it to everyone, as
+/// its Router sends what it sends; or why nothing.
+fn uplinked(
+    wanted: &Wanted,
+    radio: &mut Radio,
+    packet: &MeshPacket,
+) -> Result<Vec<(String, i32, MeshPacket, pb::ServiceEnvelope)>, String> {
+    let Some(pb::mesh_packet::PayloadVariant::Decoded(text)) = &packet.payload_variant else {
+        return Err("not a text".into());
+    };
+    let channel = wanted
+        .channels
+        .iter()
+        .find(|c| c.up && i64::from(c.index) == i64::from(packet.channel))
+        .ok_or(format!("channel {}'s uplink is off", packet.channel))?;
+    let lora = match radio
+        .configs
+        .get("lora")
+        .and_then(|c| c.payload_variant.as_ref())
+    {
+        Some(config::PayloadVariant::Lora(lora)) => Some(lora),
+        _ => None,
+    };
+    let hops = lora.map_or(3, |l| if l.hop_limit > 0 { l.hop_limit } else { 3 });
+    let ok_to_mqtt = u32::from(lora.is_some_and(|l| l.config_ok_to_mqtt));
+    let gateway = format!("!{ME:08x}");
+    let sent = |id: u32, data: pb::Data| {
+        let data = pb::Data {
+            bitfield: Some(ok_to_mqtt),
+            ..data
+        };
+        let port = data.portnum;
+        let payload = if wanted.encrypted_only && !channel.key.is_empty() {
+            pb::mesh_packet::PayloadVariant::Encrypted(
+                opened(&channel.key, id, ME, &data.encode_to_vec()).unwrap_or_default(),
+            )
+        } else {
+            pb::mesh_packet::PayloadVariant::Decoded(data)
+        };
+        let packet = MeshPacket {
+            from: ME,
+            to: BROADCAST,
+            id,
+            channel: u32::from(channel.hash),
+            hop_limit: hops,
+            hop_start: hops,
+            payload_variant: Some(payload),
+            ..Default::default()
+        };
+        let envelope = pb::ServiceEnvelope {
+            packet: Some(packet.clone()),
+            channel_id: channel.name.clone(),
+            gateway_id: gateway.clone(),
+        };
+        (
+            format!("{}/2/e/{}/{gateway}", wanted.root, channel.name),
+            port,
+            packet,
+            envelope,
+        )
+    };
+    let fresh = || u32::try_from(meshctl_fakes::random(u64::from(u32::MAX - 1)) + 1).unwrap_or(1);
+    let mut out = Vec::new();
+    let mut user = radio.owner.clone();
+    if user.id.is_empty() {
+        user.id.clone_from(&gateway);
+    }
+    if radio.uplinked_as.as_ref() != Some(&user) {
+        out.push(sent(
+            fresh(),
+            pb::Data {
+                portnum: pb::PortNum::NodeinfoApp as i32,
+                payload: user.encode_to_vec(),
+                ..Default::default()
+            },
+        ));
+        radio.uplinked_as = Some(user);
+    }
+    let id = if packet.id == 0 { fresh() } else { packet.id };
+    out.push(sent(id, text.clone()));
+    Ok(out)
+}
+
+/// PUBLISH at QoS 0, its topic and payload.
+fn publish(topic: &str, payload: &[u8]) -> Vec<u8> {
+    let mut body = string(topic);
+    body.extend(payload);
+    packet(0x30, &body)
 }
 
 /// An MQTT packet's remaining length, as it is written.
@@ -395,18 +507,24 @@ fn state(radio: &Mutex<Radio>, said: impl Into<String>) {
     radio.lock().unwrap_or_else(|e| e.into_inner()).mqtt_state = Some(said.into());
 }
 
-/// Reads its broker as it is set to, for as long as it runs: connected while
-/// set so, again as how it is set changes, again a while after a failure.
+/// Links to its broker as it is set to, for as long as it runs: connected
+/// while set so, again as how it is set changes, again a while after a
+/// failure; what it is to publish meanwhile, not connected, is dropped.
 pub async fn run(radio: Arc<Mutex<Radio>>, events: broadcast::Sender<Event>) {
+    let (sender, mut uplinks) = mpsc::unbounded_channel();
+    radio.lock().unwrap_or_else(|e| e.into_inner()).uplinks = Some(sender);
     let mut wait = Duration::from_secs(5);
     loop {
+        while let Ok(packet) = uplinks.try_recv() {
+            meshctl_fakes::say!("mqtt: not connected, packet {} not published", packet.id);
+        }
         let now = wanted(&radio.lock().unwrap_or_else(|e| e.into_inner()));
         let Some(now) = now else {
             radio.lock().unwrap_or_else(|e| e.into_inner()).mqtt_state = None;
             tokio::time::sleep(LOOK).await;
             continue;
         };
-        match serve(&radio, &events, &now).await {
+        match serve(&radio, &events, &now, &mut uplinks).await {
             // Set otherwise: at once, as it is now.
             Ok(()) => wait = Duration::from_secs(5),
             Err(error) => {
@@ -430,6 +548,7 @@ async fn serve(
     radio: &Mutex<Radio>,
     events: &broadcast::Sender<Event>,
     wanted: &Wanted,
+    uplinks: &mut mpsc::UnboundedReceiver<MeshPacket>,
 ) -> std::io::Result<()> {
     let timeout = |what: &str| std::io::Error::new(std::io::ErrorKind::TimedOut, what.to_owned());
     let mut stream = tokio::time::timeout(
@@ -453,20 +572,67 @@ async fn serve(
         )));
     }
     let topics = wanted.topics();
-    stream.write_all(&subscribe(&topics)).await?;
+    if !topics.is_empty() {
+        stream.write_all(&subscribe(&topics)).await?;
+    }
+    let up: Vec<&str> = wanted
+        .channels
+        .iter()
+        .filter(|c| c.up)
+        .map(|c| c.name.as_str())
+        .collect();
+    let goes = |taken_in: u64, heard: u64, published: u64| {
+        let mut goes = Vec::new();
+        if !topics.is_empty() {
+            goes.push(format!(
+                "reading {}: {taken_in} taken of {heard}",
+                topics.join(", ")
+            ));
+        }
+        if !up.is_empty() {
+            goes.push(format!(
+                "PUBLISHING on {}: {published} published",
+                up.join(", ")
+            ));
+        }
+        goes.join("; ")
+    };
     meshctl_fakes::say!(
-        "mqtt {}:{}: connected, reading {}",
+        "mqtt {}:{}: connected, {}",
         wanted.host,
         wanted.port,
-        topics.join(", ")
+        goes(0, 0, 0)
     );
-    state(radio, format!("reading {}", topics.join(", ")));
+    state(radio, goes(0, 0, 0));
     let mut seen: VecDeque<(u32, u32)> = VecDeque::with_capacity(SEEN);
     let mut ping = tokio::time::interval(Duration::from_secs(u64::from(KEEP_ALIVE / 2)));
     let mut look = tokio::time::interval(LOOK);
-    let (mut heard, mut taken_in) = (0u64, 0u64);
+    let (mut heard, mut taken_in, mut sent_out) = (0u64, 0u64, 0u64);
     loop {
         tokio::select! {
+            Some(packet) = uplinks.recv() => {
+                let out = uplinked(wanted, &mut radio.lock().unwrap_or_else(|e| e.into_inner()), &packet);
+                let out = match out {
+                    Ok(out) => out,
+                    Err(why) => {
+                        meshctl_fakes::say!("mqtt: packet {} not published: {why}", packet.id);
+                        continue;
+                    }
+                };
+                for (topic, port, sent, envelope) in out {
+                    let payload = envelope.encode_to_vec();
+                    stream.write_all(&publish(&topic, &payload)).await?;
+                    sent_out += 1;
+                    let port = pb::PortNum::try_from(port).map_or("UNKNOWN_APP", |p| p.as_str_name());
+                    meshctl_fakes::tell!(
+                        Uplinked,
+                        {"topic": topic, "packet_id": sent.id, "port": port, "raw": meshctl_fakes::hex(&payload)},
+                        "mqtt: published {port} {} to {topic}",
+                        sent.id
+                    );
+                }
+                state(radio, goes(taken_in, heard, sent_out));
+            }
             got = read(&mut stream) => {
                 let (first, body) = got?;
                 if first >> 4 != 3 {
@@ -500,7 +666,7 @@ async fn serve(
             _ = ping.tick() => stream.write_all(&[0xc0, 0]).await?,
             _ = look.tick() => {
                 let now = wanted_now(radio);
-                state(radio, format!("reading {}: {taken_in} taken of {heard}", topics.join(", ")));
+                state(radio, goes(taken_in, heard, sent_out));
                 if now.as_ref() != Some(wanted) {
                     meshctl_fakes::say!("mqtt {}:{}: set otherwise, left", wanted.host, wanted.port);
                     let _ = stream.write_all(&[0xe0, 0]).await;
@@ -567,11 +733,13 @@ mod tests {
 
     #[test]
     fn what_comes_is_taken_on_its_channel_opened_and_marked() {
-        let channel = Downlink {
+        let channel = Linked {
             index: 0,
             name: "LongFast".into(),
             key: DEFAULT_KEY.to_vec(),
             hash: 8,
+            down: true,
+            up: false,
         };
         let wanted = Wanted {
             host: "broker".into(),
@@ -612,5 +780,119 @@ mod tests {
         // Its own, as it would publish it, never.
         assert!(taken(&wanted, envelope(ME, "!0a0b0c0d")).is_none());
         assert!(taken(&wanted, envelope(0x0c0f_fee0, &format!("!{ME:08x}"))).is_none());
+        // On a channel it only publishes on, nothing.
+        let only_up = Wanted {
+            channels: vec![Linked {
+                down: false,
+                up: true,
+                ..wanted.channels[0].clone()
+            }],
+            ..wanted
+        };
+        assert!(taken(&only_up, envelope(0x0c0f_fee0, "!0a0b0c0d")).is_none());
+        assert!(only_up.topics().is_empty());
+    }
+
+    /// A radio on a broker, its primary channel's down- and uplink on.
+    fn on_a_broker(uplink: bool) -> Radio {
+        let mut radio = Radio::new();
+        radio.modules.insert(
+            "mqtt".into(),
+            pb::ModuleConfig {
+                payload_variant: Some(module_config::PayloadVariant::Mqtt(
+                    module_config::MqttConfig {
+                        enabled: true,
+                        address: "broker.example:1883".into(),
+                        root: "msh/EU_868".into(),
+                        encryption_enabled: true,
+                        ..Default::default()
+                    },
+                )),
+            },
+        );
+        let primary = radio.channels.get_mut(&0).unwrap();
+        let settings = primary.settings.get_or_insert_default();
+        settings.psk = vec![1];
+        settings.downlink_enabled = true;
+        settings.uplink_enabled = true;
+        radio.mqtt_uplink = uplink;
+        radio
+    }
+
+    #[test]
+    fn it_publishes_only_with_its_uplink_turned_on() {
+        let down_only = wanted(&on_a_broker(false)).unwrap();
+        assert!(down_only.channels.iter().all(|c| c.down && !c.up));
+        let both = wanted(&on_a_broker(true)).unwrap();
+        assert!(both.channels.iter().any(|c| c.down && c.up));
+        // Its channel's uplink on is not enough, nor its own alone.
+        let mut radio = on_a_broker(true);
+        let settings = radio
+            .channels
+            .get_mut(&0)
+            .unwrap()
+            .settings
+            .as_mut()
+            .unwrap();
+        settings.uplink_enabled = false;
+        settings.downlink_enabled = false;
+        assert!(wanted(&radio).is_none());
+    }
+
+    #[test]
+    fn a_text_is_published_after_who_it_is_once_sealed_as_heard() {
+        let mut radio = on_a_broker(true);
+        let wanted = wanted(&radio).unwrap();
+        let text = pb::Data {
+            portnum: pb::PortNum::TextMessageApp as i32,
+            payload: b"hola dende o fake".to_vec(),
+            ..Default::default()
+        };
+        let packet = MeshPacket {
+            from: 0,
+            to: BROADCAST,
+            id: 77,
+            channel: 0,
+            payload_variant: Some(pb::mesh_packet::PayloadVariant::Decoded(text.clone())),
+            ..Default::default()
+        };
+        let out = uplinked(&wanted, &mut radio, &packet).unwrap();
+        assert_eq!(out.len(), 2);
+        let ports: Vec<i32> = out.iter().map(|o| o.1).collect();
+        assert_eq!(
+            ports,
+            [
+                pb::PortNum::NodeinfoApp as i32,
+                pb::PortNum::TextMessageApp as i32
+            ]
+        );
+        let (topic, _, sent, envelope) = &out[1];
+        assert_eq!(topic, &format!("msh/EU_868/2/e/LongFast/!{ME:08x}"));
+        assert_eq!(
+            (sent.from, sent.to, sent.id, sent.channel),
+            (ME, BROADCAST, 77, 8)
+        );
+        assert_eq!(envelope.gateway_id, format!("!{ME:08x}"));
+        // Its own, never taken back as the broker hands it again; sealed
+        // with its channel's key, as anybody else on it opens it.
+        assert!(taken(&wanted, envelope.clone()).is_none());
+        let Some(pb::mesh_packet::PayloadVariant::Encrypted(sealed)) =
+            &envelope.packet.as_ref().unwrap().payload_variant
+        else {
+            panic!("sealed, its MQTT encryption on");
+        };
+        let data =
+            pb::Data::decode(opened(&DEFAULT_KEY, 77, ME, sealed).unwrap().as_slice()).unwrap();
+        assert_eq!((data.portnum, &data.payload), (text.portnum, &text.payload));
+        // Who it is, once; again, once it is someone else.
+        assert_eq!(uplinked(&wanted, &mut radio, &packet).unwrap().len(), 1);
+        radio.owner.long_name = "Problem Child".into();
+        assert_eq!(uplinked(&wanted, &mut radio, &packet).unwrap().len(), 2);
+        // On a channel with its uplink off, nothing.
+        let elsewhere = MeshPacket {
+            channel: 1,
+            ..packet
+        };
+        assert!(uplinked(&wanted, &mut radio, &elsewhere).is_err());
     }
 }

@@ -62,6 +62,9 @@ pub enum Kind {
     QueueFreed,
     /// The radio was changed through its API or a command.
     StateChanged,
+    /// A packet the radio published to its MQTT broker, its uplink on:
+    /// `topic`, `packet_id`, `port`, and `raw`, the envelope in hex.
+    Uplinked,
     /// Only over the stream: some were missed, from `from` to `to`, too
     /// many behind to be kept.
     Lagged,

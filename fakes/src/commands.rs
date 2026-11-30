@@ -912,6 +912,20 @@ fn radio(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
                 .as_array()
                 .map(|f| f.iter().filter_map(|f| f["key"].as_str()).collect())
                 .unwrap_or_default();
+            // What only its API changes, never a command, as a file's
+            // start or a scenario runs them.
+            if let Some(key) = given.iter().find_map(|word| {
+                let key = word.split_once('=')?.0;
+                schema["fields"]
+                    .as_array()?
+                    .iter()
+                    .any(|f| {
+                        f["key"].as_str() == Some(key) && f["api_only"].as_bool() == Some(true)
+                    })
+                    .then_some(key)
+            }) {
+                return Err(format!("{key}: only through its API (PATCH /radio)"));
+            }
             let (goes, file): (Vec<String>, Vec<String>) =
                 given.iter().cloned().partition(|word| {
                     word.split_once('=')

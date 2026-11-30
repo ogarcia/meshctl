@@ -131,7 +131,9 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   APP_START); what it `answered` them (a QueueStatus, a notification, its
   own routing error) and what it passes on to them, `heard`;
   `queue_freed`; `state_changed`, through the API, a command or a
-  scenario, and how; and the rest, for people, `note`. Each says `client`,
+  scenario, and how; what it published to its MQTT broker, its uplink
+  on, `uplinked` (`topic`, `packet_id`, `port`, the envelope's `raw`);
+  and the rest, for people, `note`. Each says `client`,
   the connection it is about, from 1, and `t_ms`, milliseconds since the
   radio started, steadily, to tell how long between two. What went over
   the wire is its `message`, as the radio's format reads it, protobuf's
@@ -247,8 +249,8 @@ the mesh is refused as the firmware's Router does: a notification,
 again, a QueueStatus with `DUTY_CYCLE_LIMIT` and that routing error. What
 is for the radio itself, admin to itself included, still goes.
 
-It reads a real MQTT broker as the firmware's downlink does, never
-publishing to it: with its MQTT module on (`address`, `username`,
+It reads a real MQTT broker as the firmware's downlink does: with its
+MQTT module on (`address`, `username`,
 `password`, `root`, in its file's `[module_config.mqtt]` or as any client
 sets it) and a channel with its downlink on, it subscribes to
 `{root}/2/e/{channel}/+` for each such channel, and `{root}/2/e/PKI/+`,
@@ -270,6 +272,19 @@ root = "msh/EU_868"
 with its primary channel's downlink on, as `PUT /node/channels/0` with
 `{"index": 0, "role": "PRIMARY", "settings": {"psk": "AQ==",
 "downlinkEnabled": true}}`.
+
+It publishes nothing unless told, as a fake radio on a real mesh's broker
+shows on its map for everyone on it: only `PATCH /radio` with
+`{"mqtt_uplink": true}`, or its panel's form, which asks first, turns it
+on; never its file, a command or a scenario, and it is off again as it
+starts or is reset. On, what its own clients write to everyone on a
+channel with its uplink on goes to `{root}/2/e/{channel}/!{its id}` as
+its Router sends it, encrypted with the channel's key as long as its MQTT
+`encryption_enabled` is; before the first, once, who it is, its node
+info, and again if it changes. Never its nodes', a message to one node,
+its position or telemetry, nor anything on its own. Its panel says so
+while it is on, `/radio`'s `mqtt` too, and each packet is an `uplinked`
+event.
 
 Its queue to the air can be held short: `radio tx_queue_free=2` (or
 `PATCH /radio`), the slots left of its 16. Each packet for the mesh then
