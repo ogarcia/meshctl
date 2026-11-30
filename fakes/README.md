@@ -170,7 +170,12 @@ configuration and every module the protobufs know, in the firmware's order,
 or only the settings or only the nodes for its special nonces (69420,
 69421); answers admin requests with a passkey, and takes in what it is told
 to change, so that reading it back shows it. Each packet a client sends is
-answered with a QueueStatus, as queued, its queue of 16 all free.
+answered with a QueueStatus, as queued, its queue of 16 all free. From
+firmware 2.8, as its file's `firmware` says, it plays 2.8's slim node list:
+the other nodes without where they are or their telemetry, their long names
+in 24 bytes, a character cut as `?`s; and, unless only the settings were
+asked for, what each node last told replayed after the configuration, as
+packets heard then.
 
 Told no nodes, it sees two: **Fake neighbour** (`NBR`, `!0badcafe`), a
 router heard directly, which answers and takes the radio's key; and **Fake
@@ -300,7 +305,9 @@ The scenarios do not count on any of them: what they need, they bring.
 A TOML of what the node is when the radio starts: its name, channels, LoRa,
 position, every setting a real node has; and a `[fake]` section of what
 only a pretend radio has (its ports, its model, the firmware it says it
-runs, where its API listens, a directory of scenarios as files, in
+runs, where its API listens, whether it serves one client at a time, as a
+real radio's TCP API does, in `one_client`, a directory of scenarios as
+files, in
 `scenarios`, and what is done as it starts, in `[[fake.start]]`, each a
 `scenario` and what it takes, by name, as the API takes them, or `do` and
 a command, as the command line takes it). Only what it gives changes; the

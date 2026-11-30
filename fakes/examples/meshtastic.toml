@@ -64,8 +64,14 @@ updateInterval = 14400
 # listens on this machine only unless `listen` says where, as "0.0.0.0".
 port = 4403
 api = 4404
+# One client at a time, as a real radio's TCP API: one connecting closes
+# the one before. Left out, all at once.
+one_client = false
 # As the protobufs name the models.
 hw_model = "HELTEC_V3"
+# The firmware it says it runs, and plays: from 2.8, its node list is slim
+# (long names in 24 bytes, no positions) and what each node last told is
+# replayed after a client's configuration.
 firmware = "2.7.15.fake"
 
 # What is done as it starts, before any client is there, each either a

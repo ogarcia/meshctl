@@ -272,15 +272,28 @@ impl Radio {
         });
         // The nodes it sees, each as it keeps it; then the contacts added
         // to it, as nodes not heard yet; but those it was told to forget,
-        // until it is restarted.
+        // until it is restarted. From 2.8, as the firmware keeps them since
+        // (its NodeDB shrunk): their long names in 24 bytes at most, a
+        // character cut by that as `?`s, and without where they are or
+        // their device's telemetry, which come after, as packets.
+        let slim = self.slim();
         let mut others: Vec<_> = self
             .nodes
             .iter()
+            .filter(|peer| !self.removed.contains(&peer.num()))
             .map(|peer| {
-                V::NodeInfo(pb::NodeInfo {
+                let mut info = pb::NodeInfo {
                     is_favorite: self.favorites.contains(&peer.num()),
                     ..peer.info.clone()
-                })
+                };
+                if slim {
+                    info.position = None;
+                    info.device_metrics = None;
+                    if let Some(user) = &mut info.user {
+                        user.long_name = clamped(&user.long_name);
+                    }
+                }
+                V::NodeInfo(info)
             })
             .collect();
         others.extend(self.contacts.iter().map(|(num, user)| {
@@ -312,6 +325,98 @@ impl Radio {
             }
         }
         out.push(V::ConfigCompleteId(nonce));
+        // From 2.8, unless only the settings were asked for: what each node
+        // last told, replayed, as heard then.
+        if slim && nonce != ONLY_CONFIG {
+            out.extend(self.replayed().into_iter().map(V::Packet));
+        }
+        out
+    }
+
+    /// Whether the firmware it says it runs is 2.8 or later, whose node
+    /// list is slim, and replays what its nodes told after a client's
+    /// configuration.
+    pub fn slim(&self) -> bool {
+        let mut parts = self
+            .firmware
+            .split('.')
+            .map(|p| p.parse::<u32>().unwrap_or(0));
+        let major = parts.next().unwrap_or(0);
+        let minor = parts.next().unwrap_or(0);
+        (major, minor) >= (2, 8)
+    }
+
+    /// What its nodes last told, as the 2.8 firmware replays it after a
+    /// client's configuration (PhoneAPI.cpp, `makeReplay…Packet`): first
+    /// where each is, then its device's telemetry, each a packet from it to
+    /// everyone, heard when it was last, with an id that stays the same as
+    /// long as what it says does.
+    fn replayed(&self) -> Vec<MeshPacket> {
+        let hop_limit = match self
+            .configs
+            .get("lora")
+            .and_then(|c| c.payload_variant.as_ref())
+        {
+            Some(config::PayloadVariant::Lora(lora)) if lora.hop_limit > 0 => lora.hop_limit,
+            _ => 3,
+        };
+        let heard = |peer: &Peer, kind: u32, port: pb::PortNum, payload: Vec<u8>| {
+            let info = &peer.info;
+            let (hop_start, hop_limit) = match info.hops_away {
+                Some(hops) => (hop_limit, hop_limit.saturating_sub(hops)),
+                None => (0, 0),
+            };
+            MeshPacket {
+                from: info.num,
+                to: BROADCAST,
+                id: replay_id(info.num, info.last_heard, kind),
+                // Only a time that is one, as the firmware gives it.
+                rx_time: (info.last_heard >= 1_577_836_800).then_some(info.last_heard),
+                channel: info.channel,
+                rx_snr: info.snr,
+                via_mqtt: info.via_mqtt,
+                hop_start,
+                hop_limit,
+                priority: pb::mesh_packet::Priority::Background as i32,
+                transport_mechanism: pb::mesh_packet::TransportMechanism::TransportLora as i32,
+                payload_variant: Some(pb::mesh_packet::PayloadVariant::Decoded(pb::Data {
+                    portnum: port as i32,
+                    payload,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }
+        };
+        let shown = || {
+            self.nodes
+                .iter()
+                .filter(|peer| !self.removed.contains(&peer.num()))
+        };
+        let mut out: Vec<MeshPacket> = shown()
+            .filter_map(|peer| {
+                let position = peer.info.position?;
+                Some(heard(
+                    peer,
+                    pb::PortNum::PositionApp as u32,
+                    pb::PortNum::PositionApp,
+                    position.encode_to_vec(),
+                ))
+            })
+            .collect();
+        out.extend(shown().filter_map(|peer| {
+            let metrics = peer.info.device_metrics?;
+            let telemetry = pb::Telemetry {
+                time: peer.info.last_heard,
+                variant: Some(pb::telemetry::Variant::DeviceMetrics(metrics)),
+            };
+            // The variant's own tag tells it from the environment's.
+            Some(heard(
+                peer,
+                2,
+                pb::PortNum::TelemetryApp,
+                telemetry.encode_to_vec(),
+            ))
+        }));
         out
     }
 
@@ -473,5 +578,66 @@ impl Radio {
                 None
             }
         }
+    }
+}
+
+/// A replayed packet's id, as the firmware makes it (`makeReplayPacketId`):
+/// the same for the same node, time and kind, never 0.
+pub fn replay_id(num: u32, at: u32, kind: u32) -> u32 {
+    let id = num
+        .wrapping_mul(2_654_435_761)
+        .wrapping_add(at)
+        .wrapping_mul(2_654_435_761)
+        .wrapping_add(kind);
+    id.max(1)
+}
+
+/// A long name as the 2.8 firmware keeps it (`clampLongName`): 24 bytes at
+/// most, and a character the cut falls in, each of its bytes left as a
+/// `?`, as `sanitizeUtf8` does (firmware issue #12551).
+pub fn clamped(name: &str) -> String {
+    const MOST: usize = 24;
+    let bytes = name.as_bytes();
+    if bytes.len() <= MOST {
+        return name.to_owned();
+    }
+    let cut = &bytes[..MOST];
+    let whole = match std::str::from_utf8(cut) {
+        Ok(_) => MOST,
+        Err(error) => error.valid_up_to(),
+    };
+    let mut kept = String::from_utf8_lossy(&cut[..whole]).into_owned();
+    kept.extend(std::iter::repeat_n('?', MOST - whole));
+    kept
+}
+
+#[cfg(test)]
+mod slim {
+    use super::{clamped, replay_id};
+
+    #[test]
+    fn a_long_name_is_cut_as_the_firmware_cuts_it() {
+        assert_eq!(clamped("Short"), "Short");
+        // 21 bytes and a 4-byte emoji: 25, cut within the emoji.
+        assert_eq!(
+            clamped("OASIS Netrunner Fijo \u{1f4e1}"),
+            "OASIS Netrunner Fijo ???"
+        );
+        assert_eq!(
+            clamped("abcdefghijklmnopqrstuvwxyz"),
+            "abcdefghijklmnopqrstuvwx"
+        );
+    }
+
+    #[test]
+    fn a_replayed_id_is_the_firmwares() {
+        let h = 0x1234_abcd_u32
+            .wrapping_mul(2_654_435_761)
+            .wrapping_add(1_000);
+        assert_eq!(
+            replay_id(0x1234_abcd, 1_000, 3),
+            h.wrapping_mul(2_654_435_761).wrapping_add(3)
+        );
+        assert_ne!(replay_id(1, 2, 3), replay_id(1, 2, 4));
     }
 }
