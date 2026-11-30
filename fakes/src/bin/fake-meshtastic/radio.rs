@@ -359,11 +359,84 @@ impl Radio {
         (major, minor) >= (2, 8)
     }
 
+    /// Whether it has a channel in a slot, one it can send on: one there
+    /// and not disabled. The firmware has no key for one that is not, and
+    /// refuses what goes on it (Channels.cpp, `getKey`).
+    pub fn has_channel(&self, index: u32) -> bool {
+        i32::try_from(index)
+            .ok()
+            .and_then(|index| self.channels.get(&index))
+            .is_some_and(|channel| {
+                channel.settings.is_some() && channel.role != pb::channel::Role::Disabled as i32
+            })
+    }
+
+    /// What it learns of a node from a packet it hears from it, as the
+    /// firmware's NodeDB and modules do with every packet received: when
+    /// it was heard, how (its signal, hops, whether through MQTT), and what
+    /// it says, who it is, where, its telemetry, its status. Not what is
+    /// older than what it has, as a packet heard back in time, of a
+    /// history. Of the nodes it has only, and not itself.
+    pub fn heard(&mut self, packet: &MeshPacket) {
+        if packet.from == ME {
+            return;
+        }
+        let at = packet.rx_time.filter(|at| *at > 0).unwrap_or_else(now);
+        let Some(peer) = self.peer_mut(packet.from) else {
+            return;
+        };
+        if at < peer.info.last_heard {
+            return;
+        }
+        let info = &mut peer.info;
+        info.last_heard = at;
+        info.snr = packet.rx_snr;
+        info.via_mqtt = packet.via_mqtt;
+        if packet.hop_start > 0 {
+            info.hops_away = Some(packet.hop_start.saturating_sub(packet.hop_limit));
+        }
+        let Some(pb::mesh_packet::PayloadVariant::Decoded(data)) = &packet.payload_variant else {
+            return;
+        };
+        let payload = data.payload.as_slice();
+        match pb::PortNum::try_from(data.portnum) {
+            Ok(pb::PortNum::NodeinfoApp) => {
+                if let Ok(user) = pb::User::decode(payload) {
+                    info.user = Some(user);
+                }
+            }
+            Ok(pb::PortNum::PositionApp) => {
+                if let Ok(position) = pb::Position::decode(payload)
+                    && (position.latitude_i.is_some() || position.longitude_i.is_some())
+                {
+                    info.position = Some(position);
+                }
+            }
+            Ok(pb::PortNum::TelemetryApp) => {
+                match pb::Telemetry::decode(payload).map(|t| t.variant) {
+                    Ok(Some(pb::telemetry::Variant::DeviceMetrics(metrics))) => {
+                        info.device_metrics = Some(metrics);
+                    }
+                    Ok(Some(pb::telemetry::Variant::EnvironmentMetrics(metrics))) => {
+                        peer.environment = Some(metrics);
+                    }
+                    _ => {}
+                }
+            }
+            Ok(pb::PortNum::NodeStatusApp) => {
+                if let Ok(said) = pb::StatusMessage::decode(payload) {
+                    peer.status = Some(said.status).filter(|status| !status.is_empty());
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// What its nodes last told, as the 2.8 firmware replays it after a
-    /// client's configuration (PhoneAPI.cpp, `makeReplay…Packet`): first
-    /// where each is, then its device's telemetry, each a packet from it to
-    /// everyone, heard when it was last, with an id that stays the same as
-    /// long as what it says does.
+    /// client's configuration (PhoneAPI.cpp, `makeReplay…Packet`): where
+    /// each is, then its device's telemetry, its environment's, and its
+    /// status, each a packet from it to everyone, heard when it was last,
+    /// with an id that stays the same as long as what it says does.
     fn replayed(&self) -> Vec<MeshPacket> {
         let hop_limit = match self
             .configs
@@ -430,6 +503,30 @@ impl Radio {
                 telemetry.encode_to_vec(),
             ))
         }));
+        out.extend(shown().filter_map(|peer| {
+            let metrics = peer.environment.clone()?;
+            let telemetry = pb::Telemetry {
+                time: peer.info.last_heard,
+                variant: Some(pb::telemetry::Variant::EnvironmentMetrics(metrics)),
+            };
+            Some(heard(
+                peer,
+                3,
+                pb::PortNum::TelemetryApp,
+                telemetry.encode_to_vec(),
+            ))
+        }));
+        out.extend(shown().filter_map(|peer| {
+            let said = pb::StatusMessage {
+                status: peer.status.clone()?,
+            };
+            Some(heard(
+                peer,
+                pb::PortNum::NodeStatusApp as u32,
+                pb::PortNum::NodeStatusApp,
+                said.encode_to_vec(),
+            ))
+        }));
         out
     }
 
@@ -475,11 +572,9 @@ impl Radio {
                 payload_variant: Some(variant),
             })
         };
-        let changes = !matches!(admin.payload_variant, Some(A::GetOwnerRequest(_)));
-        if changes && admin.session_passkey != PASSKEY {
-            meshctl_fakes::say!("refused: wrong passkey");
-            return None;
-        }
+        // From a client, as all of this is, it takes no passkey: the
+        // firmware asks for it only of admin from another node, and has every
+        // client's packet from 0 (AdminModule.cpp, MeshService.cpp).
         match admin.payload_variant? {
             A::GetOwnerRequest(_) => answer(A::GetOwnerResponse(self.owner.clone())),
             A::GetCannedMessageModuleMessagesRequest(_) => answer(
@@ -652,5 +747,147 @@ mod slim {
             h.wrapping_mul(2_654_435_761).wrapping_add(3)
         );
         assert_ne!(replay_id(1, 2, 3), replay_id(1, 2, 4));
+    }
+}
+
+#[cfg(test)]
+mod learning {
+    use super::*;
+
+    /// A packet heard from the neighbour, on a port, at a time.
+    fn from_neighbour(port: pb::PortNum, payload: Vec<u8>, at: u32) -> MeshPacket {
+        MeshPacket {
+            from: NEIGHBOUR,
+            to: BROADCAST,
+            rx_time: Some(at),
+            rx_snr: 4.5,
+            hop_start: 3,
+            hop_limit: 2,
+            payload_variant: Some(pb::mesh_packet::PayloadVariant::Decoded(pb::Data {
+                portnum: port as i32,
+                payload,
+                ..Default::default()
+            })),
+            ..Default::default()
+        }
+    }
+
+    fn telemetry(variant: pb::telemetry::Variant, at: u32) -> Vec<u8> {
+        pb::Telemetry {
+            time: at,
+            variant: Some(variant),
+        }
+        .encode_to_vec()
+    }
+
+    #[test]
+    fn what_a_node_says_is_learnt_as_it_is_heard() {
+        let mut radio = Radio::new();
+        let at = now() + 60;
+        let battery = pb::telemetry::Variant::DeviceMetrics(pb::DeviceMetrics {
+            battery_level: Some(42),
+            ..Default::default()
+        });
+        let warm = pb::telemetry::Variant::EnvironmentMetrics(pb::EnvironmentMetrics {
+            temperature: Some(21.5),
+            ..Default::default()
+        });
+        let status = pb::StatusMessage {
+            status: "On the hill".into(),
+        };
+        radio.heard(&from_neighbour(
+            pb::PortNum::TelemetryApp,
+            telemetry(battery, at),
+            at,
+        ));
+        radio.heard(&from_neighbour(
+            pb::PortNum::TelemetryApp,
+            telemetry(warm, at),
+            at,
+        ));
+        radio.heard(&from_neighbour(
+            pb::PortNum::NodeStatusApp,
+            status.encode_to_vec(),
+            at,
+        ));
+        let peer = radio.peer(NEIGHBOUR).unwrap();
+        assert_eq!(peer.info.last_heard, at);
+        assert_eq!(peer.info.hops_away, Some(1));
+        assert_eq!(peer.info.snr, 4.5);
+        assert_eq!(peer.info.device_metrics.unwrap().battery_level, Some(42));
+        assert_eq!(peer.environment.as_ref().unwrap().temperature, Some(21.5));
+        assert_eq!(peer.status.as_deref(), Some("On the hill"));
+        // Heard back in time, as a history: what it has is newer.
+        let old = pb::telemetry::Variant::DeviceMetrics(pb::DeviceMetrics {
+            battery_level: Some(90),
+            ..Default::default()
+        });
+        radio.heard(&from_neighbour(
+            pb::PortNum::TelemetryApp,
+            telemetry(old, at - 3_600),
+            at - 3_600,
+        ));
+        let peer = radio.peer(NEIGHBOUR).unwrap();
+        assert_eq!(peer.info.device_metrics.unwrap().battery_level, Some(42));
+        assert_eq!(peer.info.last_heard, at);
+    }
+
+    #[test]
+    fn the_replay_tells_each_kind_in_the_firmwares_order() {
+        let mut radio = Radio::new();
+        let at = now() + 60;
+        let warm = pb::telemetry::Variant::EnvironmentMetrics(pb::EnvironmentMetrics {
+            temperature: Some(21.5),
+            ..Default::default()
+        });
+        radio.heard(&from_neighbour(
+            pb::PortNum::TelemetryApp,
+            telemetry(warm, at),
+            at,
+        ));
+        let status = pb::StatusMessage {
+            status: "On the hill".into(),
+        };
+        radio.heard(&from_neighbour(
+            pb::PortNum::NodeStatusApp,
+            status.encode_to_vec(),
+            at,
+        ));
+        // The neighbour's, by port, in the order replayed.
+        let ports: Vec<i32> = radio
+            .replayed()
+            .iter()
+            .filter(|packet| packet.from == NEIGHBOUR)
+            .filter_map(|packet| match &packet.payload_variant {
+                Some(pb::mesh_packet::PayloadVariant::Decoded(data)) => Some(data.portnum),
+                _ => None,
+            })
+            .collect();
+        let telemetry_at = ports
+            .iter()
+            .rposition(|p| *p == pb::PortNum::TelemetryApp as i32);
+        let status_at = ports
+            .iter()
+            .position(|p| *p == pb::PortNum::NodeStatusApp as i32);
+        assert!(telemetry_at.is_some() && status_at.is_some(), "{ports:?}");
+        assert!(telemetry_at < status_at, "{ports:?}");
+        // Its environment's, an id of its own, apart from its device's.
+        let environment = radio.replayed().into_iter().find(|packet| {
+            packet.from == NEIGHBOUR
+                && matches!(&packet.payload_variant,
+                    Some(pb::mesh_packet::PayloadVariant::Decoded(data))
+                        if data.portnum == pb::PortNum::TelemetryApp as i32
+                            && matches!(pb::Telemetry::decode(data.payload.as_slice()).map(|t| t.variant),
+                                Ok(Some(pb::telemetry::Variant::EnvironmentMetrics(_)))))
+        });
+        assert_eq!(environment.map(|p| p.id), Some(replay_id(NEIGHBOUR, at, 3)));
+    }
+
+    #[test]
+    fn only_a_channel_it_has_can_be_sent_on() {
+        let radio = Radio::new();
+        assert!(radio.has_channel(0));
+        assert!(!radio.has_channel(7));
+        assert!(!radio.has_channel(9));
     }
 }

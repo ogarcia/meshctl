@@ -65,7 +65,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let port = started.port.or(file.fake.port).unwrap_or(4403);
     let api_port = meshctl_fakes::api_port(started.api, file.fake.api, port);
     let radio = Arc::new(Mutex::new(radio));
-    let (events, _) = broadcast::channel(64);
+    // Room for a history's packets told at once, for every client and what
+    // learns from them.
+    let (events, _) = broadcast::channel(1_024);
+    // What it hears, learnt, whoever is connected, as the firmware's NodeDB
+    // learns from every packet received.
+    tokio::spawn(learn(Arc::clone(&radio), events.subscribe()));
     // The radio as its API and commands reach it.
     let fake: Arc<dyn meshctl_fakes::api::Fake> = Arc::new(api::Api {
         radio: Arc::clone(&radio),
@@ -105,4 +110,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         serve,
     )
     .await
+}
+
+/// Learns from every packet the radio hears what each node says, as the
+/// firmware does from each it receives: in one place, for whatever made it
+/// heard, a client there or not.
+async fn learn(radio: Arc<Mutex<Radio>>, mut heard: broadcast::Receiver<radio::Event>) {
+    loop {
+        match heard.recv().await {
+            Ok(radio::Event::Heard(packet)) => radio
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .heard(&packet),
+            Ok(_) => {}
+            // Behind: what it missed is lost to it, as to a radio too busy.
+            Err(broadcast::error::RecvError::Lagged(missed)) => {
+                meshctl_fakes::say!("{missed} packets heard too fast to learn from");
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+    }
 }

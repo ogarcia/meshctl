@@ -433,6 +433,33 @@ pub async fn serve(
                         )));
                         continue;
                     }
+                    // On a channel it does not have, or disabled: no key to
+                    // send it with, so refused as its Router does, with a
+                    // QueueStatus and a routing error, NO_CHANNEL.
+                    if paced.is_ok()
+                        && packet.to != ME
+                        && !radio.lock().unwrap().has_channel(packet.channel)
+                    {
+                        refused(
+                            received,
+                            &packet,
+                            "no_channel",
+                            format!(
+                                "packet {} on channel {}: no such channel",
+                                packet.id, packet.channel
+                            ),
+                        );
+                        send(
+                            &mut writer,
+                            queue_status(pb::routing::Error::NoChannel as i32, free_now, packet.id),
+                        )
+                        .await?;
+                        let _ = sender.send(Event::Heard(refusal(
+                            &packet,
+                            pb::routing::Error::NoChannel,
+                        )));
+                        continue;
+                    }
                     // Its queue to the air held full: what goes to the mesh
                     // is dropped, as the firmware drops what it has no room
                     // for, its own retries for it stopped, and only its

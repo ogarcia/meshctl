@@ -123,7 +123,7 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   `closed` (`reason`: `gone`, or `taken_over` by a newer one); what they
   sent, all of it, `received`, and of a packet whether it was `accepted`
   or `refused` (`reason`: `rate_limit`, `duty_cycle`, `queue_full`,
-  `duplicate`, `traceroute_broadcast`), `of` the `received` it was;
+  `duplicate`, `traceroute_broadcast`, `no_channel`), `of` the `received` it was;
   `config_asked` (its `nonce`; on a MeshCore radio, DEVICE_QUERY and
   APP_START); what it `answered` them (a QueueStatus, a notification, its
   own routing error) and what it passes on to them, `heard`;
@@ -202,14 +202,21 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
 Node `!1234abcd`, *Fake radio* (`FAKE`). It sends every part of the
 configuration and every module the protobufs know, in the firmware's order,
 or only the settings or only the nodes for its special nonces (69420,
-69421); answers admin requests with a passkey, and takes in what it is told
-to change, so that reading it back shows it. Each packet a client sends is
-answered with a QueueStatus, as queued, its queue of 16 all free. From
+69421); answers admin requests, giving a passkey but asking a client for
+none, as the firmware asks only another node's admin for it, and takes in
+what it is told to change, so that reading it back shows it. Each packet a
+client sends is answered with a QueueStatus, as queued, its queue of 16 all
+free. What it hears, it learns, as the firmware's node list does from every
+packet, whoever is connected: when each node was heard and how, who it
+is, where, its device's and its environment's telemetry and its status;
+not what is older than what it has, as a history heard back in time. From
 firmware 2.8, as its file's `firmware` says, it plays 2.8's slim node list:
 the other nodes without where they are or their telemetry, their long names
 in 24 bytes, a character cut as `?`s; and, unless only the settings were
 asked for, what each node last told replayed after the configuration, as
-packets heard then.
+packets heard then: where each is, its device's telemetry, its
+environment's, and its status, in that order, each with an id that changes
+only with what it says.
 
 Told no nodes, it sees two: **Fake neighbour** (`NBR`, `!0badcafe`), a
 router heard directly, which answers and takes the radio's key; and **Fake
@@ -222,7 +229,9 @@ its last, a traceroute within 30, or a text within 2 (a reaction among
 them) is refused with a QueueStatus, as queued all the same, and a routing
 error, `RATE_LIMIT_EXCEEDED`; a traceroute with a notification that says
 why too. A traceroute to everyone over more than one hop is refused with a
-notification, and a packet id sent again is dropped without a word. Admin
+notification, and a packet id sent again is dropped without a word. One on
+a channel it does not have, or disabled, has no key to go with: it is
+refused with a QueueStatus and a routing error, both `NO_CHANNEL`. Admin
 requests to a node it does not see, or one that does not answer, go
 unanswered: the radio gives up on them after two seconds.
 

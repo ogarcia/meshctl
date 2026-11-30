@@ -85,6 +85,8 @@ pub struct Peer {
     pub answered: BTreeMap<i32, Instant>,
     /// What it says of itself, its status message, if anything.
     pub status: Option<String>,
+    /// Its environment's telemetry, as it last told it, if it has.
+    pub environment: Option<pb::EnvironmentMetrics>,
     /// The way to it a traceroute finds, node by node, if fixed; if not,
     /// the nearer nodes, as many as it is hops away.
     pub route: Option<Vec<u32>>,
@@ -105,6 +107,7 @@ impl Peer {
             settings: None,
             answered: BTreeMap::new(),
             status: None,
+            environment: None,
             route: None,
             run: None,
         }
