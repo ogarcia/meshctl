@@ -104,8 +104,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         address: file.fake.listen.unwrap_or([127, 0, 0, 1].into()),
         router: meshctl_fakes::api::router(fake),
     });
-    // As named, by its file or as it started: said as it listens.
-    let name = radio.lock().unwrap().owner.long_name.clone();
+    // As named, by its file or as it started: said as it listens; loud,
+    // if it may publish.
+    let (name, uplink) = {
+        let radio = radio.lock().unwrap();
+        (radio.owner.long_name.clone(), radio.mqtt_uplink.clone())
+    };
+    if uplink.is_some() {
+        radio.lock().unwrap().say_uplink();
+    }
+    let name = match uplink {
+        Some(broker) => format!("{name}, MAY PUBLISH TO {broker}"),
+        None => name,
+    };
     meshctl_fakes::run(
         port,
         api,

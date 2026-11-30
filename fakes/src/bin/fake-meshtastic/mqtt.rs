@@ -9,8 +9,9 @@
 //! already through another gateway, and those it is set to drop: from a
 //! node ignored, or any with its LoRa's `ignore_mqtt` on.
 //!
-//! It publishes only if told through its API, its uplink off otherwise, as
-//! a fake radio on a real mesh's broker shows on its map: then, only the
+//! It publishes only if told to which broker, by its file or its API, and
+//! only while its module's is that one, its uplink off otherwise, as a fake
+//! radio on a real mesh's broker shows on its map: then, only the
 //! texts its own clients write to everyone on a channel with its uplink
 //! on, to `{root}/2/e/{channel}/!{its id}`, and who it is, its node info,
 //! before the first, and again if it changes; never its nodes', nor its
@@ -74,6 +75,8 @@ struct Wanted {
     /// what it publishes, encrypted.
     encrypted_only: bool,
     channels: Vec<Linked>,
+    /// Why it does not publish, told to: named for another broker.
+    refused: Option<String>,
 }
 
 impl Wanted {
@@ -165,6 +168,23 @@ fn wanted(radio: &Radio) -> Option<Wanted> {
         Some(config::PayloadVariant::Lora(lora)) => Some(lora),
         _ => None,
     };
+    let address = if mqtt.address.is_empty() {
+        DEFAULT_SERVER
+    } else {
+        &mqtt.address
+    };
+    let (host, port) = match address.rsplit_once(':') {
+        Some((host, port)) => (host.to_owned(), port.parse().unwrap_or(1883)),
+        None => (address.to_owned(), 1883),
+    };
+    // Its uplink, named for this broker, by its host, or its host and port.
+    let refused = radio.mqtt_uplink.as_ref().and_then(|named| {
+        let named = named.to_lowercase();
+        let host = host.to_lowercase();
+        (named != host && named != format!("{host}:{port}"))
+            .then(|| format!("uplink named for {named}, its broker is {host}"))
+    });
+    let publishing = radio.mqtt_uplink.is_some() && refused.is_none();
     let channels: Vec<Linked> = radio
         .channels
         .values()
@@ -173,7 +193,7 @@ fn wanted(radio: &Radio) -> Option<Wanted> {
             let settings = c.settings.as_ref()?;
             let (down, up) = (
                 settings.downlink_enabled,
-                radio.mqtt_uplink && settings.uplink_enabled,
+                publishing && settings.uplink_enabled,
             );
             if !down && !up {
                 return None;
@@ -197,15 +217,6 @@ fn wanted(radio: &Radio) -> Option<Wanted> {
     if channels.is_empty() {
         return None;
     }
-    let address = if mqtt.address.is_empty() {
-        DEFAULT_SERVER
-    } else {
-        &mqtt.address
-    };
-    let (host, port) = match address.rsplit_once(':') {
-        Some((host, port)) => (host.to_owned(), port.parse().unwrap_or(1883)),
-        None => (address.to_owned(), 1883),
-    };
     let mut root = if mqtt.root.is_empty() {
         DEFAULT_ROOT.to_owned()
     } else {
@@ -226,6 +237,7 @@ fn wanted(radio: &Radio) -> Option<Wanted> {
         root,
         encrypted_only: mqtt.encryption_enabled,
         channels,
+        refused,
     })
 }
 
@@ -326,6 +338,9 @@ fn uplinked(
     let Some(pb::mesh_packet::PayloadVariant::Decoded(text)) = &packet.payload_variant else {
         return Err("not a text".into());
     };
+    if let Some(refused) = &wanted.refused {
+        return Err(refused.clone());
+    }
     let channel = wanted
         .channels
         .iter()
@@ -595,6 +610,9 @@ async fn serve(
                 up.join(", ")
             ));
         }
+        if let Some(refused) = &wanted.refused {
+            goes.push(format!("not publishing: {refused}"));
+        }
         goes.join("; ")
     };
     meshctl_fakes::say!(
@@ -749,6 +767,7 @@ mod tests {
             root: "msh/EU_868".into(),
             encrypted_only: false,
             channels: vec![channel],
+            refused: None,
         };
         let data = pb::Data {
             portnum: pb::PortNum::TextMessageApp as i32,
@@ -815,7 +834,7 @@ mod tests {
         settings.psk = vec![1];
         settings.downlink_enabled = true;
         settings.uplink_enabled = true;
-        radio.mqtt_uplink = uplink;
+        radio.mqtt_uplink = uplink.then(|| "broker.example".into());
         radio
     }
 
@@ -825,6 +844,15 @@ mod tests {
         assert!(down_only.channels.iter().all(|c| c.down && !c.up));
         let both = wanted(&on_a_broker(true)).unwrap();
         assert!(both.channels.iter().any(|c| c.down && c.up));
+        // Named for another broker, it does not, and says why.
+        let mut radio = on_a_broker(true);
+        radio.mqtt_uplink = Some("mqtt.meshtastic.org".into());
+        let elsewhere = wanted(&radio).unwrap();
+        assert!(elsewhere.channels.iter().all(|c| !c.up));
+        assert!(elsewhere.refused.unwrap().contains("broker.example"));
+        // By its host and port too, in any case.
+        radio.mqtt_uplink = Some("Broker.Example:1883".into());
+        assert!(wanted(&radio).unwrap().channels.iter().any(|c| c.up));
         // Its channel's uplink on is not enough, nor its own alone.
         let mut radio = on_a_broker(true);
         let settings = radio
@@ -886,7 +914,7 @@ mod tests {
         assert_eq!((data.portnum, &data.payload), (text.portnum, &text.payload));
         // Who it is, once; again, once it is someone else.
         assert_eq!(uplinked(&wanted, &mut radio, &packet).unwrap().len(), 1);
-        radio.owner.long_name = "Problem Child".into();
+        radio.owner.long_name = "Somebody Else Now".into();
         assert_eq!(uplinked(&wanted, &mut radio, &packet).unwrap().len(), 2);
         // On a channel with its uplink off, nothing.
         let elsewhere = MeshPacket {

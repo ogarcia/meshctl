@@ -65,10 +65,10 @@ pub enum Event {
 pub struct Radio {
     /// How its MQTT downlink goes, while it is set to read one.
     pub mqtt_state: Option<String>,
-    /// Whether what its own clients write on a channel goes to its MQTT
-    /// broker too, as on its channel's uplink: off unless turned on
-    /// through its API, never from its file, and off again as it starts.
-    pub mqtt_uplink: bool,
+    /// The broker what its own clients write on a channel may go to too,
+    /// as on its channel's uplink: only while its MQTT module's is that
+    /// one; none, nowhere. Set by its file or its API, never a command.
+    pub mqtt_uplink: Option<String>,
     /// Where what it publishes goes, to its MQTT link.
     pub uplinks: Option<tokio::sync::mpsc::UnboundedSender<MeshPacket>>,
     /// Who it last said it was on its broker, not to say it again.
@@ -289,7 +289,7 @@ impl Radio {
         let (long_name, short_name) = meshctl_fakes::names::a_ship();
         Self {
             mqtt_state: None,
-            mqtt_uplink: false,
+            mqtt_uplink: None,
             uplinks: None,
             uplinked_as: None,
             max_nodes: None,
@@ -437,15 +437,35 @@ impl Radio {
         self.metrics.silent_minutes = None;
         self.metrics.queue_free = None;
         self.metrics.paces = Paces::default();
-        self.mqtt_uplink = false;
+    }
+
+    /// The broker it may publish to, or none; who it is said again before
+    /// the next text, once changed. Whether it changed.
+    pub fn set_uplink(&mut self, named: Option<String>) -> bool {
+        let named = named.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
+        if self.mqtt_uplink == named {
+            return false;
+        }
+        self.mqtt_uplink = named;
         self.uplinked_as = None;
+        true
+    }
+
+    /// Says how its uplink is set, once changed.
+    pub fn say_uplink(&self) {
+        match &self.mqtt_uplink {
+            Some(broker) => meshctl_fakes::say!(
+                "MQTT UPLINK ON for {broker}: what its clients write on a channel with its uplink on is published there, while its MQTT module's broker is that one, for everyone on it to see"
+            ),
+            None => meshctl_fakes::say!("MQTT uplink off"),
+        }
     }
 
     /// A text one of its clients sent to everyone on a channel, to its
     /// MQTT broker too, if its uplink is on; whether its channel's is, its
     /// MQTT link says.
     pub fn uplink(&self, packet: &MeshPacket) {
-        if !self.mqtt_uplink || packet.to != BROADCAST {
+        if self.mqtt_uplink.is_none() || packet.to != BROADCAST {
             return;
         }
         if let Some(uplinks) = &self.uplinks {

@@ -273,11 +273,22 @@ with its primary channel's downlink on, as `PUT /node/channels/0` with
 `{"index": 0, "role": "PRIMARY", "settings": {"psk": "AQ==",
 "downlinkEnabled": true}}`.
 
-It publishes nothing unless told, as a fake radio on a real mesh's broker
-shows on its map for everyone on it: only `PATCH /radio` with
-`{"mqtt_uplink": true}`, or its panel's form, which asks first, turns it
-on; never its file, a command or a scenario, and it is off again as it
-starts or is reset. On, what its own clients write to everyone on a
+It publishes nothing unless told to which broker, as a fake radio on a
+real mesh's broker shows on its map for everyone on it: its file's
+`[fake] mqtt_uplink`, its host (or `host:port`), as
+
+```toml
+[fake]
+mqtt_uplink = "mqtt.mesh.comunidadeozulo.org"
+```
+
+or the same in its node's Fake radio settings, which ask first and warn
+in sight, or `PATCH /radio` with `{"mqtt_uplink": "<broker>"}` (`null`,
+or empty, nowhere). Never a command or a scenario. Named, not just on: it
+publishes only while its MQTT module's broker is the one named, so a file
+copied to another radio, or its module set to another broker, publishes
+nothing, and `/radio`'s `mqtt` says why. Started so, it says so loudly.
+On, what its own clients write to everyone on a
 channel with its uplink on goes to `{root}/2/e/{channel}/!{its id}` as
 its Router sends it, encrypted with the channel's key as long as its MQTT
 `encryption_enabled` is; before the first, once, who it is, its node

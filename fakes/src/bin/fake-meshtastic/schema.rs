@@ -231,6 +231,10 @@ pub fn schema() -> Value {
             json!({"key": "max_nodes", "label": "Nodes its node list holds", "type": "integer",
                    "default": 0, "secret": false, "repeated": false,
                    "help": "its own among them, 2 to 10000; 0, its board's (200 a Heltec V3's)"}),
+            json!({"key": "mqtt_uplink", "label": "MQTT broker it may publish to", "type": "string",
+                   "default": "", "secret": false, "repeated": false, "api_only": true,
+                   "warn": "⚠ A real broker: everyone on it sees this radio, who it is, and what its clients write on channels with their uplink on. Only while its MQTT module's broker is this one (its host, or host:port); empty, nowhere.",
+                   "help": "what its clients write on a channel with its uplink on, and who it is, published for everyone on it to see; only while its MQTT module's broker is this one (its host, or host:port); empty, nowhere; never from a command or scenario"}),
         ],
     }));
     json!({"channel_url": true, "sections": all})

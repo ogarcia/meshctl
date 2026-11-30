@@ -129,7 +129,9 @@ impl Fake for Api {
         // On a radio of its own first: nothing changes if any of it is wrong.
         file.apply(&mut Radio::new())?;
         let mut radio = self.radio();
+        let uplink = radio.mqtt_uplink.clone();
         if whole {
+            radio.set_uplink(None);
             let fresh = Radio::new();
             radio.owner = fresh.owner;
             radio.configs = fresh.configs;
@@ -146,6 +148,9 @@ impl Fake for Api {
             radio.fix(false);
         }
         file.apply(&mut radio)?;
+        if radio.mqtt_uplink != uplink {
+            radio.say_uplink();
+        }
         // Told it holds fewer, the rest go at once.
         radio.trim_nodes();
         Ok(())
@@ -264,9 +269,6 @@ impl Fake for Api {
             {"key": "pace_traceroute", "label": "Seconds between a client's traceroutes", "type": "decimal",
              "min": 0, "max": 600, "default": 30, "secret": false, "repeated": false,
              "help": "null, the firmware's 30"},
-            {"key": "mqtt_uplink", "label": "Publishes to its real MQTT broker", "type": "boolean",
-             "default": false, "secret": false, "repeated": false, "api_only": true,
-             "help": "what its clients write to everyone on a channel with its uplink on, and its node info before; others see it. Only here, never from its file or a command; off as it starts"},
         ]})
     }
 
@@ -364,21 +366,15 @@ impl Fake for Api {
         };
         let uplink = match given.get("mqtt_uplink") {
             None => None,
-            Some(value) => Some(value.as_bool().ok_or("mqtt_uplink: true or false")?),
+            Some(Value::Null) => Some(None),
+            Some(Value::String(named)) => Some(Some(named.clone())),
+            Some(_) => return Err("mqtt_uplink: the broker it may publish to, or null".into()),
         };
         let mut radio = self.radio();
-        if let Some(uplink) = uplink.filter(|on| *on != radio.mqtt_uplink) {
-            radio.mqtt_uplink = uplink;
-            // Who it is said again, once on again.
-            radio.uplinked_as = None;
-            meshctl_fakes::say!(
-                "MQTT uplink {}",
-                if uplink {
-                    "ON: what its clients write on a channel with its uplink on is published"
-                } else {
-                    "off"
-                }
-            );
+        if let Some(uplink) = uplink
+            && radio.set_uplink(uplink)
+        {
+            radio.say_uplink();
         }
         if let Some(max_nodes) = max_nodes {
             radio.max_nodes = max_nodes;

@@ -604,6 +604,7 @@
       .link .row { display: flex; gap: 8px; }
       .link h3, .form h3 { margin: 0; font-size: 13px; color: var(--accent); }
       .link p, .form p.help { margin: 0; color: var(--muted); font-size: 12px; }
+      label small.warn { color: var(--warn); font-size: 12px; }
       .split { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
       .sections { display: flex; flex-direction: column; gap: 1px; max-height: 60vh; overflow-y: auto; }
       .sections button { text-align: left; border: 0; padding: 5px 10px; color: var(--muted); }
@@ -1417,7 +1418,8 @@
         $("node").textContent = radio.node || (radio.key ? `${radio.key.slice(0, 12)}…` : "");
         if (radio.key) $("node").title = radio.key;
         $("count-nodes").textContent = radio.nodes ?? radio.contacts ?? "";
-        $("uplink").hidden = radio.mqtt_uplink !== true;
+        $("uplink").hidden = !radio.mqtt_uplink;
+        if (radio.mqtt_uplink) $("uplink").title = `What its clients write on a channel with its uplink on goes to ${radio.mqtt_uplink}, for everyone on it to see`;
         if ($("state").hidden) return;
         drawTiles(radio);
         // What of how it goes can be changed, as a form: made each time the
@@ -1441,14 +1443,6 @@
           form.onsubmit = async (event) => {
             event.preventDefault();
             const given = Object.fromEntries(controls.map((c) => [c.field.key, c.read() ?? null]));
-            // Its real broker: asked twice, as others on it will see it.
-            if (given.mqtt_uplink === true) {
-              const now = await api("/radio").catch(() => ({}));
-              if (!now.mqtt_uplink && !confirm("Publish to its real MQTT broker? Everyone on it will see this radio, who it is, and what its clients write on channels with their uplink on.")) {
-                said(status, false, "Not changed");
-                return;
-              }
-            }
             try {
               await api("/radio", { method: "PATCH", body: JSON.stringify(given) });
               said(status, true, "Changed");
@@ -2337,6 +2331,8 @@
         }
         if (field.secret) input.placeholder = "Unchanged unless typed";
         label.append(input);
+        // What must be read before it is set, in sight, not a tooltip.
+        if (field.warn) label.append(el("small", { className: "warn", textContent: field.warn }));
         const read = () => {
           const raw = input.value;
           if (field.secret && raw === "") return undefined;
@@ -2410,6 +2406,10 @@
           event.preventDefault();
           const values = Object.fromEntries(controls.map((c) => [c.field.key, c.read()]).filter(([, v]) => v !== undefined));
           const patch = section.path.length ? nest(section.path, values) : values;
+          if (!(await uplinkAgreed(patch))) {
+            said(status, false, "Not changed");
+            return;
+          }
           try {
             await api("/node", { method: "PATCH", body: JSON.stringify(patch) });
             $("node-dialog").close();
@@ -2590,11 +2590,24 @@
       $("close-node").addEventListener("click", () => $("node-dialog").close());
       $("secrets").addEventListener("change", () => loadNode().catch(() => {}));
       $("reload-node").addEventListener("click", () => loadNode().catch(() => {}));
+      // A broker named to publish to, new: asked again, as everyone on it
+      // will see this radio.
+      async function uplinkAgreed(file) {
+        const named = (file?.fake?.mqtt_uplink || "").trim();
+        if (!named) return true;
+        const now = await api("/radio").catch(() => ({}));
+        if (now.mqtt_uplink === named) return true;
+        return confirm(`Publish to ${named}? Everyone on it will see this radio, who it is, and what its clients write on channels with their uplink on.`);
+      }
       $("apply-node").addEventListener("click", async () => {
         try {
           const file = JSON.parse($("node-json").value);
           // What it shows, not what it took at start: done through scenarios.
           if (file.fake) delete file.fake.start;
+          if (!(await uplinkAgreed(file))) {
+            said($("node-said"), false, "Not changed");
+            return;
+          }
           await api("/node", { method: "PATCH", body: JSON.stringify(file) });
           $("node-dialog").close();
           loadState().catch(() => {});

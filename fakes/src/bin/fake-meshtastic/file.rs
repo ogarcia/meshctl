@@ -76,6 +76,12 @@ pub struct Fake {
     /// How many nodes its node list holds, its own among them, over its
     /// board's (200 a Heltec V3's, as the firmware has it); 0, its board's.
     pub max_nodes: Option<usize>,
+    /// The MQTT broker what its clients write on a channel with its uplink
+    /// on may be published to, by its host (or host and port), only while
+    /// its MQTT module's is that one: named, not just on, as a file copied
+    /// to another, or its module set to another broker, publishes nothing.
+    /// Empty, nowhere.
+    pub mqtt_uplink: Option<String>,
     /// Its model, by name, as `HELTEC_V3`.
     pub hw_model: Option<String>,
     /// The firmware it says it runs.
@@ -142,6 +148,9 @@ impl NodeFile {
             }
             radio.max_nodes = (max != 0).then_some(max);
         }
+        if let Some(named) = &self.fake.mqtt_uplink {
+            radio.set_uplink(Some(named.clone()));
+        }
         if let Some(model) = &self.fake.hw_model {
             let model = pb::HardwareModel::from_str_name(model)
                 .ok_or_else(|| format!("fake.hw_model: no such model: {model}"))?;
@@ -207,6 +216,9 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
     }
     if let Some(max) = radio.max_nodes {
         fake.insert("max_nodes".into(), max.into());
+    }
+    if let Some(named) = &radio.mqtt_uplink {
+        fake.insert("mqtt_uplink".into(), named.clone().into());
     }
     fake.insert("firmware".into(), radio.firmware.clone().into());
     // Its nodes, but the crowd's, which the scenario makes again.

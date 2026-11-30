@@ -255,6 +255,44 @@ fn fields(given: &[String], nested: bool) -> Result<Map<String, Value>, String> 
     Ok(out)
 }
 
+/// The fields only its file or API change, never a command: how it goes,
+/// by their keys, and its file's, by their paths, as `fake.mqtt_uplink`.
+fn api_only(fake: &dyn Fake) -> Vec<String> {
+    let marked = |f: &&Value| f["api_only"].as_bool() == Some(true);
+    let mut keys: Vec<String> = fake.radio_schema()["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(marked)
+        .filter_map(|f| f["key"].as_str().map(str::to_owned))
+        .collect();
+    for section in fake.schema()["sections"].as_array().into_iter().flatten() {
+        let path: Vec<&str> = section["path"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        for field in section["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(marked)
+        {
+            if let Some(key) = field["key"].as_str() {
+                keys.push(
+                    path.iter()
+                        .copied()
+                        .chain([key])
+                        .collect::<Vec<_>>()
+                        .join("."),
+                );
+            }
+        }
+    }
+    keys
+}
+
 /// Whether a text matches a glob, `*` for anything, ignoring case.
 fn glob(pattern: &str, text: &str) -> bool {
     let (pattern, text) = (pattern.to_lowercase(), text.to_lowercase());
@@ -912,19 +950,14 @@ fn radio(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
                 .as_array()
                 .map(|f| f.iter().filter_map(|f| f["key"].as_str()).collect())
                 .unwrap_or_default();
-            // What only its API changes, never a command, as a file's
-            // start or a scenario runs them.
+            // What only its file or API changes, never a command, as a
+            // file's start or a scenario runs them.
+            let api_only = api_only(fake);
             if let Some(key) = given.iter().find_map(|word| {
                 let key = word.split_once('=')?.0;
-                schema["fields"]
-                    .as_array()?
-                    .iter()
-                    .any(|f| {
-                        f["key"].as_str() == Some(key) && f["api_only"].as_bool() == Some(true)
-                    })
-                    .then_some(key)
+                api_only.iter().any(|k| k == key).then_some(key)
             }) {
-                return Err(format!("{key}: only through its API (PATCH /radio)"));
+                return Err(format!("{key}: only through its file or API"));
             }
             let (goes, file): (Vec<String>, Vec<String>) =
                 given.iter().cloned().partition(|word| {
