@@ -471,6 +471,13 @@ pub fn add(
 ) -> Result<String, String> {
     let num = number_for(radio, given)?;
     let peer = given.peer(num)?;
+    // Heard as it is made: room for it as the firmware makes some.
+    if !radio.make_room(false) {
+        return Err(format!(
+            "its node list is full, {} nodes, none of them to make room of",
+            radio.node_cap()
+        ));
+    }
     announce(&peer, events);
     radio.nodes.push(peer);
     Ok(format!("!{num:08x}"))

@@ -224,6 +224,8 @@ impl Fake for Api {
             "duty_cycle_wait": radio.metrics.silent_minutes,
             "tx_queue_free": radio.metrics.queue_free,
             "mqtt": radio.mqtt_state,
+            "max_nodes": radio.node_cap(),
+            "kept_nodes": radio.kept_nodes() + 1,
             "pace_text": radio.metrics.paces.text,
             "pace_reports": radio.metrics.paces.reports,
             "pace_traceroute": radio.metrics.paces.traceroute,
@@ -251,6 +253,9 @@ impl Fake for Api {
             {"key": "pace_reports", "label": "Seconds between a client's positions, waypoints, alerts or telemetry", "type": "decimal",
              "min": 0, "max": 600, "default": 10, "secret": false, "repeated": false,
              "help": "each kind on its own; null, the firmware's 10"},
+            {"key": "max_nodes", "label": "Nodes its node list holds", "type": "integer",
+             "min": 2, "max": 10000, "default": null, "secret": false, "repeated": false,
+             "help": "its own among them; when full, the one heard longest ago goes, as the firmware has it; null, its board's (200 a Heltec V3's)"},
             {"key": "pace_traceroute", "label": "Seconds between a client's traceroutes", "type": "decimal",
              "min": 0, "max": 600, "default": 30, "secret": false, "repeated": false,
              "help": "null, the firmware's 30"},
@@ -271,6 +276,7 @@ impl Fake for Api {
                 "pace_text",
                 "pace_reports",
                 "pace_traceroute",
+                "max_nodes",
             ]
             .contains(&k.as_str())
         }) {
@@ -336,7 +342,22 @@ impl Fake for Api {
         let text = pace("pace_text", firmwares.text)?;
         let reports = pace("pace_reports", firmwares.reports)?;
         let traceroute = pace("pace_traceroute", firmwares.traceroute)?;
+        let max_nodes = match given.get("max_nodes") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(value) => Some(Some(
+                value
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| (2..=10_000).contains(n))
+                    .ok_or("max_nodes: 2 to 10000, or null")?,
+            )),
+        };
         let mut radio = self.radio();
+        if let Some(max_nodes) = max_nodes {
+            radio.max_nodes = max_nodes;
+            radio.trim_nodes();
+        }
         let paces = &mut radio.metrics.paces;
         paces.text = text.unwrap_or(paces.text);
         paces.reports = reports.unwrap_or(paces.reports);

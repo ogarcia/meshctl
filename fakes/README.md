@@ -255,9 +255,8 @@ sets it) and a channel with its downlink on, it subscribes to
 the default broker's root with the region after it, as the firmware has
 it. Each packet that comes, opened with its channel's key, is heard
 through MQTT, but its own and one heard already through another gateway;
-a node not known before is made as heard (`origin` `heard`), 250 of them
-at most, the one heard longest ago going. `/radio`'s `mqtt` says how it
-goes. A community's public broker will do:
+a node not known before is made as heard (`origin` `heard`), as long as
+its node list has room (below). `/radio`'s `mqtt` says how it goes. A community's public broker will do:
 
 ```toml
 [module_config.mqtt]
@@ -280,6 +279,17 @@ firmware drops what its full queue has no room for: a QueueStatus with
 `res` 32 (its `ERRNO_UNKNOWN`) and nothing else, no routing error. Given
 room again, it tells every client unasked, with a QueueStatus for packet
 0, as the firmware does once its queue has room; `null` gives all 16.
+
+Its node list holds as many nodes as its board's does in the firmware,
+its own among them: an ESP32-S3's by its flash (200 a Heltec V3's, 250
+with 16 MB), 120 an nRF52840's or any other ESP32's; or as many as its
+file's `[fake] max_nodes`, or `radio max_nodes=600` (`PATCH /radio`;
+`null`, its board's), says. Full, it makes room as the firmware does for
+each node it hears, or is made or brought: the one heard longest ago goes,
+one with no key first, never a favourite, one ignored or one whose key was
+verified; and from what it hears, it lets one in every 2 seconds at most.
+Told it holds fewer, the rest go at once. `/radio` says how many it holds
+and keeps. What comes through MQTT leaves a node's signal as it was.
 
 How long each client waits between two packets of a kind can be changed,
 for a test to have one refused: `radio pace_text=5` (or `PATCH /radio`),

@@ -68,17 +68,32 @@ pub fn control(
                 .collect();
             taken.insert(radio.owner.long_name.clone());
             let crowd = crate::crowd::crowd(count, &taken);
-            let told = crowd.len();
-            // Heard, all of them, but none answers what it is asked.
-            radio.nodes.extend(crowd.into_iter().map(|info| Peer {
-                origin: Origin::Crowd,
-                answers: Answers::Never,
-                run: Some(run),
-                ..Peer::made(info)
-            }));
+            // Heard, all of them, but none answers what it is asked; let in
+            // as its node list lets them, room made as the firmware makes it.
+            let mut told = 0;
+            for info in crowd {
+                if !radio.make_room(false) {
+                    break;
+                }
+                radio.nodes.push(Peer {
+                    origin: Origin::Crowd,
+                    answers: Answers::Never,
+                    run: Some(run),
+                    ..Peer::made(info)
+                });
+                told += 1;
+            }
+            let cap = radio.node_cap();
+            let full = radio.kept_nodes() + 1 >= cap;
             drop(radio);
             let _ = events.send(Event::Drop);
-            format!("a crowd of {told}; dropped to have them read")
+            if full {
+                format!(
+                    "a crowd of {told}, its node list full at {cap} nodes, those heard longest ago out; dropped to have them read"
+                )
+            } else {
+                format!("a crowd of {told}; dropped to have them read")
+            }
         }
         // A node's telemetry: now, at random or as given, or over the last
         // so many hours, stable (the same each time) or at random.

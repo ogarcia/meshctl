@@ -26,9 +26,22 @@ pub const ONLY_CONFIG: u32 = 69_420;
 /// A want_config nonce asking only for the nodes, as the firmware's
 /// SPECIAL_NONCE_ONLY_NODES.
 pub const ONLY_NODES: u32 = 69_421;
-/// How many nodes it keeps that it knew only by hearing them, as the
-/// firmware's node list holds so many: the one heard longest ago goes.
-const MOST_HEARD: usize = 250;
+/// How long, its node list full, between two nodes let in from what it
+/// hears, as the firmware's NODEDB_FULL_EVICTION_INTERVAL_MS: invented
+/// senders, or a busy broker, do not push its neighbours out at once.
+const FULL_ADMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How many nodes a board's node list holds, its own among them, as the
+/// firmware's MAX_NUM_NODES: an ESP32-S3's by its flash (100 under 8 MB,
+/// 200 with 8, 250 with 16), 120 an nRF52840's and any other ESP32's.
+pub fn board_nodes(model: i32) -> usize {
+    use pb::HardwareModel as H;
+    match pb::HardwareModel::try_from(model) {
+        Ok(H::TDeck | H::StationG2) => 250,
+        Ok(H::HeltecV3 | H::HeltecWslV3 | H::HeltecWirelessTracker | H::SeeedXiaoS3) => 200,
+        _ => 120,
+    }
+}
 
 /// Óscar Pastoriza, the neighbour `lab` brings: heard directly, as tests
 /// have one.
@@ -52,6 +65,11 @@ pub enum Event {
 pub struct Radio {
     /// How its MQTT downlink goes, while it is set to read one.
     pub mqtt_state: Option<String>,
+    /// How many nodes its node list holds, its own among them, if not its
+    /// board's.
+    pub max_nodes: Option<usize>,
+    /// When it last let in a node from what it heard, its list full.
+    pub last_full_admit: Option<std::time::Instant>,
     pub owner: pb::User,
     pub configs: BTreeMap<String, pb::Config>,
     pub modules: BTreeMap<String, pb::ModuleConfig>,
@@ -263,6 +281,8 @@ impl Radio {
         let (long_name, short_name) = meshctl_fakes::names::a_ship();
         Self {
             mqtt_state: None,
+            max_nodes: None,
+            last_full_admit: None,
             owner: pb::User {
                 id: format!("!{ME:08x}"),
                 long_name: long_name.into(),
@@ -426,6 +446,85 @@ impl Radio {
             || from == BROADCAST
     }
 
+    /// How many nodes its node list holds, its own among them.
+    pub fn node_cap(&self) -> usize {
+        self.max_nodes
+            .unwrap_or_else(|| board_nodes(self.owner.hw_model))
+    }
+
+    /// The nodes it keeps, as many as its list has: not those forgotten.
+    pub fn kept_nodes(&self) -> usize {
+        self.nodes
+            .iter()
+            .filter(|p| !self.removed.contains(&p.num()))
+            .count()
+    }
+
+    /// Room for one more node in its list: there, or made as the firmware
+    /// makes it (`getOrCreateMeshNode`), the one heard longest ago gone,
+    /// one with no key first, never a favourite, one ignored or one whose
+    /// key was verified; `heard`, for one heard, not more than one every so
+    /// often while full. Whether there is room.
+    pub fn make_room(&mut self, heard: bool) -> bool {
+        // Its own node among them.
+        if self.kept_nodes() + 1 < self.node_cap() {
+            return true;
+        }
+        if heard
+            && self
+                .last_full_admit
+                .is_some_and(|at| at.elapsed() < FULL_ADMIT)
+        {
+            return false;
+        }
+        if !self.evict_one() {
+            return false;
+        }
+        if heard {
+            self.last_full_admit = Some(std::time::Instant::now());
+        }
+        true
+    }
+
+    /// Takes one node out of its list, as the firmware does to make room:
+    /// the one heard longest ago, one with no key first, never a favourite,
+    /// one ignored or one whose key was verified. Whether there was one.
+    fn evict_one(&mut self) -> bool {
+        let evictable = |p: &Peer| {
+            !self.removed.contains(&p.num())
+                && !self.favorites.contains(&p.num())
+                && !p.info.is_ignored
+        };
+        let keyless = |p: &Peer| p.info.user.as_ref().is_none_or(|u| u.public_key.is_empty());
+        let oldest = |boring: bool| {
+            self.nodes
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| evictable(p))
+                .filter(|(_, p)| {
+                    if boring {
+                        keyless(p)
+                    } else {
+                        !p.info.is_key_manually_verified
+                    }
+                })
+                .min_by_key(|(_, p)| p.info.last_heard)
+                .map(|(at, _)| at)
+        };
+        let Some(at) = oldest(true).or_else(|| oldest(false)) else {
+            return false;
+        };
+        let gone = self.nodes.remove(at);
+        meshctl_fakes::say!("node list full: !{:08x} out", gone.num());
+        true
+    }
+
+    /// Its node list within what it holds, as when told it holds fewer: the
+    /// rest out, as the firmware makes room.
+    pub fn trim_nodes(&mut self) {
+        while self.kept_nodes() + 1 > self.node_cap() && self.evict_one() {}
+    }
+
     /// Whether it has a channel in a slot, one it can send on: one there
     /// and not disabled. The firmware has no key for one that is not, and
     /// refuses what goes on it (Channels.cpp, `getKey`).
@@ -450,23 +549,11 @@ impl Radio {
         }
         let at = packet.rx_time.filter(|at| *at > 0).unwrap_or_else(now);
         // One not known before: made, as the firmware's node list makes one
-        // it hears; the one heard longest ago of those gone when full.
-        if self.peer(packet.from).is_none() {
-            let heard = self
-                .nodes
-                .iter()
-                .filter(|p| p.origin == Origin::Heard)
-                .count();
-            if heard >= MOST_HEARD
-                && let Some(oldest) = self
-                    .nodes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| p.origin == Origin::Heard)
-                    .min_by_key(|(_, p)| p.info.last_heard)
-                    .map(|(at, _)| at)
-            {
-                self.nodes.remove(oldest);
+        // it hears, room made for it as it makes it, one every so often
+        // while full.
+        if self.peer(packet.from).is_none() || self.removed.contains(&packet.from) {
+            if self.peer(packet.from).is_none() && !self.make_room(true) {
+                return;
             }
             self.removed.remove(&packet.from);
             self.nodes.push(Peer {
@@ -486,7 +573,10 @@ impl Radio {
         }
         let info = &mut peer.info;
         info.last_heard = at;
-        info.snr = packet.rx_snr;
+        // Its signal as heard here over the air: not through MQTT.
+        if !packet.via_mqtt {
+            info.snr = packet.rx_snr;
+        }
         info.via_mqtt = packet.via_mqtt;
         if packet.hop_start > 0 {
             info.hops_away = Some(packet.hop_start.saturating_sub(packet.hop_limit));
@@ -1049,6 +1139,81 @@ mod learning {
             },
         );
         assert!(radio.drops_from_mqtt(NEIGHBOUR));
+    }
+
+    /// A node of its own, heard at a time, with a key or none.
+    fn node(num: u32, heard: u32, keyed: bool) -> Peer {
+        Peer::made(pb::NodeInfo {
+            num,
+            last_heard: heard,
+            user: Some(pb::User {
+                public_key: if keyed { vec![1; 32] } else { Vec::new() },
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn its_node_list_holds_as_its_board_does_or_as_told() {
+        let mut radio = Radio::new();
+        assert_eq!(radio.node_cap(), 200, "a Heltec V3's");
+        radio.owner.hw_model = pb::HardwareModel::Rak4631 as i32;
+        assert_eq!(radio.node_cap(), 120);
+        radio.max_nodes = Some(600);
+        assert_eq!(radio.node_cap(), 600);
+    }
+
+    #[test]
+    fn a_full_node_list_makes_room_as_the_firmware_does() {
+        let mut radio = Radio::new();
+        // Four, its own among them: three of others.
+        radio.max_nodes = Some(4);
+        radio.nodes = vec![node(1, 100, true), node(2, 300, false), node(3, 200, true)];
+        // One with no key goes first, though not the oldest.
+        assert!(radio.make_room(false));
+        assert!(radio.peer(2).is_none() && radio.peer(1).is_some());
+        // Then the oldest, but never a favourite, an ignored or a verified.
+        radio.nodes.push(node(4, 50, true));
+        radio.favorites.insert(4);
+        radio.peer_mut(1).unwrap().info.is_key_manually_verified = true;
+        assert!(radio.make_room(false));
+        assert!(radio.peer(3).is_none());
+        assert!(radio.peer(1).is_some() && radio.peer(4).is_some());
+        // Nobody to make room of: none.
+        radio.nodes.push(node(5, 10, true));
+        radio.peer_mut(5).unwrap().info.is_ignored = true;
+        assert!(!radio.make_room(false));
+        // Told it holds fewer: within it at once, as far as it can.
+        radio.max_nodes = Some(3);
+        radio.trim_nodes();
+        assert_eq!(
+            radio.kept_nodes() + 1,
+            4,
+            "the favourite, the verified and the ignored stay"
+        );
+    }
+
+    #[test]
+    fn a_full_node_list_lets_in_what_it_hears_only_every_so_often() {
+        let mut radio = Radio::new();
+        radio.max_nodes = Some(3);
+        radio.nodes = vec![node(1, 100, false), node(2, 200, false)];
+        let heard = |from: u32| MeshPacket {
+            from,
+            to: BROADCAST,
+            rx_time: Some(now()),
+            via_mqtt: true,
+            rx_snr: 9.0,
+            ..Default::default()
+        };
+        radio.heard(&heard(7));
+        assert!(radio.peer(7).is_some() && radio.peer(1).is_none());
+        // At once after: not let in.
+        radio.heard(&heard(8));
+        assert!(radio.peer(8).is_none());
+        // Through MQTT: no signal of its own.
+        assert_eq!(radio.peer(7).unwrap().info.snr, 0.0);
     }
 
     #[test]

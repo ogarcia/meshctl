@@ -73,6 +73,9 @@ pub struct Fake {
     /// does: one connecting closes the one before. Off unless set, for
     /// meshctl and an app, or a panel, to share it at once.
     pub one_client: Option<bool>,
+    /// How many nodes its node list holds, its own among them, over its
+    /// board's (200 a Heltec V3's, as the firmware has it).
+    pub max_nodes: Option<usize>,
     /// Its model, by name, as `HELTEC_V3`.
     pub hw_model: Option<String>,
     /// The firmware it says it runs.
@@ -131,6 +134,7 @@ impl NodeFile {
                 sections,
             )?;
         }
+        radio.max_nodes = self.fake.max_nodes.filter(|n| *n > 1);
         if let Some(model) = &self.fake.hw_model {
             let model = pb::HardwareModel::from_str_name(model)
                 .ok_or_else(|| format!("fake.hw_model: no such model: {model}"))?;
