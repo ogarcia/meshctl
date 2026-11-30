@@ -4096,7 +4096,7 @@ dependencies = [
 
 [[package]]
 name = "meshctl-api"
-version = "0.12.0"
+version = "0.13.0-dev"
 dependencies = [
  "serde",
  "serde_json",
@@ -4105,7 +4105,7 @@ dependencies = [
 
 [[package]]
 name = "meshctl-core"
-version = "0.12.0"
+version = "0.13.0-dev"
 dependencies = [
  "aes",
  "bytes",
@@ -4121,7 +4121,7 @@ dependencies = [
 
 [[package]]
 name = "meshctl-desktop"
-version = "0.12.0"
+version = "0.13.0-dev"
 dependencies = [
  "ashpd",
  "btleplug",
@@ -4148,7 +4148,7 @@ dependencies = [
 
 [[package]]
 name = "meshctl-fakes"
-version = "0.12.0"
+version = "0.13.0-dev"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4169,7 +4169,7 @@ dependencies = [
 
 [[package]]
 name = "meshctl-proto"
-version = "0.12.0"
+version = "0.13.0-dev"
 dependencies = [
  "bytes",
  "prost",
@@ -4181,7 +4181,7 @@ dependencies = [
 
 [[package]]
 name = "meshctl-web"
-version = "0.12.0"
+version = "0.13.0-dev"
 dependencies = [
  "console_error_panic_hook",
  "futures-util",
@@ -4203,7 +4203,7 @@ dependencies = [
 
 [[package]]
 name = "meshctld"
-version = "0.12.0"
+version = "0.13.0-dev"
 dependencies = [
  "anyhow",
  "axum",
