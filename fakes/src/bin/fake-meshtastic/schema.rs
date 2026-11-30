@@ -225,7 +225,13 @@ pub fn schema() -> Value {
     all.push(json!({
         "title": "Fake radio",
         "path": ["fake"],
-        "fields": [model, plain("firmware", "Firmware it says it runs", "string", json!(""))],
+        "fields": [
+            model,
+            plain("firmware", "Firmware it says it runs", "string", json!("")),
+            json!({"key": "max_nodes", "label": "Nodes its node list holds", "type": "integer",
+                   "default": 0, "secret": false, "repeated": false,
+                   "help": "its own among them, 2 to 10000; 0, its board's (200 a Heltec V3's)"}),
+        ],
     }));
     json!({"channel_url": true, "sections": all})
 }

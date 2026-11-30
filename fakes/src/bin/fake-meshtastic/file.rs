@@ -74,7 +74,7 @@ pub struct Fake {
     /// meshctl and an app, or a panel, to share it at once.
     pub one_client: Option<bool>,
     /// How many nodes its node list holds, its own among them, over its
-    /// board's (200 a Heltec V3's, as the firmware has it).
+    /// board's (200 a Heltec V3's, as the firmware has it); 0, its board's.
     pub max_nodes: Option<usize>,
     /// Its model, by name, as `HELTEC_V3`.
     pub hw_model: Option<String>,
@@ -134,7 +134,14 @@ impl NodeFile {
                 sections,
             )?;
         }
-        radio.max_nodes = self.fake.max_nodes.filter(|n| *n > 1);
+        if let Some(max) = self.fake.max_nodes {
+            if max != 0 && !(2..=10_000).contains(&max) {
+                return Err(format!(
+                    "fake.max_nodes: 2 to 10000, or 0 for its board's, not {max}"
+                ));
+            }
+            radio.max_nodes = (max != 0).then_some(max);
+        }
         if let Some(model) = &self.fake.hw_model {
             let model = pb::HardwareModel::from_str_name(model)
                 .ok_or_else(|| format!("fake.hw_model: no such model: {model}"))?;
@@ -197,6 +204,9 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
     }
     if let Ok(model) = pb::HardwareModel::try_from(radio.owner.hw_model) {
         fake.insert("hw_model".into(), model.as_str_name().into());
+    }
+    if let Some(max) = radio.max_nodes {
+        fake.insert("max_nodes".into(), max.into());
     }
     fake.insert("firmware".into(), radio.firmware.clone().into());
     // Its nodes, but the crowd's, which the scenario makes again.

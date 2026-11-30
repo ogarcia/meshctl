@@ -139,12 +139,16 @@ impl Fake for Api {
             radio.canned_messages = fresh.canned_messages;
             radio.ringtone = fresh.ringtone;
             radio.firmware = fresh.firmware;
+            radio.max_nodes = None;
         }
         if unfixed {
             radio.fixed = None;
             radio.fix(false);
         }
-        file.apply(&mut radio)
+        file.apply(&mut radio)?;
+        // Told it holds fewer, the rest go at once.
+        radio.trim_nodes();
+        Ok(())
     }
 
     fn channels(&self, secrets: bool) -> Vec<Value> {
