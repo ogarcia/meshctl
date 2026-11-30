@@ -151,10 +151,7 @@ async fn heard(radios: &Radios, radio: RadioId, message: &Message) {
         waypoint: None,
         contacts_full: false,
     };
-    if let Some(host) = radios.host() {
-        host.notify(&notification);
-    }
-    radios.notify(notification);
+    notify_news(radios, notification).await;
 }
 
 /// Notifies of a MeshCore radio with no room for a node it would add, where
@@ -182,7 +179,8 @@ async fn contacts_full(radios: &Radios, radio: RadioId) -> bool {
             waypoint: None,
             contacts_full: true,
         },
-    );
+    )
+    .await;
     true
 }
 
@@ -243,12 +241,16 @@ async fn shared(radios: &Radios, radio: RadioId, waypoint: &Waypoint) {
             }),
             contacts_full: false,
         },
-    );
+    )
+    .await;
 }
 
-fn notify_news(radios: &Radios, notification: Notification) {
+/// Tells the app it runs within, if any, in the interface's language, and
+/// every client.
+async fn notify_news(radios: &Radios, notification: Notification) {
     if let Some(host) = radios.host() {
-        host.notify(&notification);
+        let language = radios.preferences().await.ok().and_then(|p| p.language);
+        host.notify(&notification, language);
     }
     radios.notify(notification);
 }
@@ -419,7 +421,8 @@ async fn crossing(
             }),
             contacts_full: false,
         },
-    );
+    )
+    .await;
 }
 
 /// Whether a message is one to notify of at `now`, wherever it came: a

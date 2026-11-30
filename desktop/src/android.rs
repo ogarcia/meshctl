@@ -111,7 +111,12 @@ impl meshctld::Host for Service {
         });
     }
 
-    fn notify(&self, notification: &meshctl_api::Notification) {
+    // Said in the phone's own language, by the app's resources.
+    fn notify(
+        &self,
+        notification: &meshctl_api::Notification,
+        _language: Option<meshctl_api::Language>,
+    ) {
         let Ok(json) = serde_json::to_string(notification) else {
             return;
         };

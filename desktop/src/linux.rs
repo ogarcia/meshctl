@@ -111,7 +111,7 @@ impl meshctld::Host for Shared {
         self.0.keep.store(on, Ordering::Relaxed);
     }
 
-    fn notify(&self, notification: &Notification) {
+    fn notify(&self, notification: &Notification, language: Option<meshctl_api::Language>) {
         let host = Arc::clone(&self.0);
         let notification = notification.clone();
         tauri::async_runtime::spawn(async move {
@@ -120,7 +120,7 @@ impl meshctld::Host for Shared {
             };
             let id = notice_id(&notification);
             let shown = Shown::new(&title(&notification))
-                .body(body(&notification).as_str())
+                .body(body(&notification, language).as_str())
                 .category(Category::ImMessage)
                 .priority(Priority::High)
                 .default_action(OPEN);

@@ -209,7 +209,13 @@ pub fn show(live: Live, notification: Notification) {
         td_string!(locale, notify_contacts_full).to_owned()
     } else {
         notification.waypoint.as_ref().map_or_else(
-            || notification.text.clone().unwrap_or_default(),
+            || {
+                notification.text.clone().unwrap_or_else(|| {
+                    use crate::i18n::td_string;
+                    let locale: crate::i18n::Locale = untrack(|| live.locale());
+                    td_string!(locale, notify_new_message).to_owned()
+                })
+            },
             |waypoint| waypoint_body(live, waypoint.event, notification.text.as_deref()),
         )
     };
@@ -250,19 +256,28 @@ pub fn show(live: Live, notification: Notification) {
     shown.set_onclick(Some(open.unchecked_ref()));
 }
 
-/// What happened to a waypoint, in the interface's language, and to which.
+/// What happened to a waypoint, in the interface's language, and to which,
+/// named if it may be, in its place, as the desktop apps say it too.
 fn waypoint_body(live: Live, event: meshctl_api::WaypointEvent, text: Option<&str>) -> String {
     use crate::i18n::{Locale, td_string};
     use meshctl_api::WaypointEvent;
     let locale: Locale = untrack(|| live.locale());
-    let said = match event {
-        WaypointEvent::Shared => td_string!(locale, notify_waypoint_shared),
-        WaypointEvent::Entered => td_string!(locale, notify_waypoint_entered),
-        WaypointEvent::Left => td_string!(locale, notify_waypoint_left),
+    let (said, named) = match event {
+        WaypointEvent::Shared => (
+            td_string!(locale, notify_waypoint_shared),
+            td_string!(locale, notify_waypoint_shared_named),
+        ),
+        WaypointEvent::Entered => (
+            td_string!(locale, notify_waypoint_entered),
+            td_string!(locale, notify_waypoint_entered_named),
+        ),
+        WaypointEvent::Left => (
+            td_string!(locale, notify_waypoint_left),
+            td_string!(locale, notify_waypoint_left_named),
+        ),
     };
     match text {
-        Some(text) if event == WaypointEvent::Shared => format!("{said}: {text}"),
-        Some(text) => format!("{said} {text}"),
+        Some(text) => named.replace("{name}", text),
         None => said.to_owned(),
     }
 }

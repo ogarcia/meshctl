@@ -39,8 +39,14 @@ pub trait Host: Send + Sync + 'static {
     fn keep_running(&self, on: bool);
 
     /// Shows a notification of a message, its conversation's, in place of
-    /// one shown before for it. Nothing, where the app shows none.
-    fn notify(&self, _notification: &meshctl_api::Notification) {}
+    /// one shown before for it, what it says of its own in the interface's
+    /// language, if one was chosen. Nothing, where the app shows none.
+    fn notify(
+        &self,
+        _notification: &meshctl_api::Notification,
+        _language: Option<meshctl_api::Language>,
+    ) {
+    }
 
     /// A conversation read: its notification, if one is shown, goes.
     fn read(&self, _radio: meshctl_api::RadioId, _peer: meshctl_api::Peer) {}

@@ -72,11 +72,15 @@ fn escape(text: &str) -> String {
 
 /// Shows a toast: Windows' calls on the app's main thread, where they are
 /// at home.
-fn show(app: &AppHandle, notification: &Notification) -> windows::core::Result<()> {
+fn show(
+    app: &AppHandle,
+    notification: &Notification,
+    language: Option<meshctl_api::Language>,
+) -> windows::core::Result<()> {
     let xml = format!(
         r#"<toast><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text></binding></visual></toast>"#,
         escape(&title(notification)),
-        escape(&body(notification)),
+        escape(&body(notification, language)),
     );
     let document = XmlDocument::new()?;
     document.LoadXml(&HSTRING::from(xml))?;
@@ -107,10 +111,10 @@ impl meshctld::Host for Host {
         self.keep.store(on, Ordering::Relaxed);
     }
 
-    fn notify(&self, notification: &Notification) {
+    fn notify(&self, notification: &Notification, language: Option<meshctl_api::Language>) {
         let (app, notification) = (self.app.clone(), notification.clone());
         let _ = self.app.run_on_main_thread(move || {
-            if let Err(error) = show(&app, &notification) {
+            if let Err(error) = show(&app, &notification, language) {
                 tracing::warn!("cannot notify: {error}");
             }
         });
