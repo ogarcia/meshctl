@@ -90,6 +90,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (radio, events) = (Arc::clone(&radio), events.clone());
         move |stream| link::serve(stream, Arc::clone(&radio), events.clone())
     };
+    let one_client = file.fake.one_client.unwrap_or(false);
     let api = api_port.map(|api_port| meshctl_fakes::Api {
         port: api_port,
         address: file.fake.listen.unwrap_or([127, 0, 0, 1].into()),
@@ -99,6 +100,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         port,
         api,
         &format!("fake radio !{ME:08x} on port {port}"),
+        one_client,
         serve,
     )
     .await

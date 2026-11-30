@@ -55,6 +55,9 @@ secret = "00112233445566778899aabbccddeeff"
 # listens on this machine only unless `listen` says where, as "0.0.0.0".
 port = 5000
 api = 5001
+# One client at a time, as a real radio's TCP API: one connecting closes
+# the one before. Left out, all at once.
+one_client = false
 # In millivolts; left out, it wanders a little each time it is asked.
 battery = 3900
 model = "Heltec V4"

@@ -69,6 +69,10 @@ pub struct Fake {
     /// Where its API listens: on this machine only, unless told, as
     /// `0.0.0.0` for every address.
     pub listen: Option<std::net::IpAddr>,
+    /// Whether it serves one client at a time, as a real radio's TCP API
+    /// does: one connecting closes the one before. Off unless set, for
+    /// meshctl and an app, or a panel, to share it at once.
+    pub one_client: Option<bool>,
     /// Its model, by name, as `HELTEC_V3`.
     pub hw_model: Option<String>,
     /// The firmware it says it runs.

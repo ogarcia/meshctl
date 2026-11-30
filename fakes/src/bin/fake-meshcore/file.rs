@@ -115,6 +115,10 @@ pub struct Fake {
     /// Where its API listens: on this machine only, unless told, as
     /// `0.0.0.0` for every address.
     pub listen: Option<std::net::IpAddr>,
+    /// Whether it serves one client at a time, as a real radio's TCP API
+    /// does: one connecting closes the one before. Off unless set, for
+    /// meshctl and an app, or a panel, to share it at once.
+    pub one_client: Option<bool>,
     /// Its battery's voltage, in millivolts; left out, it wanders.
     pub battery: Option<u16>,
     /// Its model, as it says it.

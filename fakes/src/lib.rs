@@ -313,13 +313,26 @@ pub struct Api {
     pub router: axum::Router,
 }
 
+/// A client counted while its link lives: let go of as it ends, or as it is
+/// closed for a newer one.
+struct Counted;
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        CLIENTS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// Serves a radio: its clients on `port`, on every address, each handed to
 /// `serve`; and, given, its API. `banner` says which radio it is, once it
-/// listens.
+/// listens. With `one_client`, as a real radio's TCP API does, a client
+/// connecting closes the one before; without, as a splitter would, all are
+/// served at once.
 pub async fn run<S, F>(
     port: u16,
     api: Option<Api>,
     banner: &str,
+    one_client: bool,
     serve: S,
 ) -> Result<(), Box<dyn Error>>
 where
@@ -342,18 +355,23 @@ where
             let _ = axum::serve(api, router).await;
         });
     }
+    let mut before: Option<tokio::task::JoinHandle<()>> = None;
     loop {
         let (stream, address) = listener.accept().await?;
+        if one_client && let Some(before) = before.take().filter(|b| !b.is_finished()) {
+            say!("client before closed, for {address}, as a radio's API does");
+            before.abort();
+        }
         say!("client {address}");
         CLIENTS.fetch_add(1, Ordering::Relaxed);
         let _ = CONNECTED.send(address.to_string());
         let serving = serve(stream);
-        tokio::spawn(async move {
+        before = Some(tokio::spawn(async move {
+            let _counted = Counted;
             if let Err(error) = serving.await {
                 say!("client {address} gone: {error}");
             }
-            CLIENTS.fetch_sub(1, Ordering::Relaxed);
-        });
+        }));
     }
 }
 
