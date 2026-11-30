@@ -609,26 +609,56 @@ fn kind_of(role: &str) -> u8 {
 /// none: what it says is no voltage of one.
 const MIN_BATTERY_MV: u16 = 2_000;
 
-/// Empty and full, in millivolts: a lithium battery's, NMC or LiPo, as the
-/// MeshCore apps that say how full one is take it by default.
-const EMPTY_MV: u16 = 3_000;
-const FULL_MV: u16 = 4_200;
+/// What battery a MeshCore radio has, to tell how full it is from its
+/// voltage.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Chemistry {
+    /// Li-ion or LiPo.
+    #[default]
+    Lithium,
+    /// LiFePO4.
+    Lifepo4,
+}
+
+impl Chemistry {
+    /// A resting cell's voltage, in millivolts, full to empty by tenths, as
+    /// Meshtastic's firmware has it (Power.h, OCV_ARRAY).
+    fn resting(self) -> [u16; 11] {
+        match self {
+            Self::Lithium => [
+                4190, 4050, 3990, 3890, 3800, 3720, 3630, 3530, 3420, 3300, 3100,
+            ],
+            Self::Lifepo4 => [
+                3650, 3400, 3340, 3320, 3300, 3280, 3270, 3260, 3240, 3200, 2500,
+            ],
+        }
+    }
+}
 
 /// How full a MeshCore radio's battery is, in percent, from its voltage, as
-/// the apps that say it work it out: in a straight line from empty to full.
-/// More than 100 at full or over, as a Meshtastic radio says it is powered:
-/// a radio on USB reads so, and is told so, which a battery just charged
-/// also does a while. None when it has no battery it can measure.
-pub fn battery_level(millivolts: u16) -> Option<u32> {
+/// Meshtastic's firmware works it out: between the two tenths of its
+/// chemistry's table it falls in. More than 100 over its full cell's, as
+/// a Meshtastic radio says it is on power, as the firmware takes it to be
+/// charging: a radio on USB reads so, which a battery just charged also does
+/// a while. None when it has no battery it can measure.
+pub fn battery_level(millivolts: u16, chemistry: Chemistry) -> Option<u32> {
     if millivolts < MIN_BATTERY_MV {
         return None;
     }
-    if millivolts >= FULL_MV {
+    let resting = chemistry.resting();
+    if millivolts >= resting[0] + 10 {
         return Some(101);
     }
-    let above = u32::from(millivolts.saturating_sub(EMPTY_MV));
-    let span = u32::from(FULL_MV - EMPTY_MV);
-    Some((above * 100 + span / 2) / span)
+    let Some(i) = resting.iter().position(|&at| at <= millivolts) else {
+        return Some(0);
+    };
+    if i == 0 {
+        return Some(100);
+    }
+    // Between the tenth below and the one above, in a straight line.
+    let (low, high) = (u32::from(resting[i]), u32::from(resting[i - 1]));
+    let tenths = (10 - i as u32) * 1000 + (u32::from(millivolts) - low) * 1000 / (high - low);
+    Some((tenths + 50) / 100)
 }
 
 fn position(lat: i32, lon: i32) -> Option<Position> {
@@ -1468,13 +1498,36 @@ impl Mesh {
         self.meshcore_session()?.client.status().await
     }
 
+    /// What battery a MeshCore radio has, as its user says: how full it is
+    /// told again at once, from the voltage it last said, and as it says it
+    /// from now on.
+    pub fn set_chemistry(&self, chemistry: Chemistry) {
+        self.update(|state| {
+            state.chemistry = chemistry;
+            let own = state.local.as_ref().map(|l| l.num);
+            let Some(node) = own.and_then(|num| state.nodes.get_mut(&num)) else {
+                return Vec::new();
+            };
+            // Kept in volts, as the node has it: back to millivolts, whole.
+            let Some(millivolts) = node.voltage.map(|v| (v * 1000.0).round() as u16) else {
+                return Vec::new();
+            };
+            let level = battery_level(millivolts, chemistry);
+            if node.battery_level == level {
+                return Vec::new();
+            }
+            node.battery_level = level;
+            vec![Event::Node(node.clone())]
+        });
+    }
+
     /// A MeshCore radio's battery, asked for now and kept as its own
     /// node's, as a Meshtastic radio tells its own: its voltage, and how full
     /// it is, as [`battery_level`] guesses it. Told as the node, when it
     /// changes. How full it is, if it can be told.
     pub async fn meshcore_battery(&self) -> Result<Option<u32>, AdminError> {
         let millivolts = self.meshcore_session()?.client.battery().await?;
-        let level = battery_level(millivolts);
+        let level = battery_level(millivolts, self.read(|state| state.chemistry));
         self.update(|state| {
             let own = state.local.as_ref().map(|l| l.num);
             let Some(node) = own.and_then(|num| state.nodes.get_mut(&num)) else {
@@ -2724,18 +2777,33 @@ mod tests {
 
     #[test]
     fn a_battery_is_as_full_as_its_voltage_says() {
+        let lithium = |mv| battery_level(mv, Chemistry::Lithium);
         // No battery it can measure.
-        assert_eq!(battery_level(0), None);
-        assert_eq!(battery_level(1_999), None);
-        // In a straight line from 3.0 V to 4.2 V, rounded.
-        assert_eq!(battery_level(2_500), Some(0));
-        assert_eq!(battery_level(3_000), Some(0));
-        assert_eq!(battery_level(3_600), Some(50));
-        assert_eq!(battery_level(3_700), Some(58));
-        assert_eq!(battery_level(4_199), Some(100));
-        // Full, or on USB: powered, as Meshtastic says it.
-        assert_eq!(battery_level(4_200), Some(101));
-        assert_eq!(battery_level(5_000), Some(101));
+        assert_eq!(lithium(0), None);
+        assert_eq!(lithium(1_999), None);
+        // As the firmware's table: its tenths, and between them.
+        assert_eq!(lithium(2_500), Some(0));
+        assert_eq!(lithium(3_100), Some(0));
+        assert_eq!(lithium(3_300), Some(10));
+        assert_eq!(lithium(3_720), Some(50));
+        assert_eq!(lithium(3_760), Some(55));
+        assert_eq!(lithium(4_190), Some(100));
+        assert_eq!(lithium(4_199), Some(100));
+        // Charging, or on USB: on power, as Meshtastic says it.
+        assert_eq!(lithium(4_200), Some(101));
+        assert_eq!(lithium(5_000), Some(101));
+    }
+
+    #[test]
+    fn a_lifepo4_battery_is_read_by_its_own_flat_curve() {
+        let lifepo4 = |mv| battery_level(mv, Chemistry::Lifepo4);
+        // What a lithium one would call nearly empty.
+        assert_eq!(lifepo4(3_300), Some(60));
+        assert_eq!(battery_level(3_300, Chemistry::Lithium), Some(10));
+        assert_eq!(lifepo4(2_500), Some(0));
+        assert_eq!(lifepo4(3_650), Some(100));
+        assert_eq!(lifepo4(3_660), Some(101));
+        assert_eq!(lifepo4(4_200), Some(101));
     }
 
     fn contact(key_start: u8, name: &str, kind: u8) -> Contact {

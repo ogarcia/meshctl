@@ -984,10 +984,13 @@ pub async fn set_share_location(radio: RadioId, share: bool) -> Result<(), Failu
     answer(request.send().await).await.map(|_| ())
 }
 
-/// Keeps how a radio is powered, to show its battery.
-pub async fn set_power(radio: RadioId, power: meshctl_api::Power) -> Result<(), Failure> {
-    let request = with_token(Request::put(&url(&format!("/radios/{radio}/power"))))
-        .json(&meshctl_api::RadioPower { power })
+/// Keeps a radio's battery settings.
+pub async fn set_battery(
+    radio: RadioId,
+    battery: meshctl_api::BatterySettings,
+) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!("/radios/{radio}/battery"))))
+        .json(&battery)
         .map_err(|_| Failure::Unreachable)?;
     answer(request.send().await).await.map(|_| ())
 }

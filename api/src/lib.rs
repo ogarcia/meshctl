@@ -198,10 +198,10 @@ pub struct Radio {
     /// read yet, all of them.
     #[serde(default)]
     pub unread: u32,
-    /// How it is powered, to show its battery: as its battery says, or as
-    /// said here.
+    /// What its battery shows, how it is told whether it runs on it, and
+    /// what battery it is.
     #[serde(default)]
-    pub power: Power,
+    pub battery: BatterySettings,
     /// Whether it is told where the device meshctl runs on is, as it moves,
     /// where the app it runs within can tell it: a phone's.
     #[serde(default)]
@@ -232,27 +232,62 @@ pub struct DevicePosition {
     pub accuracy: Option<f32>,
 }
 
-/// How a radio is powered, to show its battery or not. A MeshCore radio says
-/// only its voltage, which on some boards does not tell USB from a battery:
-/// here its battery can be shown always, or never.
+/// Whether a radio runs on its battery or on power: as it says, or as said
+/// here, for a board that does not tell. A Meshtastic radio says it is on
+/// power, with a battery level over 100, whether it charges its battery or
+/// has none; a MeshCore radio says only its voltage, which on some boards
+/// does not tell USB from a battery just charged.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Power {
-    /// As its battery says: shown while it runs on it.
+    /// As the radio says.
     #[default]
     Auto,
-    /// On its battery: always shown.
+    /// Always on its battery: its level shown, at most full.
     Battery,
-    /// Plugged in: never shown.
+    /// Always on power.
     Plugged,
 }
 
-/// How a radio is powered, to keep.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// What a radio's battery shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub struct RadioPower {
+#[serde(rename_all = "snake_case")]
+pub enum BatteryShown {
+    /// Its level while it runs on its battery, a plug while on power.
+    #[default]
+    BatteryAndPlug,
+    /// Its level while it runs on its battery; nothing while on power.
+    BatteryOnly,
+    /// Nothing.
+    Hidden,
+}
+
+/// What battery a MeshCore radio has, to tell how full it is from its
+/// voltage, as the firmware's tables of a resting cell's voltage do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Chemistry {
+    /// Li-ion or LiPo: 4.2 V full.
+    #[default]
+    Lithium,
+    /// LiFePO4: 3.65 V full, and flat most of the way.
+    Lifepo4,
+}
+
+/// A radio's battery: what it shows, how it is told whether it runs on it,
+/// and, for a MeshCore radio, what battery it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct BatterySettings {
+    #[serde(default)]
+    pub shown: BatteryShown,
+    #[serde(default)]
     pub power: Power,
+    #[serde(default)]
+    pub chemistry: Chemistry,
 }
 
 /// What it takes to add a radio, or to change one.

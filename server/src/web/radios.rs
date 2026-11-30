@@ -11,8 +11,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
-    Channel, Contact, DevicePosition, Error, ErrorCode, LinkState, MapMaxAge, MapView, Node,
-    NodeCheck, NodeFavorite, NodeLatest, NodeTelemetry, Radio, RadioId, RadioOrder, RadioPower,
+    BatterySettings, Channel, Contact, DevicePosition, Error, ErrorCode, LinkState, MapMaxAge,
+    MapView, Node, NodeCheck, NodeFavorite, NodeLatest, NodeTelemetry, Radio, RadioId, RadioOrder,
     RadioSettings, RadioShareLocation, Status,
 };
 use meshctl_core::radio::{AdminError, Mesh};
@@ -27,7 +27,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(reorder))
         .routes(routes!(map_view, set_map_view))
         .routes(routes!(set_map_max_age))
-        .routes(routes!(set_power))
+        .routes(routes!(set_battery))
         .routes(routes!(set_share_location))
         .routes(routes!(device_position))
         .routes(routes!(get, update, remove))
@@ -206,30 +206,35 @@ async fn set_map_max_age(
     }
 }
 
-/// How a radio is powered
+/// A radio's battery
 ///
-/// To show its battery: as its battery says (`auto`), always (`battery`)
-/// or never (`plugged`). A MeshCore radio says only its voltage, which on
-/// some boards does not tell USB from a battery. Every client hears of it,
-/// as the radios changed.
+/// What its battery shows: its level on its battery and a plug on power
+/// (`battery_and_plug`), its level alone (`battery_only`), or nothing
+/// (`hidden`). Whether it runs on its battery: as it says (`auto`), or
+/// always on it (`battery`) or on power (`plugged`), for a board that does
+/// not tell: a MeshCore radio says only its voltage, which on some boards
+/// does not tell USB from a battery just charged. And, for a MeshCore
+/// radio, what battery it is, to tell how full it is from its voltage:
+/// `lithium` (Li-ion or LiPo) or `lifepo4`. Every client hears of it, as
+/// the radios changed.
 #[utoipa::path(
     put,
-    path = "/radios/{radio}/power",
+    path = "/radios/{radio}/battery",
     tag = "radios",
     params(("radio" = RadioId, Path, description = "The radio's id")),
-    request_body = RadioPower,
+    request_body = BatterySettings,
     responses(
         (status = 204, description = "Kept"),
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "There is no such radio", body = Error),
     )
 )]
-async fn set_power(
+async fn set_battery(
     State(state): State<AppState>,
     Path(radio): Path<RadioId>,
-    Json(power): Json<RadioPower>,
+    Json(battery): Json<BatterySettings>,
 ) -> Response {
-    match state.radios.set_power(radio, power.power).await {
+    match state.radios.set_battery(radio, battery).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => not_found(),
         Err(err) => failed(&err),

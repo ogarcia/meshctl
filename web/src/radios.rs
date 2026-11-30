@@ -12,7 +12,8 @@ use crate::i18n::{t, t_string, use_i18n};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use meshctl_api::{
-    Badge, BadgeContent, BadgeIcon, ErrorCode, Power, Radio, RadioId, RadioKind, RadioSettings,
+    Badge, BadgeContent, BadgeIcon, BatterySettings, BatteryShown, Chemistry, ErrorCode, Power,
+    Radio, RadioId, RadioKind, RadioSettings,
 };
 
 const GRIP: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/grip-vertical.svg");
@@ -477,20 +478,21 @@ pub fn RadioEditor(
     let error = RwSignal::new(None::<Failure>);
     let busy = RwSignal::new(false);
     let section = RwSignal::new(section);
-    // How it is powered, kept on its own as it is saved, with the rest.
-    let kept_power = move || {
+    // Its battery's settings, kept on their own as it is saved, with the
+    // rest.
+    let kept_battery = move || {
         id.and_then(|id| {
             live.radios.with_untracked(|radios| {
                 radios
                     .iter()
                     .flatten()
                     .find(|r| r.id == id)
-                    .map(|r| r.power)
+                    .map(|r| r.battery)
             })
         })
         .unwrap_or_default()
     };
-    let power = RwSignal::new(kept_power());
+    let battery = RwSignal::new(kept_battery());
     // Whether it is told where the device is, kept on its own as it is
     // saved, with the rest; offered where the app it runs within can tell
     // where the device is, a phone's.
@@ -556,9 +558,9 @@ pub fn RadioEditor(
             // by hand, or by this once saved. Nothing of it is touched then.
             match daemon::save_radio(id, &settings).await {
                 Ok(radio) => {
-                    let wanted = power.get_untracked();
-                    if wanted != radio.power
-                        && let Err(failure) = daemon::set_power(radio.id, wanted).await
+                    let wanted = battery.get_untracked();
+                    if wanted != radio.battery
+                        && let Err(failure) = daemon::set_battery(radio.id, wanted).await
                     {
                         error.try_set(Some(failure));
                         busy.try_set(false);
@@ -787,40 +789,6 @@ pub fn RadioEditor(
                             }
                         })
                     }}
-                    // MeshCore's battery says only its voltage, which on some
-                    // boards does not tell USB from a battery.
-                    {move || {
-                        (id.is_some() && draft.with(|d| d.kind) == RadioKind::Meshcore).then(|| {
-                            let option = |value: Power, label: &'static str| {
-                                view! {
-                                    <option value=label selected=move || power.get() == value>
-                                        {move || match value {
-                                            Power::Auto => t_string!(i18n, radio_power_auto),
-                                            Power::Battery => t_string!(i18n, radio_power_battery),
-                                            Power::Plugged => t_string!(i18n, radio_power_plugged),
-                                        }}
-                                    </option>
-                                }
-                            };
-                            view! {
-                                <label>
-                                    <span class="dim">{t!(i18n, radio_power)}</span>
-                                    <select on:change=move |ev| {
-                                        power.set(match event_target_value(&ev).as_str() {
-                                            "battery" => Power::Battery,
-                                            "plugged" => Power::Plugged,
-                                            _ => Power::Auto,
-                                        });
-                                    }>
-                                        {option(Power::Auto, "auto")}
-                                        {option(Power::Battery, "battery")}
-                                        {option(Power::Plugged, "plugged")}
-                                    </select>
-                                    <span class="dim hint">{t!(i18n, radio_power_hint)}</span>
-                                </label>
-                            }
-                        })
-                    }}
                     <div class="toggle">
                         <Switch
                             on=Signal::derive(move || draft.with(|d| d.shown))
@@ -832,6 +800,10 @@ pub fn RadioEditor(
                             <span class="dim">{t!(i18n, radio_shown_hint)}</span>
                         </span>
                     </div>
+                    // Its battery, last: what it shows; then, if anything, how
+                    // it is told whether it runs on it and, on MeshCore, what
+                    // battery it is.
+                    {move || id.is_some().then(|| view! { <BatteryFields draft battery /> })}
                 </div>
                 <div class="button-look" class:gone=move || section.get() != Section::Button>
                     <ColorPicker draft />
@@ -1253,5 +1225,115 @@ mod tests {
         draft.merge(&old, &new);
         assert!(!draft.shown);
         assert_eq!(draft.name, "Casa de campo");
+    }
+}
+
+/// A radio's battery settings: what it shows; then, unless nothing, how it
+/// is told whether it runs on it, and, for a MeshCore radio, which says
+/// only its voltage, what battery it is.
+#[component]
+fn BatteryFields(draft: RwSignal<Draft>, battery: RwSignal<BatterySettings>) -> impl IntoView {
+    let i18n = use_i18n();
+    let meshcore = move || draft.with(|d| d.kind) == RadioKind::Meshcore;
+    let shown = move || battery.with(|b| b.shown) != BatteryShown::Hidden;
+    view! {
+        <label>
+            <span class="dim">{t!(i18n, radio_battery_shown)}</span>
+            <select on:change=move |ev| {
+                let shown = match event_target_value(&ev).as_str() {
+                    "battery_only" => BatteryShown::BatteryOnly,
+                    "hidden" => BatteryShown::Hidden,
+                    _ => BatteryShown::BatteryAndPlug,
+                };
+                battery.update(|b| b.shown = shown);
+            }>
+                <option
+                    value="battery_and_plug"
+                    selected=move || battery.with(|b| b.shown) == BatteryShown::BatteryAndPlug
+                >
+                    {move || t_string!(i18n, radio_battery_shown_both)}
+                </option>
+                <option
+                    value="battery_only"
+                    selected=move || battery.with(|b| b.shown) == BatteryShown::BatteryOnly
+                >
+                    {move || t_string!(i18n, radio_battery_shown_battery)}
+                </option>
+                <option
+                    value="hidden"
+                    selected=move || battery.with(|b| b.shown) == BatteryShown::Hidden
+                >
+                    {move || t_string!(i18n, radio_battery_shown_none)}
+                </option>
+            </select>
+        </label>
+        <Show when=shown>
+            <label>
+                <span class="dim">{t!(i18n, radio_power)}</span>
+                <select on:change=move |ev| {
+                    let power = match event_target_value(&ev).as_str() {
+                        "battery" => Power::Battery,
+                        "plugged" => Power::Plugged,
+                        _ => Power::Auto,
+                    };
+                    battery.update(|b| b.power = power);
+                }>
+                    <option value="auto" selected=move || battery.with(|b| b.power) == Power::Auto>
+                        {move || t_string!(i18n, radio_power_auto)}
+                    </option>
+                    // Meshtastic says no level while on power: always on its
+                    // battery would show none.
+                    <Show when=meshcore>
+                        <option
+                            value="battery"
+                            selected=move || battery.with(|b| b.power) == Power::Battery
+                        >
+                            {move || t_string!(i18n, radio_power_battery)}
+                        </option>
+                    </Show>
+                    <option
+                        value="plugged"
+                        selected=move || battery.with(|b| b.power) == Power::Plugged
+                    >
+                        {move || t_string!(i18n, radio_power_plugged)}
+                    </option>
+                </select>
+                <span class="dim hint">
+                    {move || {
+                        if meshcore() {
+                            t_string!(i18n, radio_power_hint_meshcore)
+                        } else {
+                            t_string!(i18n, radio_power_hint_meshtastic)
+                        }
+                    }}
+                </span>
+            </label>
+            <Show when=meshcore>
+                <label>
+                    <span class="dim">{t!(i18n, radio_battery_chemistry)}</span>
+                    <select on:change=move |ev| {
+                        let chemistry = match event_target_value(&ev).as_str() {
+                            "lifepo4" => Chemistry::Lifepo4,
+                            _ => Chemistry::Lithium,
+                        };
+                        battery.update(|b| b.chemistry = chemistry);
+                    }>
+                        <option
+                            value="lithium"
+                            selected=move || battery.with(|b| b.chemistry) == Chemistry::Lithium
+                        >
+                            {move || t_string!(i18n, radio_battery_lithium)}
+                        </option>
+                        <option
+                            value="lifepo4"
+                            selected=move || battery.with(|b| b.chemistry) == Chemistry::Lifepo4
+                        >
+                            {move || t_string!(i18n, radio_battery_lifepo4)}
+                        </option>
+                    </select>
+                    <span class="dim hint">{t!(i18n, radio_battery_chemistry_hint)}</span>
+                </label>
+            </Show>
+        </Show>
     }
 }

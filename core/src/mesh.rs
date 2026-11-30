@@ -638,6 +638,9 @@ pub struct MeshState {
     /// it on being sent something; none until it says, and again once the
     /// link drops.
     pub queue_free: Option<u32>,
+    /// What battery a MeshCore radio has, as its user said, to tell how full
+    /// it is from its voltage.
+    pub chemistry: crate::meshcore::Chemistry,
 }
 
 /// The radio's settings, whole and as the protobufs carry them: what changing

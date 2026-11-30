@@ -4114,11 +4114,21 @@ impl Radios {
         Ok(true)
     }
 
-    /// Keeps how a radio is powered, to show its battery, and tells every
-    /// client; `false` if there is no such radio.
-    pub async fn set_power(&self, id: RadioId, power: meshctl_api::Power) -> Result<bool> {
-        if !self.store.set_power(id, power).await? {
+    /// Keeps a radio's battery settings, and tells every client; a MeshCore
+    /// radio's battery is read by its chemistry at once. `false` if there is
+    /// no such radio.
+    pub async fn set_battery(
+        &self,
+        id: RadioId,
+        battery: meshctl_api::BatterySettings,
+    ) -> Result<bool> {
+        if !self.store.set_battery(id, battery).await? {
             return Ok(false);
+        }
+        if self.protocol(id) == Some(Protocol::Meshcore)
+            && let Some(mesh) = self.mesh(id)
+        {
+            mesh.set_chemistry(chemistry(battery.chemistry));
         }
         self.changed();
         Ok(true)
@@ -4568,7 +4578,7 @@ impl Radios {
             map_waypoints: record.map_waypoints,
             // Read from the store where it is asked for.
             unread: 0,
-            power: record.power,
+            battery: record.battery,
             share_location: record.share_location,
         }
     }
@@ -4618,6 +4628,7 @@ impl Radios {
         let id = record.id;
         let mesh = Mesh::new(MeshState {
             link: mesh::LinkState::Disconnected,
+            chemistry: chemistry(record.battery.chemistry),
             ..state
         });
         let mut tasks = vec![self.forward(id, &mesh), self.persist(id, &mesh)];
@@ -5381,6 +5392,14 @@ fn meshcore_contact(name: &str, key: &[u8], role: &str) -> Option<String> {
     Some(format!(
         "meshcore://contact/add?name={name}&public_key={key}&type={kind}"
     ))
+}
+
+/// A MeshCore radio's battery chemistry, as the core reads its voltage by.
+fn chemistry(chemistry: meshctl_api::Chemistry) -> meshctl_core::meshcore::Chemistry {
+    match chemistry {
+        meshctl_api::Chemistry::Lithium => meshctl_core::meshcore::Chemistry::Lithium,
+        meshctl_api::Chemistry::Lifepo4 => meshctl_core::meshcore::Chemistry::Lifepo4,
+    }
 }
 
 #[cfg(test)]

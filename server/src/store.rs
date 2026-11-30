@@ -7,8 +7,8 @@
 use crate::channels::{Chat, Fingerprint, Slot, assign, provisional};
 use anyhow::{Context, Result};
 use meshctl_api::{
-    BROADCAST, Badge, Conversation, MapView, Message, MessageId, MessageStatus, PacketFilter,
-    PacketKind, PacketReach, Peer, Power, Preferences, RadioId, RadioKind, RadioSettings,
+    BROADCAST, Badge, BatterySettings, Conversation, MapView, Message, MessageId, MessageStatus,
+    PacketFilter, PacketKind, PacketReach, Peer, Preferences, RadioId, RadioKind, RadioSettings,
     SightingId,
 };
 use meshctl_core::mesh::{Heard, LocalNode, Node, Position, PositionSource, User};
@@ -54,8 +54,9 @@ pub struct RadioRecord {
     pub map_max_age: Option<u32>,
     /// Whether its map shows its waypoints.
     pub map_waypoints: bool,
-    /// How it is powered, to show its battery.
-    pub power: Power,
+    /// What its battery shows, how it is told whether it runs on it, and
+    /// what battery it is.
+    pub battery: BatterySettings,
     /// Whether it is told where the device is.
     pub share_location: bool,
 }
@@ -73,6 +74,8 @@ struct RadioRow {
     map_max_age: Option<i64>,
     map_waypoints: bool,
     power: String,
+    battery_shown: String,
+    battery_chemistry: String,
     share_location: bool,
 }
 
@@ -97,8 +100,12 @@ impl RadioRow {
             last_connected: self.last_connected,
             map_max_age: self.map_max_age.and_then(|age| u32::try_from(age).ok()),
             map_waypoints: self.map_waypoints,
-            // One this build does not know, as it is by default.
-            power: power_from(&self.power).unwrap_or_default(),
+            // What this build does not know, as it is by default.
+            battery: BatterySettings {
+                shown: from_name(&self.battery_shown).unwrap_or_default(),
+                power: from_name(&self.power).unwrap_or_default(),
+                chemistry: from_name(&self.battery_chemistry).unwrap_or_default(),
+            },
             share_location: self.share_location,
         })
     }
@@ -272,21 +279,17 @@ fn kind_name(kind: RadioKind) -> &'static str {
     }
 }
 
-fn power_name(power: Power) -> &'static str {
-    match power {
-        Power::Auto => "auto",
-        Power::Battery => "battery",
-        Power::Plugged => "plugged",
+/// A choice by the name the API gives it, as kept.
+fn name_of(choice: impl serde::Serialize) -> String {
+    match serde_json::to_value(choice) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => String::new(),
     }
 }
 
-fn power_from(name: &str) -> Option<Power> {
-    match name {
-        "auto" => Some(Power::Auto),
-        "battery" => Some(Power::Battery),
-        "plugged" => Some(Power::Plugged),
-        _ => None,
-    }
+/// A choice kept by its name; none for one this build does not know.
+fn from_name<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
 }
 
 fn kind_from(name: &str) -> Option<RadioKind> {
@@ -455,7 +458,7 @@ impl Store {
     pub async fn radios(&self) -> Result<Vec<RadioRecord>> {
         let rows: Vec<RadioRow> = sqlx::query_as(
             "SELECT id, name, kind, address, enabled, shown, badge, last_connected, map_max_age,
-                map_waypoints, power, share_location
+                map_waypoints, power, battery_shown, battery_chemistry, share_location
             FROM radio ORDER BY position, id",
         )
         .fetch_all(&self.pool)
@@ -466,7 +469,7 @@ impl Store {
     pub async fn radio(&self, id: RadioId) -> Result<Option<RadioRecord>> {
         let row: Option<RadioRow> = sqlx::query_as(
             "SELECT id, name, kind, address, enabled, shown, badge, last_connected, map_max_age,
-                map_waypoints, power, share_location
+                map_waypoints, power, battery_shown, battery_chemistry, share_location
             FROM radio WHERE id = ?",
         )
         .bind(id)
@@ -496,7 +499,7 @@ impl Store {
             last_connected: None,
             map_max_age: None,
             map_waypoints: true,
-            power: Power::Auto,
+            battery: BatterySettings::default(),
             share_location: false,
         })
     }
@@ -567,15 +570,18 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Keeps how a radio is powered, to show its battery; `false` if there is
-    /// no such radio.
-    pub async fn set_power(&self, radio: RadioId, power: Power) -> Result<bool> {
-        let changed = sqlx::query("UPDATE radio SET power = ? WHERE id = ?")
-            .bind(power_name(power))
-            .bind(radio)
-            .execute(&self.pool)
-            .await?
-            .rows_affected();
+    /// Keeps a radio's battery settings; `false` if there is no such radio.
+    pub async fn set_battery(&self, radio: RadioId, battery: BatterySettings) -> Result<bool> {
+        let changed = sqlx::query(
+            "UPDATE radio SET battery_shown = ?, power = ?, battery_chemistry = ? WHERE id = ?",
+        )
+        .bind(name_of(battery.shown))
+        .bind(name_of(battery.power))
+        .bind(name_of(battery.chemistry))
+        .bind(radio)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
         Ok(changed > 0)
     }
 
@@ -2105,6 +2111,7 @@ fn ranked(mut uses: Vec<EmojiUse>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meshctl_api::{BatteryShown, Chemistry, Power};
 
     fn home() -> RadioSettings {
         RadioSettings {
@@ -2339,26 +2346,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn each_radio_keeps_how_it_is_powered() {
+    async fn each_radio_keeps_its_battery_settings() {
         let store = Store::in_memory().await;
         let one = store.add_radio(&home()).await.unwrap().id;
         let other = store.add_radio(&home()).await.unwrap().id;
-        assert_eq!(store.radio(one).await.unwrap().unwrap().power, Power::Auto);
-        assert!(store.set_power(one, Power::Plugged).await.unwrap());
-        assert_eq!(
-            store.radio(one).await.unwrap().unwrap().power,
-            Power::Plugged
-        );
-        assert_eq!(
-            store.radio(other).await.unwrap().unwrap().power,
-            Power::Auto
-        );
-        assert!(store.set_power(one, Power::Battery).await.unwrap());
-        assert_eq!(
-            store.radio(one).await.unwrap().unwrap().power,
-            Power::Battery
-        );
-        assert!(!store.set_power(999, Power::Auto).await.unwrap());
+        let store = &store;
+        let battery = |id| async move { store.radio(id).await.unwrap().unwrap().battery };
+        assert_eq!(battery(one).await, BatterySettings::default());
+        let plugged = BatterySettings {
+            shown: BatteryShown::BatteryOnly,
+            power: Power::Plugged,
+            chemistry: Chemistry::Lifepo4,
+        };
+        assert!(store.set_battery(one, plugged).await.unwrap());
+        assert_eq!(battery(one).await, plugged);
+        assert_eq!(battery(other).await, BatterySettings::default());
+        // As the API names them, kept.
+        assert_eq!(name_of(BatteryShown::BatteryAndPlug), "battery_and_plug");
+        assert_eq!(from_name::<Chemistry>("lifepo4"), Some(Chemistry::Lifepo4));
+        assert_eq!(from_name::<Power>("solar"), None);
+        assert!(!store.set_battery(999, plugged).await.unwrap());
     }
 
     #[tokio::test]
