@@ -35,6 +35,8 @@ window.meshctlLeaflet = (() => {
   function create(element, options = {}) {
     const still = !!options.still;
     const map = L.map(element, {
+      // Its size followed by the page, which says when it changed.
+      trackResize: false,
       zoomSnap: options.zoomSnap ?? 1,
       zoomControl: !still && options.zoomControl !== false,
       worldCopyJump: !still,
@@ -68,7 +70,10 @@ window.meshctlLeaflet = (() => {
     const popups = new WeakMap();
     const self = {
       remove: () => map.remove(),
-      resize: () => map.invalidateSize(),
+      // Its top left kept where it is, rather than its centre: a size that
+      // changes and changes back, as Firefox's window does by a bar's
+      // height as its tab is hidden and shown, moves nothing shown.
+      resize: () => map.invalidateSize({ pan: false }),
       setView: (lat, lon, zoom, animate = true) =>
         map.setView([lat, lon], zoom, { animate }),
       zoom: () => map.getZoom(),

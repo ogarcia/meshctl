@@ -232,7 +232,27 @@ window.meshctlMapLibre = (() => {
     });
     map.addControl(new ml.AttributionControl({ compact: false }), "bottom-right");
     if (!still && options.zoomControl !== false) map.addControl(zoomControl(map), "top-left");
+    anchored(map);
     return wrap(map, element);
+  }
+
+  // Its top left kept where it is as its size changes, as Leaflet's is,
+  // rather than its centre, which MapLibre keeps: a size that changes and
+  // changes back, as Firefox's window does by a bar's height as its tab is
+  // hidden and shown, moves nothing shown. Half the change, panned back.
+  function anchored(map) {
+    const canvas = map.getContainer();
+    let width = canvas.clientWidth;
+    let height = canvas.clientHeight;
+    map.on("resize", () => {
+      const sized = width && height;
+      const dx = canvas.clientWidth - width;
+      const dy = canvas.clientHeight - height;
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
+      // Not from nothing, or to it, as hidden: there was nothing to keep.
+      if ((dx || dy) && sized && width && height) map.panBy([dx / 2, dy / 2], { animate: false });
+    });
   }
 
   // The zoom's buttons, as Leaflet's are, to look the same whichever draws.
