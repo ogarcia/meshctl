@@ -613,6 +613,12 @@
 
       .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
       .fields label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+      /* Side by side, their boxes at one height whatever lines their names
+         take: a name on two lines beside one on one, the short one by its
+         box. */
+      .fields label:not(.toggle):not(.check) { justify-content: flex-end; }
+      /* A list and a box side by side at one height, as their names are. */
+      .fields input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .fields select { height: 30px; }
       .fields label.wide, .fields fieldset { grid-column: 1 / -1; }
       .fields label.toggle { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; grid-column: 1 / -1; }
       .fields label.toggle input { width: auto; flex: none; }
@@ -2047,6 +2053,22 @@
         guest_password: "behaves",
         strict: "behaves",
         missing: "behaves",
+        // How it is reached, when it was heard, and what it last told.
+        out_path_len: "heard",
+        out_path: "heard",
+        path_hash_size: "heard",
+        flags: "heard",
+        last_modified: "heard",
+        last_advert: "heard",
+        heard: "heard",
+        last_heard: "heard",
+        battery: "heard",
+        voltage: "heard",
+        temperature: "heard",
+        humidity: "heard",
+        pressure: "heard",
+        regions: "behaves",
+        clock_behind: "behaves",
       };
 
       // A node's form, to make one or change it.

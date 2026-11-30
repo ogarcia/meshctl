@@ -77,6 +77,12 @@ pub struct Given {
 
 /// What a node is made of, field by field, as `/node/schema` says a file.
 pub fn schema() -> Value {
+    // What a field is for, beyond its name, shown as its hint: names kept
+    // short, not to take two lines.
+    let helped = |mut field: Value, help: &str| {
+        field["help"] = help.into();
+        field
+    };
     let names = |name: &str| -> Vec<String> {
         meshctl_proto::descriptors()
             .get_enum_by_name(name)
@@ -97,17 +103,15 @@ pub fn schema() -> Value {
         field["bulk"] = true.into();
         field
     };
-    let mut hops = field(
-        "hops_away",
-        "Hops away (empty, not known)",
-        "integer",
-        Value::Null,
+    let mut hops = helped(
+        field("hops_away", "Hops away", "integer", Value::Null),
+        "Empty, not known",
     );
     hops["min"] = 0.into();
     hops["max"] = 7.into();
     let words = |values: &[&str]| values.iter().map(|v| (*v).to_owned()).collect::<Vec<_>>();
     json!({"fields": [
-        field("id", "Number, as !1234abcd (empty, the next free one)", "string", json!("")),
+        helped(field("id", "Number", "string", json!("")), "As !1234abcd; empty, the next free one"),
         field("long_name", "Long name", "string", json!("")),
         field("short_name", "Short name", "string", json!("")),
         bulk(choice("hw_model", "Model", names("meshtastic.HardwareModel"), "UNSET")),
@@ -123,15 +127,15 @@ pub fn schema() -> Value {
         bulk(field("limits", "Keeps from answering too often", "boolean", json!(true))),
         bulk(field("admin", "Takes the radio's key as an admin key", "boolean", json!(false))),
         bulk(choice("firmware", "Firmware", words(&["new", "old"]), "new")),
-        field("status", "Status message, what it says of itself", "string", json!("")),
-        bulk(field("heard", "Last heard, so long ago, as 10m or 3d (empty, now)", "string", json!(""))),
-        field("last_heard", "Last heard, seconds since the epoch (over by heard)", "integer", Value::Null),
-        field("battery", "Battery, in percent, as last told (101, on power)", "integer", Value::Null),
-        field("voltage", "Voltage, as last told", "decimal", Value::Null),
-        field("temperature", "Temperature, in °C, as last told", "decimal", Value::Null),
-        field("humidity", "Relative humidity, in %, as last told", "decimal", Value::Null),
-        field("pressure", "Barometric pressure, in hPa, as last told", "decimal", Value::Null),
-        repeated(field("route", "Route a traceroute finds, node ids in order (none, the nearer)", "string", json!([]))),
+        helped(field("status", "Status message", "string", json!("")), "What it says of itself"),
+        bulk(helped(field("heard", "Last heard, ago", "string", json!("")), "So long ago, as 10m or 3d; empty, now; over last heard")),
+        helped(field("last_heard", "Last heard", "integer", Value::Null), "Seconds since the epoch"),
+        helped(field("battery", "Battery, in %", "integer", Value::Null), "As last told; 101, on power"),
+        helped(field("voltage", "Voltage", "decimal", Value::Null), "As last told"),
+        helped(field("temperature", "Temperature, in °C", "decimal", Value::Null), "As last told"),
+        helped(field("humidity", "Humidity, in %", "decimal", Value::Null), "As last told"),
+        helped(field("pressure", "Pressure, in hPa", "decimal", Value::Null), "As last told"),
+        repeated(helped(field("route", "Traceroute route", "string", json!([])), "Node ids in order; none, the nearer nodes")),
     ]})
 }
 

@@ -131,6 +131,12 @@ fn path_of_hops(hops: &[String], size: u8) -> Result<(u8, [u8; 64]), String> {
 
 /// What a contact is made of, field by field.
 pub fn schema() -> Value {
+    // What a field is for, beyond its name, shown as its hint: names kept
+    // short, not to take two lines.
+    let helped = |mut field: Value, help: &str| {
+        field["help"] = help.into();
+        field
+    };
     let field = |key: &str, label: &str, kind: &str, default: Value| json!({"key": key, "label": label, "type": kind, "default": default, "secret": false, "repeated": false});
     let repeated = |mut field: Value| {
         field["repeated"] = true.into();
@@ -142,36 +148,34 @@ pub fn schema() -> Value {
     };
     let mut kind = field("kind", "Kind", "enum", json!("chat"));
     kind["values"] = json!(KINDS);
-    let mut path = field(
-        "path_len",
-        "Hops on its path (empty, none known)",
-        "integer",
-        Value::Null,
+    let mut path = helped(
+        field("path_len", "Hops on its path", "integer", Value::Null),
+        "A path of so many hops made up, through Hércules Tower then Punta Nariga; empty, none known",
     );
     path["min"] = 0.into();
     path["max"] = 63.into();
     json!({"fields": [
-        field("id", "Key, in hex (empty, one made up)", "string", json!("")),
+        helped(field("id", "Key, in hex", "string", json!("")), "Empty, one made up"),
         field("name", "Name", "string", json!("")),
         bulk(kind),
         bulk(path),
         field("lat", "Latitude", "decimal", Value::Null),
         field("lon", "Longitude", "decimal", Value::Null),
-        field("out_path_len", "Path length byte, as kept (over hops; 255, none)", "integer", Value::Null),
-        field("out_path", "Path bytes, in hex, or its hops' keys, a list (empty, made up of its hops)", "string", json!("")),
-        field("path_hash_size", "Bytes of each hop's key a path of keys takes: 1, 2 or 3", "integer", Value::Null),
-        field("flags", "Flags byte, as kept", "integer", Value::Null),
-        field("last_modified", "Last changed, seconds since the epoch (empty, now)", "integer", Value::Null),
-        field("last_advert", "Last advertised, seconds since the epoch (empty, now)", "integer", Value::Null),
+        helped(field("out_path_len", "Path length byte", "integer", Value::Null), "As the firmware keeps it: the hash size less one in its top two bits, the hops in the rest; 255, none known; over its hops"),
+        helped(field("out_path", "Path out", "string", json!("")), "Its bytes in hex, or its hops, a list of the repeaters' keys; empty, made up of its hops"),
+        helped(field("path_hash_size", "Path hash size", "integer", Value::Null), "Bytes of each hop's key a path given by its hops takes: 1, 2 or 3"),
+        helped(field("flags", "Flags byte", "integer", Value::Null), "As the firmware keeps it: its lowest bit, a favourite"),
+        helped(field("last_modified", "Last changed", "integer", Value::Null), "Seconds since the epoch; empty, now"),
+        helped(field("last_advert", "Last advertised", "integer", Value::Null), "Seconds since the epoch; empty, now"),
         bulk(field("favorite", "Favourite", "boolean", json!(false))),
-        bulk(field("answers", "Answers: acknowledges, pings, requests, logins", "boolean", json!(true))),
-        field("admin_password", "Admin's password (a repeater, a room, a sensor)", "string", json!("")),
-        field("guest_password", "Guests' password (empty, none)", "string", json!("")),
+        bulk(helped(field("answers", "Answers", "boolean", json!(true)), "Acknowledges, pings, requests, logins")),
+        helped(field("admin_password", "Admin's password", "string", json!("")), "A repeater's, a room's or a sensor's"),
+        helped(field("guest_password", "Guests' password", "string", json!("")), "Empty, none"),
         bulk(field("strict", "A room that says nothing to a wrong password", "boolean", json!(false))),
         bulk(field("missing", "Listed but not found to log in to", "boolean", json!(false))),
-        repeated(field("route", "Route a path discovery finds, repeater keys in order (none, Punta Nariga and Hércules Tower)", "string", json!([]))),
-        field("regions", "Regions it serves, a comma between (a repeater, a room)", "string", json!("")),
-        field("clock_behind", "How far behind its clock is, as 900d or 3h (empty, on time)", "string", json!("")),
+        repeated(helped(field("route", "Discovered route", "string", json!([])), "What a path discovery finds: repeater keys in order; none, Punta Nariga and Hércules Tower")),
+        helped(field("regions", "Regions", "string", json!("")), "Those a repeater or a room serves, a comma between"),
+        helped(field("clock_behind", "Clock behind", "string", json!("")), "How far behind its clock is, as 900d or 3h; empty, on time"),
     ]})
 }
 
