@@ -180,6 +180,12 @@ impl Fake for Api {
             "busy": busy,
             "busy_secs": crate::control::busy_secs(&mut radio),
             "echoes": radio.echoes,
+            "stall": radio.stalls.iter().map(|stall| json!({
+                "code": stall.code.map(crate::link::command_name),
+                "raw_prefix": crate::frames::hex_of(&stall.raw_prefix),
+                "ms": stall.ms,
+                "times": stall.times,
+            })).collect::<Vec<_>>(),
         })
     }
 
@@ -232,6 +238,9 @@ impl Fake for Api {
              "min": 0, "max": 95, "default": 0, "secret": false, "repeated": false},
             {"key": "echoes", "label": "Repeaters heard passing on what it sends on a channel",
              "type": "boolean", "default": true, "secret": false, "repeated": false},
+            {"key": "stall", "label": "Commands held before they are answered", "type": "json",
+             "default": [], "secret": false, "repeated": false,
+             "help": "each {code: CMD_… or its number, raw_prefix: hex, ms, times}, or in short, a comma between, CMD_GET_CONTACT_BY_KEY/1e41:17000*1: those of the code, or starting so, held so long, so many times (none, always), nothing else done meanwhile; [] or null, none"},
         ]})
     }
 
@@ -241,7 +250,7 @@ impl Fake for Api {
         };
         if let Some(key) = given
             .keys()
-            .find(|k| !["battery", "busy", "echoes"].contains(&k.as_str()))
+            .find(|k| !["battery", "busy", "echoes", "stall"].contains(&k.as_str()))
         {
             return Err(format!("unknown field `{key}`"));
         }
@@ -270,7 +279,25 @@ impl Fake for Api {
             None => None,
             Some(value) => Some(value.as_bool().ok_or("echoes: true or false")?),
         };
+        let stalls = match given.get("stall") {
+            None => None,
+            Some(Value::Null) => Some(Vec::new()),
+            Some(value) => Some(
+                match value.as_str() {
+                    // In short, as a command line gives them.
+                    Some(text) => crate::radio::StallGiven::compact(text)?,
+                    None => serde_json::from_value::<Vec<crate::radio::StallGiven>>(value.clone())
+                        .map_err(|error| format!("stall: {error}"))?,
+                }
+                .iter()
+                .map(crate::radio::StallGiven::stall)
+                .collect::<Result<Vec<_>, _>>()?,
+            ),
+        };
         let mut radio = self.radio();
+        if let Some(stalls) = stalls {
+            radio.stalls = stalls;
+        }
         if let Some(battery) = battery {
             radio.battery_mv = battery;
         }
@@ -313,8 +340,8 @@ impl Fake for Api {
         crate::made::change(&mut self.radio(), id, &given, &self.events)
     }
 
-    fn remove_node(&self, id: &str) -> Result<(), Refusal> {
-        crate::made::remove(&mut self.radio(), id, &self.events)
+    fn remove_node(&self, id: &str, quiet: bool) -> Result<(), Refusal> {
+        crate::made::remove(&mut self.radio(), id, (!quiet).then_some(&self.events))
     }
 }
 

@@ -33,20 +33,21 @@ pub const COMMANDS: &[Scenario] = &[
         name: "telemetry",
         help: "The radio tells its clients its own device telemetry and how it hears the \
                mesh, as it does now and then; or a node tells its own, now, or over the \
-               last so many hours (as 24h), stable, the same each time, or at random.",
+               last so many hours (as 24h), stable, the same each time, or at random; \
+               or now, as given in its place: battery=42 voltage=3.9 channel_utilization=5 \
+               air_util_tx=1 uptime=3600 temperature=21.5 humidity=60 pressure=1013, \
+               each kind only if one of its values is.",
         args: &[
             Arg::optional("node", Kind::Node, "Whose; the radio's, if none."),
             Arg::optional(
                 "hours",
                 Kind::Word,
-                "How far back, as 24h or 3d; now, if none.",
+                "How far back, as 24h or 3d; now, if none; or a value, as battery=42.",
             ),
             Arg::optional(
                 "how",
-                Kind::Choice {
-                    values: &["stable", "random"],
-                },
-                "The same each time, or at random; stable, if none.",
+                Kind::Text,
+                "stable, the same each time, or random; stable, if none; or more values.",
             ),
         ],
         undo: Undo::No("a command"),

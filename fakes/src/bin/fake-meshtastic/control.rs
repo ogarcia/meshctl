@@ -72,10 +72,10 @@ pub fn control(
             let _ = events.send(Event::Drop);
             format!("a crowd of {told}; dropped to have them read")
         }
-        // A node's telemetry: now, or over the last so many hours, stable
-        // (the same each time) or at random.
+        // A node's telemetry: now, at random or as given, or over the last
+        // so many hours, stable (the same each time) or at random.
         Some("telemetry") if line.split_whitespace().nth(1).is_some() => {
-            let usage = "usage: telemetry [<node> [<hours> [stable|random]]]";
+            let usage = "usage: telemetry [<node> [<hours> [stable|random] | <key>=<value>…]]";
             let Some(from) = words.next().and_then(number) else {
                 return usage.into();
             };
@@ -88,6 +88,30 @@ pub fn control(
                 .user
                 .as_ref()
                 .map_or_else(|| format!("!{from:08x}"), |u| u.long_name.clone());
+            // As given, now: only the kinds its values are of.
+            if words.clone().next().is_some_and(|word| word.contains('=')) {
+                let given: Vec<&str> = words.collect();
+                let variants = match told_telemetry(&given) {
+                    Ok(variants) => variants,
+                    Err(wrong) => return format!("telemetry: {wrong}"),
+                };
+                let now = now();
+                for variant in variants {
+                    let payload = pb::Telemetry {
+                        time: now,
+                        variant: Some(variant),
+                    };
+                    let packet = heard(
+                        &radio,
+                        from,
+                        0,
+                        PortNum::TelemetryApp,
+                        payload.encode_to_vec(),
+                    );
+                    let _ = events.send(Event::Heard(packet));
+                }
+                return format!("{name} tells its telemetry: {}", given.join(" "));
+            }
             let Some(span) = words.next() else {
                 let now = now();
                 let variants = [
@@ -523,4 +547,98 @@ pub fn undo(radio: &Arc<Mutex<Radio>>, events: &broadcast::Sender<Event>, run: u
         "{nodes} nodes forgotten, {said} messages taken from the conversations, {} waypoints deleted",
         waypoints.len()
     )
+}
+
+/// Telemetry as given, `key=value` each: its device's (`battery`, 0 to 101,
+/// `voltage`, `channel_utilization`, `air_util_tx`, `uptime`) and its
+/// environment's (`temperature`, `humidity`, `pressure`), each kind only if
+/// any of its values is given.
+fn told_telemetry(given: &[&str]) -> Result<Vec<pb::telemetry::Variant>, String> {
+    let mut device = pb::DeviceMetrics::default();
+    let mut environment = pb::EnvironmentMetrics::default();
+    let (mut has_device, mut has_environment) = (false, false);
+    for word in given {
+        let (key, value) = word
+            .split_once('=')
+            .ok_or_else(|| format!("{word}: key=value"))?;
+        let number = || {
+            value
+                .parse::<f32>()
+                .map_err(|_| format!("{key}: a number, not {value}"))
+        };
+        let whole = || {
+            value
+                .parse::<u32>()
+                .map_err(|_| format!("{key}: a whole number, not {value}"))
+        };
+        match key {
+            "battery" => {
+                device.battery_level = Some(whole()?.min(101));
+                has_device = true;
+            }
+            "voltage" => {
+                device.voltage = Some(number()?);
+                has_device = true;
+            }
+            "channel_utilization" => {
+                device.channel_utilization = Some(number()?);
+                has_device = true;
+            }
+            "air_util_tx" => {
+                device.air_util_tx = Some(number()?);
+                has_device = true;
+            }
+            "uptime" => {
+                device.uptime_seconds = Some(whole()?);
+                has_device = true;
+            }
+            "temperature" => {
+                environment.temperature = Some(number()?);
+                has_environment = true;
+            }
+            "humidity" => {
+                environment.relative_humidity = Some(number()?);
+                has_environment = true;
+            }
+            "pressure" => {
+                environment.barometric_pressure = Some(number()?);
+                has_environment = true;
+            }
+            other => {
+                return Err(format!(
+                    "{other}: battery, voltage, channel_utilization, air_util_tx, uptime, temperature, humidity or pressure"
+                ));
+            }
+        }
+    }
+    let mut variants = Vec::new();
+    if has_device {
+        variants.push(pb::telemetry::Variant::DeviceMetrics(device));
+    }
+    if has_environment {
+        variants.push(pb::telemetry::Variant::EnvironmentMetrics(environment));
+    }
+    Ok(variants)
+}
+
+#[cfg(test)]
+mod given_telemetry {
+    use super::*;
+
+    #[test]
+    fn telemetry_is_told_as_given_each_kind_only_if_given() {
+        let device = told_telemetry(&["battery=42", "voltage=3.9"]).unwrap();
+        assert!(matches!(
+            device.as_slice(),
+            [pb::telemetry::Variant::DeviceMetrics(m)]
+                if m.battery_level == Some(42) && m.voltage == Some(3.9)
+        ));
+        let both = told_telemetry(&["temperature=21.5", "battery=150"]).unwrap();
+        assert_eq!(both.len(), 2);
+        assert!(
+            matches!(&both[0], pb::telemetry::Variant::DeviceMetrics(m) if m.battery_level == Some(101))
+        );
+        assert!(told_telemetry(&["colour=blue"]).is_err());
+        assert!(told_telemetry(&["battery=lots"]).is_err());
+    }
 }

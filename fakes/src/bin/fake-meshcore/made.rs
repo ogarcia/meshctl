@@ -196,7 +196,7 @@ impl Given {
                             .and_then(|pair| u8::from_str_radix(pair, 16).ok())
                     })
                     .collect::<Option<Vec<u8>>>()
-                    .filter(|bytes| bytes.len() <= 64 && given.len() % 2 == 0)
+                    .filter(|bytes| bytes.len() <= 64 && given.len().is_multiple_of(2))
                     .ok_or("out_path: up to 64 bytes, in hex")?;
                 let mut path = [0u8; 64];
                 path[..bytes.len()].copy_from_slice(&bytes);
@@ -391,17 +391,21 @@ pub fn change(
     Ok(())
 }
 
-/// Forgets a contact, and tells its clients, as the firmware does.
+/// Forgets a contact, and tells its clients, as the firmware does, given
+/// how; not, as when a client of its own forgets it behind the others'
+/// backs.
 pub fn remove(
     radio: &mut Radio,
     id: &str,
-    events: &broadcast::Sender<Event>,
+    events: Option<&broadcast::Sender<Event>>,
 ) -> Result<(), Refusal> {
     let at = find(radio, id)?;
     let key = radio.contacts.remove(at).key;
-    let mut deleted = vec![0x8f];
-    deleted.extend(key);
-    let _ = events.send(Event::Push(deleted));
+    if let Some(events) = events {
+        let mut deleted = vec![0x8f];
+        deleted.extend(key);
+        let _ = events.send(Event::Push(deleted));
+    }
     Ok(())
 }
 
@@ -442,15 +446,16 @@ mod tests {
         assert_eq!(contact["name"], "Otro");
         assert_eq!(contact["kind"], "chat");
         let _ = told.try_recv();
-        remove(&mut radio, &id, &events).unwrap();
+        remove(&mut radio, &id, Some(&events)).unwrap();
         assert!(matches!(told.try_recv(), Ok(Event::Push(push)) if push[0] == 0x8f));
         assert!(matches!(
-            remove(&mut radio, &id, &events),
+            remove(&mut radio, &id, Some(&events)),
             Err(Refusal::NotFound(_))
         ));
-        // None is special: Ana goes as any other.
+        // None is special: Ana goes as any other; quietly, nobody told.
         let ana = hex(&crate::radio::key(0x41));
-        remove(&mut radio, &ana, &events).unwrap();
+        remove(&mut radio, &ana, None).unwrap();
+        assert!(told.try_recv().is_err());
     }
 
     #[test]

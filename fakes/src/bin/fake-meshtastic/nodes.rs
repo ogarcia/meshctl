@@ -60,6 +60,19 @@ pub struct Given {
     /// The way to it a traceroute finds, node by node, by their ids; none,
     /// the nearer nodes.
     pub route: Option<Vec<String>>,
+    /// When it was last heard: so long ago, as `10m` or `3d` (a `-` before
+    /// it, or not), over `last_heard`, in seconds since the epoch; now if
+    /// neither is given.
+    pub heard: Option<String>,
+    pub last_heard: Option<u32>,
+    /// Its device's telemetry, as last heard: its battery, 0 to 101 (101,
+    /// on power), and its voltage.
+    pub battery: Option<u32>,
+    pub voltage: Option<f32>,
+    /// Its environment's telemetry, as last heard: in °C, %, hPa.
+    pub temperature: Option<f32>,
+    pub humidity: Option<f32>,
+    pub pressure: Option<f32>,
 }
 
 /// What a node is made of, field by field, as `/node/schema` says a file.
@@ -111,6 +124,13 @@ pub fn schema() -> Value {
         bulk(field("admin", "Takes the radio's key as an admin key", "boolean", json!(false))),
         bulk(choice("firmware", "Firmware", words(&["new", "old"]), "new")),
         field("status", "Status message, what it says of itself", "string", json!("")),
+        bulk(field("heard", "Last heard, so long ago, as 10m or 3d (empty, now)", "string", json!(""))),
+        field("last_heard", "Last heard, seconds since the epoch (over by heard)", "integer", Value::Null),
+        field("battery", "Battery, in percent, as last told (101, on power)", "integer", Value::Null),
+        field("voltage", "Voltage, as last told", "decimal", Value::Null),
+        field("temperature", "Temperature, in °C, as last told", "decimal", Value::Null),
+        field("humidity", "Relative humidity, in %, as last told", "decimal", Value::Null),
+        field("pressure", "Barometric pressure, in hPa, as last told", "decimal", Value::Null),
         repeated(field("route", "Route a traceroute finds, node ids in order (none, the nearer)", "string", json!([]))),
     ]})
 }
@@ -179,6 +199,31 @@ impl Given {
             Some("old") => true,
             Some(other) => return Err(format!("firmware: new or old, not {other}")),
         };
+        let last_heard = match self.heard.as_deref().map(str::trim) {
+            Some(ago) if !ago.is_empty() => {
+                let ago = meshctl_fakes::stories::duration(ago.trim_start_matches('-'))
+                    .map_err(|wrong| format!("heard: {wrong}"))?;
+                now().saturating_sub(u32::try_from(ago.as_secs()).unwrap_or(u32::MAX))
+            }
+            _ => self.last_heard.unwrap_or_else(now),
+        };
+        if self.battery.is_some_and(|battery| battery > 101) {
+            return Err("battery: 0 to 101".into());
+        }
+        let device_metrics =
+            (self.battery.is_some() || self.voltage.is_some()).then(|| pb::DeviceMetrics {
+                battery_level: self.battery,
+                voltage: self.voltage,
+                ..Default::default()
+            });
+        let environment =
+            (self.temperature.is_some() || self.humidity.is_some() || self.pressure.is_some())
+                .then(|| pb::EnvironmentMetrics {
+                    temperature: self.temperature,
+                    relative_humidity: self.humidity,
+                    barometric_pressure: self.pressure,
+                    ..Default::default()
+                });
         let info = pb::NodeInfo {
             num,
             user: Some(pb::User {
@@ -194,7 +239,8 @@ impl Given {
             }),
             position,
             snr: self.snr.unwrap_or(0.0),
-            last_heard: now(),
+            last_heard,
+            device_metrics,
             hops_away: self.hops_away,
             via_mqtt: self.via_mqtt.unwrap_or(false),
             ..Default::default()
@@ -222,6 +268,7 @@ impl Given {
             old_firmware,
             status,
             route,
+            environment,
             ..Peer::made(info)
         })
     }
@@ -255,6 +302,9 @@ pub fn shown(radio: &Radio, peer: Option<&Peer>, info: &pb::NodeInfo, origin: &s
         "lon": position.and_then(|p| degrees(p.longitude_i)),
         "alt": position.and_then(|p| p.altitude),
         "favorite": radio.favorites.contains(&info.num),
+        "last_heard": info.last_heard,
+        "battery": info.device_metrics.and_then(|m| m.battery_level),
+        "voltage": info.device_metrics.and_then(|m| m.voltage),
     });
     if let Some(peer) = peer {
         out["answers"] = peer.answers.name().into();
@@ -262,6 +312,10 @@ pub fn shown(radio: &Radio, peer: Option<&Peer>, info: &pb::NodeInfo, origin: &s
         out["admin"] = peer.admin.into();
         out["firmware"] = if peer.old_firmware { "old" } else { "new" }.into();
         out["status"] = peer.status.clone().into();
+        let environment = peer.environment.as_ref();
+        out["temperature"] = environment.and_then(|e| e.temperature).into();
+        out["humidity"] = environment.and_then(|e| e.relative_humidity).into();
+        out["pressure"] = environment.and_then(|e| e.barometric_pressure).into();
         out["route"] = peer
             .route
             .as_ref()

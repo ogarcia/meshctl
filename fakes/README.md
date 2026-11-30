@@ -194,7 +194,8 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   it marks `bulk` the fields many can be given at once. Made
   or changed, a node is heard at once: on Meshtastic saying who it is and
   where, on MeshCore advertising. Forgotten, a MeshCore radio's clients are
-  told, as the firmware tells them; a Meshtastic radio's learn of it only
+  told, as the firmware tells them, unless `?quiet=true`, as one of them
+  forgot it behind the others' backs; a Meshtastic radio's learn of it only
   when they read its nodes again, as there (`drop`).
 
 ## fake-meshtastic
@@ -252,6 +253,11 @@ firmware drops what its full queue has no room for: a QueueStatus with
 room again, it tells every client unasked, with a QueueStatus for packet
 0, as the firmware does once its queue has room; `null` gives all 16.
 
+How long each client waits between two packets of a kind can be changed,
+for a test to have one refused: `radio pace_text=5` (or `PATCH /radio`),
+seconds, `pace_reports` for a position, waypoint, alert or telemetry, and
+`pace_traceroute`; `null`, the firmware's 2, 10 and 30.
+
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
 | `chat <slot>` | Five nodes of its own talk on a channel, a message every 1.5 s, as messages come every way: one heard directly, one through a hop, one three hops of three, one two of seven, one through MQTT; when a client writes there, two react to it and the first answers. | Its nodes, and what they said. |
@@ -266,7 +272,7 @@ And its own commands, done at once, with no undo:
 | Command | What it does |
 | --- | --- |
 | `crowd <nodes>` | Many nodes heard, up to 1,000, all over Galicia, each named as people name theirs (a Galician name, a real town, an adjective in English, two of them, `Relay` after a router's) and about its town, among them, as routers where they really are, **Hércules Tower**, **Santiago Cathedral**, **Farum Finisterrae**, **Lucus Augusti**, **Ribeira Sacra**, **Millennium Bridge**, **Combarro**, **Santa Trega**, **Monte Faro**, **Cabeza de Manzaneda**, **Pena Trevinca** and **O Piornedo**, all among the first fifty: one in ten nowhere and one in twelve on the same spot as the one before; of every role and many models; directly, up to seven hops away, not known how far, or through MQTT; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
-| `telemetry [<node> [<hours> [stable\|random]]]` | The radio tells its clients its own device telemetry and how it hears the mesh, as it does now and then; or a node its own: now, device and environment, or over the last so many hours (as `24h`), every quarter of an hour as heard then, its battery and warmth by the day, `stable` (the same each time for the same node and hours, as it is if not said) or at `random`. |
+| `telemetry [<node> [<hours> [stable\|random] \| <key>=<value>…]]` | The radio tells its clients its own device telemetry and how it hears the mesh, as it does now and then; or a node its own: now, device and environment, at random or as given (`battery=42 voltage=3.9 channel_utilization=5 air_util_tx=1 uptime=3600 temperature=21.5 humidity=60 pressure=1013`, each kind only if one of its values is), or over the last so many hours (as `24h`), every quarter of an hour as heard then, its battery and warmth by the day, `stable` (the same each time for the same node and hours, as it is if not said) or at `random`. |
 | `position <node> [<lat> <lon> [<alt>]]` | A node tells where it is: where it was, or where it is said to be now, which it keeps. |
 | `waypoint <slot> <node> <lat> <lon> [options] <name> [\| <description>]` | A node shares a waypoint on a channel, its options first: `icon=🤝`, `radius=` in metres, `expire=` as `1h`, `locked` to who shared it, `notify=enter\|exit\|both`, `box=south,west,north,east`. Undone with the scenario that shared it, deleted for everyone by whoever did. |
 | `heartbeat <node> [stats]` | A Store & Forward router's heartbeat, and its statistics if asked. |
@@ -322,8 +328,16 @@ How it goes, rather than what it is set to, is changed through `PATCH
 /radio`: its battery, at a voltage it says when asked (4200 mV or more, as
 on USB; under 2000, as with none it can measure; `null`, wandering a little
 each time); how much busier it hears the channel, up to 95%, as its
-airtime says; and whether repeaters are heard passing on what it sends on a
-channel. A room's posts are said in its conversation: whoever is given posts
+airtime says; whether repeaters are heard passing on what it sends on a
+channel; and the commands it holds before answering them, its link doing
+nothing else meanwhile, as the firmware's loop takes one frame at a time,
+for a test to have later ones wait behind them (`stall`, also in its file's
+`[fake]` and as `radio stall=…`): those of a command, by the firmware's
+name or as `0x1e`, or starting with a raw prefix in hex, or both, for so
+many milliseconds, so many times or always, as
+`CMD_GET_CONTACT_BY_KEY/1e41:17000*1` in short, a comma between, or
+`[{"code": "CMD_GET_CONTACT_BY_KEY", "raw_prefix": "1e41", "ms": 17000,
+"times": 1}]`; `null`, none. A room's posts are said in its conversation: whoever is given posts
 there, sent to the radio once it is logged in.
 
 ## Its nodes
@@ -334,7 +348,11 @@ none, a radio sees its defaults; `node = []`, none at all.
 
 - **fake-meshtastic**: each node says who it is (`long_name`,
   `short_name`, `hw_model`, `role`, `unmessagable`), how it is heard
-  (`hops_away`, `via_mqtt`, `snr`, where it is) and how it behaves:
+  (`hops_away`, `via_mqtt`, `snr`, where it is, and when: `heard`, so long
+  ago, as `10m` or `3d`, or `last_heard`, in seconds since the epoch; now if
+  neither), what it last told (`battery`, `voltage`, `temperature`,
+  `humidity`, `pressure`), for a history the same each time, and how it
+  behaves:
   - `answers`, `always`, `sometimes` or `never`, as a node reached, now and
     then, or not at all: what it is asked for (who it is, where, its device
     telemetry, environment and local stats, its neighbours, traceroutes

@@ -800,7 +800,7 @@ fn forget(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
         return Err(format!("no node {picked}"));
     }
     for node in &nodes {
-        fake.remove_node(node["id"].as_str().unwrap_or_default())
+        fake.remove_node(node["id"].as_str().unwrap_or_default(), false)
             .map_err(refused)?;
     }
     Ok(format!("{} forgotten", plural(nodes.len())))

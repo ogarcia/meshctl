@@ -7,7 +7,7 @@
 //! as its PhoneAPI paces each connection (PhoneAPI.cpp,
 //! `handleToRadioPacket`).
 
-use crate::radio::{Event, ME, Radio};
+use crate::radio::{Event, ME, Paces, Radio};
 use meshctl_proto::frame::{self, FrameParser};
 use meshctl_proto::meshtastic::{
     self as pb, AdminMessage, FromRadio, MeshPacket, PortNum, ToRadio, from_radio, mesh_packet,
@@ -190,7 +190,7 @@ enum Refused {
     /// Too soon after the last on its port: a QueueStatus that says queued,
     /// then a RATE_LIMIT_EXCEEDED for it; a traceroute's with a
     /// notification too.
-    TooSoon(Option<(&'static str, pb::client_notification::NotificationType)>),
+    TooSoon(Option<(String, pb::client_notification::NotificationType)>),
     /// A traceroute to everyone over more than one hop: a notification, and
     /// a QueueStatus that says queued.
     Broadcast,
@@ -199,7 +199,7 @@ enum Refused {
 impl Pace {
     /// Whether a packet goes on, as the firmware's PhoneAPI checks it before
     /// the mesh; if it does, it is remembered.
-    fn check(&mut self, packet: &MeshPacket, port: i32) -> Result<(), Refused> {
+    fn check(&mut self, packet: &MeshPacket, port: i32, paces: Paces) -> Result<(), Refused> {
         if packet.id > 0 {
             if self.seen.contains(&packet.id) {
                 return Err(Refused::Again);
@@ -209,15 +209,18 @@ impl Pace {
                 self.seen.pop_front();
             }
         }
-        let soon = |within: u64| {
+        let soon = |within: f64| {
             self.last
                 .get(&port)
-                .is_some_and(|at| at.elapsed() < Duration::from_secs(within))
+                .is_some_and(|at| at.elapsed() < Duration::from_secs_f64(within))
         };
         match PortNum::try_from(port) {
-            Ok(PortNum::TracerouteApp) if soon(30) => {
+            Ok(PortNum::TracerouteApp) if soon(paces.traceroute) => {
                 return Err(Refused::TooSoon(Some((
-                    "TraceRoute can only be sent once every 30 seconds",
+                    format!(
+                        "TraceRoute can only be sent once every {} seconds",
+                        paces.traceroute
+                    ),
                     pb::client_notification::NotificationType::TracerouteRateLimited,
                 ))));
             }
@@ -229,8 +232,8 @@ impl Pace {
                 | PortNum::WaypointApp
                 | PortNum::AlertApp
                 | PortNum::TelemetryApp,
-            ) if soon(10) => return Err(Refused::TooSoon(None)),
-            Ok(PortNum::TextMessageApp) if soon(2) => return Err(Refused::TooSoon(None)),
+            ) if soon(paces.reports) => return Err(Refused::TooSoon(None)),
+            Ok(PortNum::TextMessageApp) if soon(paces.text) => return Err(Refused::TooSoon(None)),
             _ => {}
         }
         if matches!(
@@ -394,7 +397,8 @@ pub async fn serve(
                     // is refused, as its Router does, with a notification that
                     // says how long, a QueueStatus with its error, and the
                     // error for it; what is for itself is not.
-                    let paced = pace.check(&packet, data.portnum);
+                    let paces = radio.lock().unwrap().metrics.paces;
+                    let paced = pace.check(&packet, data.portnum, paces);
                     let (spent, free) = {
                         let radio = radio.lock().unwrap();
                         (radio.metrics.silent_minutes, radio.metrics.queue_free)
@@ -529,7 +533,7 @@ pub async fn serve(
                                 format!("port {} sent too soon: refused", data.portnum),
                             );
                             if let Some((message, kind)) = told {
-                                send(&mut writer, warning(&packet, message, kind)).await?;
+                                send(&mut writer, warning(&packet, &message, kind)).await?;
                             }
                             send(&mut writer, queued(&packet, free_now)).await?;
                             let _ = sender.send(Event::Heard(refusal(
@@ -670,44 +674,50 @@ mod tests {
         }
     }
 
+    impl Pace {
+        fn check_firmwares(&mut self, packet: &MeshPacket, port: i32) -> Result<(), Refused> {
+            self.check(packet, port, Paces::default())
+        }
+    }
+
     #[test]
     fn a_packet_sent_again_is_dropped() {
         let mut pace = Pace::default();
         let port = PortNum::PrivateApp as i32;
-        assert!(pace.check(&packet(7, 1, 3), port).is_ok());
+        assert!(pace.check_firmwares(&packet(7, 1, 3), port).is_ok());
         assert!(matches!(
-            pace.check(&packet(7, 1, 3), port),
+            pace.check_firmwares(&packet(7, 1, 3), port),
             Err(Refused::Again)
         ));
         // No id, nothing to tell apart.
-        assert!(pace.check(&packet(0, 1, 3), port).is_ok());
-        assert!(pace.check(&packet(0, 1, 3), port).is_ok());
+        assert!(pace.check_firmwares(&packet(0, 1, 3), port).is_ok());
+        assert!(pace.check_firmwares(&packet(0, 1, 3), port).is_ok());
     }
 
     #[test]
     fn each_port_is_paced_as_the_firmware_paces_it() {
         let mut pace = Pace::default();
         let text = PortNum::TextMessageApp as i32;
-        assert!(pace.check(&packet(1, 1, 3), text).is_ok());
+        assert!(pace.check_firmwares(&packet(1, 1, 3), text).is_ok());
         assert!(matches!(
-            pace.check(&packet(2, 1, 3), text),
+            pace.check_firmwares(&packet(2, 1, 3), text),
             Err(Refused::TooSoon(None))
         ));
         let alert = PortNum::AlertApp as i32;
-        assert!(pace.check(&packet(3, 1, 3), alert).is_ok());
+        assert!(pace.check_firmwares(&packet(3, 1, 3), alert).is_ok());
         assert!(matches!(
-            pace.check(&packet(4, 1, 3), alert),
+            pace.check_firmwares(&packet(4, 1, 3), alert),
             Err(Refused::TooSoon(None))
         ));
         let trace = PortNum::TracerouteApp as i32;
-        assert!(pace.check(&packet(5, 1, 3), trace).is_ok());
+        assert!(pace.check_firmwares(&packet(5, 1, 3), trace).is_ok());
         assert!(matches!(
-            pace.check(&packet(6, 1, 3), trace),
+            pace.check_firmwares(&packet(6, 1, 3), trace),
             Err(Refused::TooSoon(Some(_)))
         ));
         // Another port, its own pace.
         assert!(
-            pace.check(&packet(8, 1, 3), PortNum::PositionApp as i32)
+            pace.check_firmwares(&packet(8, 1, 3), PortNum::PositionApp as i32)
                 .is_ok()
         );
     }
@@ -717,10 +727,10 @@ mod tests {
         let mut pace = Pace::default();
         let trace = PortNum::TracerouteApp as i32;
         assert!(matches!(
-            pace.check(&packet(1, u32::MAX, 3), trace),
+            pace.check_firmwares(&packet(1, u32::MAX, 3), trace),
             Err(Refused::Broadcast)
         ));
         // To its neighbours alone, it goes.
-        assert!(pace.check(&packet(2, u32::MAX, 0), trace).is_ok());
+        assert!(pace.check_firmwares(&packet(2, u32::MAX, 0), trace).is_ok());
     }
 }

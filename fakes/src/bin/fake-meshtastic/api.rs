@@ -216,6 +216,9 @@ impl Fake for Api {
             "air_util_tx": hundredths(radio.metrics.air),
             "duty_cycle_wait": radio.metrics.silent_minutes,
             "tx_queue_free": radio.metrics.queue_free,
+            "pace_text": radio.metrics.paces.text,
+            "pace_reports": radio.metrics.paces.reports,
+            "pace_traceroute": radio.metrics.paces.traceroute,
         })
     }
 
@@ -234,6 +237,15 @@ impl Fake for Api {
             {"key": "tx_queue_free", "label": "Slots free in its queue to the air", "type": "integer",
              "min": 0, "max": 16, "default": null, "secret": false, "repeated": false,
              "help": "each packet for the mesh takes one, and none comes back until changed; at 0, what it sends to the mesh is refused as with its queue full; null, all 16 free, as always"},
+            {"key": "pace_text", "label": "Seconds between a client's texts", "type": "decimal",
+             "min": 0, "max": 600, "default": 2, "secret": false, "repeated": false,
+             "help": "one sooner is refused, as the firmware paces each client; null, its 2"},
+            {"key": "pace_reports", "label": "Seconds between a client's positions, waypoints, alerts or telemetry", "type": "decimal",
+             "min": 0, "max": 600, "default": 10, "secret": false, "repeated": false,
+             "help": "each kind on its own; null, the firmware's 10"},
+            {"key": "pace_traceroute", "label": "Seconds between a client's traceroutes", "type": "decimal",
+             "min": 0, "max": 600, "default": 30, "secret": false, "repeated": false,
+             "help": "null, the firmware's 30"},
         ]})
     }
 
@@ -248,6 +260,9 @@ impl Fake for Api {
                 "air_util_tx",
                 "duty_cycle_wait",
                 "tx_queue_free",
+                "pace_text",
+                "pace_reports",
+                "pace_traceroute",
             ]
             .contains(&k.as_str())
         }) {
@@ -298,7 +313,26 @@ impl Fake for Api {
                     .ok_or("tx_queue_free: slots, 0 to 16, or null")?,
             )),
         };
+        let firmwares = crate::radio::Paces::default();
+        let pace = |key: &str, firmwares: f64| -> Result<Option<f64>, String> {
+            match given.get(key) {
+                None => Ok(None),
+                Some(Value::Null) => Ok(Some(firmwares)),
+                Some(value) => value
+                    .as_f64()
+                    .filter(|s| (0.0..=600.0).contains(s))
+                    .map(Some)
+                    .ok_or(format!("{key}: seconds, 0 to 600, or null")),
+            }
+        };
+        let text = pace("pace_text", firmwares.text)?;
+        let reports = pace("pace_reports", firmwares.reports)?;
+        let traceroute = pace("pace_traceroute", firmwares.traceroute)?;
         let mut radio = self.radio();
+        let paces = &mut radio.metrics.paces;
+        paces.text = text.unwrap_or(paces.text);
+        paces.reports = reports.unwrap_or(paces.reports);
+        paces.traceroute = traceroute.unwrap_or(paces.traceroute);
         if let Some(wait) = wait {
             radio.metrics.silent_minutes = wait;
         }
@@ -406,7 +440,7 @@ impl Fake for Api {
         crate::nodes::change(&mut self.radio(), num, &given, &self.events)
     }
 
-    fn remove_node(&self, id: &str) -> Result<(), Refusal> {
+    fn remove_node(&self, id: &str, _quiet: bool) -> Result<(), Refusal> {
         let num =
             crate::nodes::number(id).ok_or_else(|| Refusal::NotFound(format!("no node {id}")))?;
         crate::nodes::remove(&mut self.radio(), num)

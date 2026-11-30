@@ -127,6 +127,19 @@ const REPLIES: &[(u8, &str)] = &[
     (0x90, "PUSH_CODE_CONTACTS_FULL"),
 ];
 
+/// A command's name, as the firmware gives it, or its number in hex.
+pub fn command_name(code: u8) -> String {
+    named(COMMANDS, &[code])
+}
+
+/// A command's code, by the firmware's name for it.
+pub fn command_code(name: &str) -> Option<u8> {
+    COMMANDS
+        .iter()
+        .find(|(_, n)| *n == name)
+        .map(|(code, _)| *code)
+}
+
 /// A frame's name, by its first byte, from a table; its number in hex if
 /// the table has none.
 fn named(table: &[(u8, &str)], payload: &[u8]) -> String {
@@ -229,6 +242,12 @@ pub async fn serve(
                             "{} asked for",
                             named(COMMANDS, &command)
                         );
+                    }
+                    // Held, as a stall says, nothing else done meanwhile.
+                    let held = radio.lock().unwrap().stall_for(&command);
+                    if let Some(ms) = held {
+                        meshctl_fakes::say!("{} held {ms} ms", named(COMMANDS, &command));
+                        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
                     }
                     // GET_CONTACTS: begun here, refused while one is.
                     let answers = if command.first() == Some(&0x04) {

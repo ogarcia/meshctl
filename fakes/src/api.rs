@@ -85,8 +85,8 @@ pub trait Fake: Send + Sync + 'static {
     fn add_node(&self, given: Value, run: Option<u32>) -> Result<String, String>;
     /// Has a node be as given.
     fn change_node(&self, id: &str, given: Value) -> Result<(), Refusal>;
-    /// Forgets a node.
-    fn remove_node(&self, id: &str) -> Result<(), Refusal>;
+    /// Forgets a node; `quiet`, its clients not told, where they would be.
+    fn remove_node(&self, id: &str, quiet: bool) -> Result<(), Refusal>;
     /// Its conversations, the latest first, each with its last message.
     fn chats(&self) -> Vec<Value>;
     /// A conversation, with its messages.
@@ -828,19 +828,32 @@ pub fn change_some(fake: &dyn Fake, id: &str, given: Map<String, Value>) -> Resu
     fake.change_node(id, Value::Object(whole))
 }
 
+/// How a node is forgotten.
+#[derive(Deserialize, IntoParams)]
+struct Forgetting {
+    /// Its clients not told, on MeshCore: as forgotten by a client behind
+    /// the others' backs.
+    #[serde(default)]
+    quiet: bool,
+}
+
 /// Forgets a node
 ///
-/// On MeshCore, its clients are told, as the firmware tells them; on
-/// Meshtastic, as there, they learn of it only when they read the radio's
-/// nodes again (`drop`).
+/// On MeshCore, its clients are told, as the firmware tells them, unless
+/// `quiet`; on Meshtastic, as there, they learn of it only when they read
+/// the radio's nodes again (`drop`).
 #[utoipa::path(delete, path = "/nodes/{id}", tag = "nodes",
-    params(("id" = String, Path, description = "Its id, as `/nodes` says it")),
+    params(("id" = String, Path, description = "Its id, as `/nodes` says it"), Forgetting),
     responses(
         (status = 204, description = "Forgotten"),
         (status = 404, description = "No such node", body = Error),
     ))]
-async fn remove_node(State(fake): State<Shared>, Path(id): Path<String>) -> Response {
-    match fake.remove_node(&id) {
+async fn remove_node(
+    State(fake): State<Shared>,
+    Path(id): Path<String>,
+    Query(forgetting): Query<Forgetting>,
+) -> Response {
+    match fake.remove_node(&id, forgetting.quiet) {
         Ok(()) => {
             crate::tell!(
                 StateChanged,

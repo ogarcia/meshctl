@@ -97,6 +97,30 @@ pub struct Metrics {
     /// taking one, none coming back until changed; none while it is not
     /// held so, all of its 16 free.
     pub queue_free: Option<u32>,
+    /// How long each client waits between two packets of a kind, as its
+    /// firmware paces them; the firmware's unless changed, for a test to
+    /// have one refused.
+    pub paces: Paces,
+}
+
+/// How long a client waits between two of a kind, in seconds, as the
+/// firmware's PhoneAPI has it: a text; a position, waypoint, alert or
+/// telemetry; a traceroute.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Paces {
+    pub text: f64,
+    pub reports: f64,
+    pub traceroute: f64,
+}
+
+impl Default for Paces {
+    fn default() -> Self {
+        Self {
+            text: 2.0,
+            reports: 10.0,
+            traceroute: 30.0,
+        }
+    }
 }
 
 impl Metrics {
@@ -256,6 +280,7 @@ impl Radio {
                 air: 0.8,
                 silent_minutes: None,
                 queue_free: None,
+                paces: Paces::default(),
             },
         }
     }

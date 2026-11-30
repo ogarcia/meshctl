@@ -146,6 +146,9 @@ pub struct Radio {
     pub said: std::collections::HashMap<u8, (String, String, u32)>,
     /// Whether repeaters are heard passing on what is sent on a channel.
     pub echoes: bool,
+    /// The commands it holds before answering, for a test to have later
+    /// ones wait behind them.
+    pub stalls: Vec<Stall>,
     /// Its clock, as an offset from the host's: it goes only forward.
     pub clock_offset: i64,
     /// When it started, for its uptime.
@@ -179,6 +182,132 @@ pub struct Radio {
 }
 
 /// A key told apart by its first byte, the rest made up from it.
+/// A command the radio holds before answering it, its link doing nothing
+/// meanwhile, as the firmware's loop takes one frame at a time: those of a
+/// code, or starting so, or both; for so long; so many times, or always.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stall {
+    pub code: Option<u8>,
+    pub raw_prefix: Vec<u8>,
+    pub ms: u64,
+    pub times: Option<u32>,
+}
+
+/// A stall as given: its `code` by the firmware's name or its number, its
+/// `raw_prefix` in hex, the code among it.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StallGiven {
+    pub code: Option<CodeGiven>,
+    pub raw_prefix: Option<String>,
+    pub ms: u64,
+    pub times: Option<u32>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(untagged)]
+pub enum CodeGiven {
+    Number(u8),
+    Name(String),
+}
+
+impl StallGiven {
+    /// Stalls in short, as a command line has them, a comma between:
+    /// `CMD_GET_CONTACT_BY_KEY/1e41:17000*1`, what it holds (a command by
+    /// name or as 0x1e, a raw prefix in hex, or both, a `/` between), for how
+    /// many milliseconds, and how many times (none, always).
+    pub fn compact(text: &str) -> Result<Vec<Self>, String> {
+        text.split(',')
+            .map(str::trim)
+            .filter(|one| !one.is_empty())
+            .map(|one| {
+                let usage = || format!("stall: {one}, as CMD_…/hex:ms*times");
+                let (what, rest) = one.rsplit_once(':').ok_or_else(usage)?;
+                let (ms, times) = match rest.split_once('*') {
+                    Some((ms, times)) => (ms, Some(times.parse().map_err(|_| usage())?)),
+                    None => (rest, None),
+                };
+                let ms = ms.parse().map_err(|_| usage())?;
+                let (code, raw_prefix) = match what.split_once('/') {
+                    Some((code, raw)) => (Some(code), Some(raw)),
+                    None if what.starts_with("CMD_") || what.starts_with("0x") => {
+                        (Some(what), None)
+                    }
+                    None => (None, Some(what)),
+                };
+                let code = code
+                    .map(|code| match code.strip_prefix("0x") {
+                        Some(hex) => u8::from_str_radix(hex, 16)
+                            .map(CodeGiven::Number)
+                            .map_err(|_| usage()),
+                        None => Ok(CodeGiven::Name(code.to_owned())),
+                    })
+                    .transpose()?;
+                Ok(Self {
+                    code,
+                    raw_prefix: raw_prefix.map(str::to_owned),
+                    ms,
+                    times,
+                })
+            })
+            .collect()
+    }
+
+    /// The stall it says, or what is wrong with it.
+    pub fn stall(&self) -> Result<Stall, String> {
+        let code = match &self.code {
+            None => None,
+            Some(CodeGiven::Number(code)) => Some(*code),
+            Some(CodeGiven::Name(name)) => Some(
+                crate::link::command_code(name)
+                    .ok_or_else(|| format!("stall: no command {name}"))?,
+            ),
+        };
+        let raw = self.raw_prefix.as_deref().unwrap_or("").trim();
+        let raw_prefix = (0..raw.len())
+            .step_by(2)
+            .map(|i| {
+                raw.get(i..i + 2)
+                    .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+            })
+            .collect::<Option<Vec<u8>>>()
+            .filter(|_| raw.len().is_multiple_of(2))
+            .ok_or("stall: raw_prefix, in hex")?;
+        if code.is_none() && raw_prefix.is_empty() {
+            return Err("stall: a code, a raw_prefix, or both".into());
+        }
+        if self.ms > 600_000 {
+            return Err("stall: ms, up to 600000".into());
+        }
+        Ok(Stall {
+            code,
+            raw_prefix,
+            ms: self.ms,
+            times: self.times,
+        })
+    }
+}
+
+impl Radio {
+    /// How long to hold a command, if a stall takes it: the first that
+    /// does, one of its times spent, gone once they all are.
+    pub fn stall_for(&mut self, command: &[u8]) -> Option<u64> {
+        let at = self.stalls.iter().position(|stall| {
+            stall.code.is_none_or(|code| command.first() == Some(&code))
+                && command.starts_with(&stall.raw_prefix)
+        })?;
+        let stall = &mut self.stalls[at];
+        let ms = stall.ms;
+        if let Some(times) = stall.times.as_mut() {
+            *times = times.saturating_sub(1);
+            if *times == 0 {
+                self.stalls.remove(at);
+            }
+        }
+        Some(ms)
+    }
+}
+
 /// A contact's path length byte when none is known, the firmware's
 /// OUT_PATH_UNKNOWN: messages to it flood.
 pub const NO_PATH: u8 = 0xff;
@@ -298,6 +427,7 @@ impl Radio {
             send_scope: None,
             said: std::collections::HashMap::new(),
             echoes: true,
+            stalls: Vec::new(),
             clock_offset: -3600,
             started: at,
             busy: (0, at, 0),
@@ -366,4 +496,84 @@ fn defaults(
     let torre = contact(0x55, 2, Some(0), "Tower repeater", 43_386_000, -8_406_000);
     let sensor = contact(0x54, 4, None, "Lighthouse sensor", 43_385_800, -8_406_400);
     vec![ana, monte, room, torre, sensor]
+}
+
+#[cfg(test)]
+mod stalls {
+    use super::*;
+
+    fn given(json: serde_json::Value) -> Result<Stall, String> {
+        serde_json::from_value::<StallGiven>(json)
+            .map_err(|error| error.to_string())?
+            .stall()
+    }
+
+    #[test]
+    fn a_stall_holds_what_it_names_so_many_times() {
+        let mut radio = Radio::new();
+        radio.stalls = vec![
+            given(serde_json::json!({"code": "CMD_GET_CONTACT_BY_KEY", "raw_prefix": "1e41", "ms": 1500, "times": 1}))
+                .unwrap(),
+            given(serde_json::json!({"code": 0x16, "ms": 10})).unwrap(),
+        ];
+        // Another contact's lookup: not this one's.
+        assert_eq!(radio.stall_for(&[0x1e, 0x52, 0x59]), None);
+        assert_eq!(radio.stall_for(&[0x1e, 0x41, 0x48]), Some(1500));
+        // Its one time spent: gone.
+        assert_eq!(radio.stall_for(&[0x1e, 0x41, 0x48]), None);
+        // With no times, always.
+        assert_eq!(radio.stall_for(&[0x16, 0x03]), Some(10));
+        assert_eq!(radio.stall_for(&[0x16, 0x03]), Some(10));
+    }
+
+    #[test]
+    fn stalls_are_given_in_short_as_a_command_line_has_them() {
+        let short = StallGiven::compact("CMD_GET_CONTACT_BY_KEY/1e41:17000*1, 0x16:5, 1e52:10")
+            .unwrap()
+            .iter()
+            .map(StallGiven::stall)
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            short[0],
+            Stall {
+                code: Some(0x1e),
+                raw_prefix: vec![0x1e, 0x41],
+                ms: 17_000,
+                times: Some(1)
+            }
+        );
+        assert_eq!(
+            short[1],
+            Stall {
+                code: Some(0x16),
+                raw_prefix: Vec::new(),
+                ms: 5,
+                times: None
+            }
+        );
+        assert_eq!(
+            short[2],
+            Stall {
+                code: None,
+                raw_prefix: vec![0x1e, 0x52],
+                ms: 10,
+                times: None
+            }
+        );
+        assert!(StallGiven::compact("CMD_DEVICE_QUERY").is_err());
+    }
+
+    #[test]
+    fn a_stall_names_something_to_hold() {
+        assert!(given(serde_json::json!({"ms": 10})).is_err());
+        assert!(given(serde_json::json!({"code": "CMD_NOTHING", "ms": 10})).is_err());
+        assert!(given(serde_json::json!({"raw_prefix": "1e4", "ms": 10})).is_err());
+        assert_eq!(
+            given(serde_json::json!({"raw_prefix": "1E41", "ms": 10}))
+                .unwrap()
+                .raw_prefix,
+            vec![0x1e, 0x41]
+        );
+    }
 }

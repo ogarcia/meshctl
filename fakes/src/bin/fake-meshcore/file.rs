@@ -129,6 +129,10 @@ pub struct Fake {
     /// an action, as the API takes it, `action` its name.
     #[serde(default)]
     pub start: Vec<toml::Table>,
+    /// Commands held before they are answered, as `PATCH /radio`'s
+    /// `stall` takes them.
+    #[serde(default)]
+    pub stall: Vec<crate::radio::StallGiven>,
     /// A directory of scenarios as files, each a TOML, besides those it
     /// brings; where this file is, if not whole.
     pub scenarios: Option<std::path::PathBuf>,
@@ -215,6 +219,12 @@ impl NodeFile {
         if let Some(battery) = self.fake.battery {
             radio.battery_mv = Some(battery);
         }
+        radio.stalls = self
+            .fake
+            .stall
+            .iter()
+            .map(crate::radio::StallGiven::stall)
+            .collect::<Result<_, _>>()?;
         if let Some(model) = &self.fake.model {
             radio.model.clone_from(model);
         }
