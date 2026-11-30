@@ -42,6 +42,10 @@ pub trait Fake: Send + Sync + 'static {
     fn act(&self, line: &str, run: u32) -> String;
     /// Undoes what a run brought, as far as it is still there; what it did.
     fn undo(&self, run: u32) -> String;
+    /// Has it be as it starts empty, but for its own settings and channels:
+    /// no nodes, no conversations, how it goes as by default; its clients'
+    /// links dropped to read it anew. What it did, in words.
+    fn reset(&self) -> String;
     /// The node it is, in its file's shape; its secrets left out unless
     /// asked for.
     fn node(&self, secrets: bool) -> Value;

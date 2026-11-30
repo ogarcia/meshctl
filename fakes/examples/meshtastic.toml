@@ -78,18 +78,22 @@ firmware = "2.7.15.fake"
 # scenario, as the API takes it (`scenario` its name, the rest what it is
 # given), or a command, as the command line takes it (`do` and the line).
 # What only tells clients, as a message heard, goes nowhere then.
-[[fake.start]]
-do = "crowd 50"
+# Those of the `lab` scenario, four nodes around A Coruña:
+# [[fake.start]]
+# scenario = "lab"
+# A crowd of nodes all over, for a map and lists with life in them:
+# [[fake.start]]
+# do = "crowd 50"
 
-# The nodes it sees, each with how it behaves; left out, a neighbour and a
-# repeater; `node = []`, none. None is special: what answers when asked,
-# what takes the radio's key to be administered, is each node's own.
+# The nodes it sees, each with how it behaves; left out, none, as it starts
+# empty. None is special: what answers when asked, what takes the radio's
+# key to be administered, is each node's own.
 [[fake.node]]
 id = "!0badcafe"
 long_name = "Lab neighbour"
 short_name = "NBR"
 hw_model = "WISMESH_TAG"
-role = "ROUTER"
+role = "CLIENT"
 hops_away = 0
 snr = 7.5
 # always, sometimes or never: as reached, or not.
@@ -101,7 +105,7 @@ id = "!0dec0de5"
 long_name = "Hill repeater"
 short_name = "HILL"
 hw_model = "RAK4631"
-role = "ROUTER"
+role = "REPEATER"
 unmessagable = true
 hops_away = 2
 lat = 43.389

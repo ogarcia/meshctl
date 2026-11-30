@@ -213,10 +213,11 @@ cd meshctl-fakes-*/
                    alt="La línea de órdenes con say #0 as escrito, y encima los nodos como los que se podría decir, cada uno con su id." />
               <figcaption>Un nodo con el que hablar, sugerido entre los que ve.</figcaption>
             </figure>
-            <pre><code>run chat 1                         un escenario, en el canal 1
-say #1 as NBR hello, everyone      un nodo dice algo en un canal
-say #1 as NBR at=-3d long ago      …oído hace tres días
-react #1 👍 as NBR                 …y reacciona al último mensaje
+            <pre><code>run lab                            los nodos del laboratorio, por A Coruña
+run chat 1                         un escenario, en el canal 1
+say #1 as OSCR hello, everyone     un nodo dice algo en un canal
+say #1 as OSCR at=-3d long ago     …oído hace tres días
+react #1 👍 as OSCR                …y reacciona al último mensaje
 node Ana* answers=always           nodos elegidos por nombre, cambiados
 node add long_name=Ana hops_away=1
 radio pos 43.36 -8.41              dónde está la radio
@@ -329,7 +330,7 @@ listen = "0.0.0.0"
 scenarios = "scenarios"
 
 [[fake.start]]
-do = "crowd 50"
+scenario = "lab"
 
 [[fake.node]]
 long_name = "Lab neighbour"

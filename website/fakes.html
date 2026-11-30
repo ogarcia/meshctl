@@ -213,10 +213,11 @@ cd meshctl-fakes-*/
                    alt="The command line with say #0 as typed, and the nodes it could be said as listed above it, each with its id." />
               <figcaption>A node to speak as, suggested from those it sees.</figcaption>
             </figure>
-            <pre><code>run chat 1                         a scenario, on channel 1
-say #1 as NBR hello, everyone      a node says something on a channel
-say #1 as NBR at=-3d long ago      …heard three days ago
-react #1 👍 as NBR                 …and reacts to the last message
+            <pre><code>run lab                            the lab's nodes, around A Coruña
+run chat 1                         a scenario, on channel 1
+say #1 as OSCR hello, everyone     a node says something on a channel
+say #1 as OSCR at=-3d long ago     …heard three days ago
+react #1 👍 as OSCR                …and reacts to the last message
 node Ana* answers=always           nodes picked by name, changed
 node add long_name=Ana hops_away=1
 radio pos 43.36 -8.41              where the radio is
@@ -328,7 +329,7 @@ listen = "0.0.0.0"
 scenarios = "scenarios"
 
 [[fake.start]]
-do = "crowd 50"
+scenario = "lab"
 
 [[fake.node]]
 long_name = "Lab neighbour"

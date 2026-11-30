@@ -1,0 +1,62 @@
+# The nodes a radio around A Coruña hears, one of each role most seen: what
+# to have a radio with life in it, from empty.
+name = "lab"
+help = "Four nodes around A Coruña, one of each role most seen: Óscar Pastoriza, a client heard directly, who answers and takes the radio's key; Hércules Tower, a repeater heard directly, which reads no messages and answers nothing; Cristina A Coruña, a base a hop away; and Agustín Laracha, a muted client two hops away."
+undo = "its four nodes"
+
+# A neighbour, by the Quinto Pino in Pastoriza, Arteixo: answers what it is
+# asked, and takes the radio's key as an admin key.
+[[node]]
+as = "oscar"
+id = "!0badcafe"
+long_name = "Óscar Pastoriza"
+short_name = "OSCR"
+hw_model = "HELTEC_V3"
+role = "CLIENT"
+hops_away = 0
+snr = 7.5
+lat = 43.3118
+lon = -8.4985
+admin = true
+
+# The repeater on the Tower of Hercules: reads no messages, answers nothing.
+[[node]]
+as = "tower"
+id = "!0dec0de5"
+long_name = "Hércules Tower"
+short_name = "HERC"
+hw_model = "RAK4631"
+role = "REPEATER"
+unmessagable = true
+answers = "never"
+hops_away = 0
+snr = 3.25
+lat = 43.3859
+lon = -8.4065
+alt = 57
+
+# A base in A Coruña, in Elviña, away from the tower.
+[[node]]
+as = "cristina"
+id = "!0c0a1c0a"
+long_name = "Cristina A Coruña"
+short_name = "CRIS"
+hw_model = "STATION_G2"
+role = "CLIENT_BASE"
+hops_away = 1
+snr = 2.5
+lat = 43.3330
+lon = -8.4107
+
+# Further away, in A Laracha: a client that repeats nothing.
+[[node]]
+as = "agustin"
+id = "!0a6a1a7a"
+long_name = "Agustín Laracha"
+short_name = "AGUS"
+hw_model = "T_ECHO"
+role = "CLIENT_MUTE"
+hops_away = 2
+snr = -6.0
+lat = 43.2510
+lon = -8.5848

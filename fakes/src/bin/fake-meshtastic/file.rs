@@ -84,8 +84,8 @@ pub struct Fake {
     /// A directory of scenarios as files, each a TOML, besides those it
     /// brings; where this file is, if not whole.
     pub scenarios: Option<std::path::PathBuf>,
-    /// The nodes it sees, `[[fake.node]]` each, in place of those it sees
-    /// when told none; `node = []`, none.
+    /// The nodes it sees, `[[fake.node]]` each; none if left out, as it
+    /// starts empty (the `lab` scenario brings a few).
     pub node: Option<Vec<crate::nodes::Given>>,
 }
 
@@ -507,10 +507,8 @@ firmware = "2.7.15"
             &file.fake.start,
         )
         .unwrap();
-        assert_eq!(start.len(), 1);
-        assert!(
-            matches!(&start[0], meshctl_fakes::scenarios::Start::Do(line) if line.starts_with("crowd "))
-        );
+        // Nothing done as it starts: its crowd and `lab` left commented.
+        assert!(start.is_empty());
         assert_eq!(radio.owner.short_name, "LAB1");
         assert_eq!(radio.nodes.len(), 2);
         assert!(radio.nodes[0].admin);

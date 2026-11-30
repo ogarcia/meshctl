@@ -521,7 +521,6 @@ pub fn remove(radio: &mut Radio, num: u32) -> Result<(), Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::radio::NEIGHBOUR;
 
     #[test]
     fn a_node_is_made_changed_and_forgotten() {
@@ -563,8 +562,8 @@ mod tests {
         remove(&mut radio, num).unwrap();
         assert!(all(&radio).iter().all(|n| n["num"] != num));
         assert!(matches!(remove(&mut radio, num), Err(Refusal::NotFound(_))));
-        // None is special: the default neighbour goes as any other.
-        remove(&mut radio, NEIGHBOUR).unwrap();
+        // It starts with none.
+        assert!(Radio::new().nodes.is_empty());
     }
 
     #[test]

@@ -176,6 +176,10 @@ pub const STORIES: &[(&str, &str)] = &[
         "storeforward.toml",
         include_str!("../../../scenarios/meshtastic/storeforward.toml"),
     ),
+    (
+        "lab.toml",
+        include_str!("../../../scenarios/meshtastic/lab.toml"),
+    ),
 ];
 
 #[cfg(test)]

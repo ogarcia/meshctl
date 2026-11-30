@@ -103,13 +103,16 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   `via=REP1,REP2`, the repeaters it is heard passing through), `reply #1 as HOP1 I read you` and `react #1 👍 as HOP1` (to the
   last message there); `node` for
   the nodes it sees: `node Ana* answers=always` (only the fields given, as
-  `PATCH /nodes/{id}`; `route=NBR,HILL` by their names), `node add
+  `PATCH /nodes/{id}`; `route=OSCR,HERC` by their names), `node add
   long_name=Ana short_name=ANA`, `node forget origin:crowd`, `node list
   role:ROUTER`; `radio` for the node it is: `radio name "New node" NN`,
   `radio pos 43.36 -8.41 [alt]`, `radio battery=55` (how it goes, as
   `/radio/schema` says; `null`, left to wander) or `radio
   config.lora.hopLimit=5` (any of its file, by its path), the two mixed if
-  wished; `clear #1`, `undo [run]` and `help`. Nodes are picked by id, short name or name, a glob (`Ana*`), a
+  wished; `clear #1`, `undo [run]`, `reset` (empty again, as it starts, but
+  for its own settings and channels: every scenario undone, every node and
+  conversation forgotten, how it goes as by default, its clients dropped
+  to read it anew) and `help`. Nodes are picked by id, short name or name, a glob (`Ana*`), a
   `field:value` or `*`; a value is JSON if it reads as such, the word if
   not; what has spaces goes in quotes. It answers what it did, or why
   not. `GET /commands` says every command, with what it takes or lines
@@ -219,10 +222,8 @@ packets heard then: where each is, its device's telemetry, its
 environment's, and its status, in that order, each with an id that changes
 only with what it says.
 
-Told no nodes, it sees two: **Fake neighbour** (`NBR`, `!0badcafe`), a
-router heard directly, which answers and takes the radio's key; and **Fake
-repeater** (`RPT`, `!0dec0de5`), two hops away, which reads no messages and
-answers nothing. Neither is special (see [Its nodes](#its-nodes)).
+It starts seeing no nodes, as its file gives none: `lab` brings a few,
+one of each role most seen (see [Its nodes](#its-nodes)).
 
 As the firmware does, each client is paced on its own, for as long as it is
 connected: a position, waypoint, alert or telemetry within 10 seconds of
@@ -266,6 +267,7 @@ seconds, `pace_reports` for a position, waypoint, alert or telemetry, and
 | `waypoints <slot>` | Two nodes of its own share three waypoints on a channel, as the apps share them: one open to all, fenced by a circle; one locked to who shared it, fenced by a box; one that expires in an hour. | Its waypoints, deleted for everyone by whoever shared them; its nodes. |
 | `history <hours>` | A weather station of its own, its telemetry and signal over the last so many hours, as heard then, for charts to show: the same each time for the same hours. | Its node. |
 | `storeforward` | A Store & Forward router of its own: its heartbeat and its statistics, then its heartbeat every 15 minutes, as long as it is set up. | Its node. |
+| `lab` | Four nodes around A Coruña, one of each role most seen: **Óscar Pastoriza** (`OSCR`, `!0badcafe`), a client heard directly, by the Quinto Pino in Pastoriza, who answers and takes the radio's key; **Hércules Tower** (`HERC`, `!0dec0de5`), a repeater heard directly, which reads no messages and answers nothing; **Cristina A Coruña** (`CRIS`), a base in Elviña a hop away; and **Agustín Laracha** (`AGUS`), a muted client two hops away. | Its nodes. |
 
 And its own commands, done at once, with no undo:
 
@@ -306,14 +308,13 @@ flood scope are kept as the firmware keeps them. It has a GPS, off at first:
 on, it says it is at the Tower of Hercules, whatever it was told, until it
 is off again.
 
-Told no contacts, it keeps five, around A Coruña: **Ana**, a companion;
-**Hill repeater** and **Tower repeater**, repeaters; **Coruña room**, a
-room with posts of its own, `room` its guests' password; and **Lighthouse
-sensor**, a sensor. None is special (see [Its nodes](#its-nodes)).
+It starts keeping no contacts, as its file gives none: `lab` brings a few,
+one of each kind (see [Its nodes](#its-nodes)).
 
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
 | `chat <slot>` | Four people talk on a channel, a message every 1.5 s, as MeshCore clients write, `NAME: text`, heard passing through repeaters; one reacts to another, and when a client writes there, one answers it. | What they said. |
+| `lab` | Five contacts around A Coruña, one of each kind: **Cristina A Coruña**, a companion heard directly; **Hércules Tower**, a repeater heard directly; **Punta Nariga Lighthouse**, a repeater a hop away through the tower, its clock far behind and regions of its own; **Coruña room**, a room a hop away through the tower, with posts of its own, `room` its guests' password; and **Farum Finisterrae**, a sensor two hops away, through the tower and Punta Nariga. | Its contacts, and the room's posts. |
 
 And its own commands, done at once, with no undo:
 
@@ -344,7 +345,8 @@ there, sent to the radio once it is logged in.
 
 The nodes a radio sees, in its file's `[[fake.node]]` and through the API,
 are ordinary: none is special, and each behaves as it is set to. Told
-none, a radio sees its defaults; `node = []`, none at all.
+none, a radio sees none, as it starts empty; the `lab` scenario brings a
+few.
 
 - **fake-meshtastic**: each node says who it is (`long_name`,
   `short_name`, `hw_model`, `role`, `unmessagable`), how it is heard
@@ -377,8 +379,9 @@ none, a radio sees its defaults; `node = []`, none at all.
   bytes in hex), where it is, `favorite` (or all its `flags`), when it
   changed and advertised (`last_modified`, `last_advert`, now if not
   given), and how it behaves, as its
-  kind has it: a **companion** acknowledges direct messages and now and
-  then answers; a **room** takes its `admin_password` and its
+  kind has it: a **companion** acknowledges direct messages, and writes
+  nothing on its own, as no node does unless told to (`say`, a scenario);
+  a **room** takes its `admin_password` and its
   `guest_password` (to write), lets in to read with any other unless
   `strict`, and after a login sends the posts the radio does not have; a
   **repeater** or a **sensor** takes its `admin_password`, and its
@@ -386,7 +389,9 @@ none, a radio sees its defaults; `node = []`, none at all.
   admin, its console answers. `answers` off, it does none of it; `missing`,
   it is listed but not found to log in to, as behind a splitter. Its
   `route`, the keys of the repeaters a path discovery to it finds, in
-  order, and back the other way round; none, through Hill and Tower.
+  order, and back the other way round; none, through Punta Nariga and
+  Hércules Tower. A repeater's or a room's `regions`, a comma between, and
+  how far behind its clock is (`clock_behind`, as `900d`).
 
 The scenarios do not count on any of them: what they need, they bring.
 

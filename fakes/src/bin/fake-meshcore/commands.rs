@@ -6,8 +6,8 @@
 
 use crate::control::busy_secs;
 use crate::frames::{
-    channel_info, contact, device_info, direct_message, error, field, flooded, i32_in, key_in,
-    key_prefix, ok, rx_log, self_info, u32_in,
+    channel_info, contact, device_info, error, field, flooded, i32_in, key_in, key_prefix, ok,
+    rx_log, self_info, u32_in,
 };
 use crate::nodes::{console, node_neighbours, node_series, node_status, node_telemetry, room_sync};
 use crate::radio::{
@@ -138,27 +138,19 @@ pub fn answer(
                 }
                 return vec![sent];
             }
-            // Delivered after a moment, and now and then answered; to one
-            // that does not answer, never acknowledged.
+            // Delivered after a moment, acknowledged, as a node reached does;
+            // never answered on its own, as no node writes unless someone
+            // does (`say`, a scenario). To one that does not answer, never
+            // acknowledged.
             if !to.ways.answers {
                 return vec![sent];
             }
             let events = events.clone();
-            let answers = to.kind == 1 && random(3) == 0;
-            if answers {
-                radio
-                    .queued
-                    .push_back(direct_message(&to, "¡Recibido! Te leo alto y claro."));
-            }
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(800 + random(2_000))).await;
                 let mut ack = vec![0x82];
                 ack.extend(tag);
                 let _ = events.send(Event::Push(ack));
-                if answers {
-                    tokio::time::sleep(Duration::from_secs(2 + random(4))).await;
-                    let _ = events.send(Event::Push(vec![0x83]));
-                }
             });
             vec![sent]
         }
@@ -378,7 +370,7 @@ pub fn answer(
         // A contact heard straight whose hash is the path passes it back
         // with the SNR it heard the radio at; anything else, nothing.
         // SEND_PATH_DISCOVERY_REQ: flooded; the way found comes back after
-        // a while, there by the contact's route, through Hill and Tower if
+        // a while, there by the contact's route, through Punta Nariga and Hércules Tower if
         // it has none, and back the other way round, by two bytes of each;
         // none comes when answers are off.
         0x34 => {
@@ -389,7 +381,7 @@ pub fn answer(
                 return error(2);
             };
             let answers = sought.ways.answers;
-            // Its way as fixed, or through Hill and Tower; back, the
+            // Its way as fixed, or through Punta Nariga and Hércules Tower; back, the
             // other way round.
             let there: Vec<[u8; 32]> = sought
                 .ways
@@ -501,8 +493,8 @@ pub fn answer(
                     .map(String::from_utf8_lossy)
                     .unwrap_or_default()
             );
-            // Kept, and heard back as two repeaters pass it on: Tower, then
-            // Hill from Tower.
+            // Kept, and heard back as two repeaters pass it on: Hércules
+            // Tower, then Punta Nariga from it.
             if let (Some(at), Some(text)) = (u32_in(data, 2), data.get(6..)) {
                 let text = String::from_utf8_lossy(text).into_owned();
                 let name = radio.name.clone();
@@ -1040,15 +1032,15 @@ mod as_the_firmware {
     #[test]
     fn a_listing_says_how_many_it_has_and_its_newest_sent() {
         let (radio, events) = radio();
-        let key = [0x77; 32];
+        let (key, old) = ([0x77; 32], [0x41; 32]);
+        answer(&add_contact(old), &radio, &events);
         answer(&add_contact(key), &radio, &events);
         let mut radio = radio.lock().unwrap();
         // Two: one changed long ago, the one added.
-        radio.contacts.retain(|c| c.key == key || c.key[0] == 0x41);
         radio
             .contacts
             .iter_mut()
-            .find(|c| c.key[0] == 0x41)
+            .find(|c| c.key == old)
             .unwrap()
             .last_modified = 1_600_000_000;
         // Changed since a while before the one added: only it listed, but

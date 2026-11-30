@@ -6,7 +6,7 @@
 
 use crate::radio::{Contact, MAX_CHANNELS, MAX_CONTACTS, ME, Radio};
 use meshctl_core::meshcore::raw;
-use meshctl_fakes::{now, random};
+use meshctl_fakes::random;
 
 /// A fixed field: the text, cut or padded with zeros to `len`.
 pub fn field(text: &str, len: usize) -> Vec<u8> {
@@ -112,11 +112,6 @@ pub fn key_in(data: &[u8]) -> Option<[u8; 32]> {
 /// The first four bytes of a key, as a room's post names its author by.
 pub fn key_prefix(key: &[u8; 32]) -> [u8; 4] {
     [key[0], key[1], key[2], key[3]]
-}
-
-/// A direct message from a contact, in the newer form, with its SNR.
-pub fn direct_message(from: &Contact, text: &str) -> Vec<u8> {
-    direct_message_at(from, now(), text)
 }
 
 pub fn direct_message_at(from: &Contact, at: u32, text: &str) -> Vec<u8> {

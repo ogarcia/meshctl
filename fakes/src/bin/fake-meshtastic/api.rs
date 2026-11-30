@@ -73,6 +73,13 @@ impl Fake for Api {
         crate::control::undo(&self.radio, &self.events, run)
     }
 
+    fn reset(&self) -> String {
+        self.radio().reset();
+        // Read anew, as nothing of what they had is there.
+        let _ = self.events.send(crate::radio::Event::Drop);
+        "emptied, its clients dropped to read it anew".into()
+    }
+
     fn node(&self, secrets: bool) -> Value {
         export(&self.radio(), secrets, self.ports)
     }

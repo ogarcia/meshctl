@@ -35,9 +35,9 @@ const COMMANDS: &[Command] = &[
                who (on MeshCore, any name); at=, heard so long ago; via=, on MeshCore, the \
                repeaters it passes",
         examples: &[
-            "say #1 as NBR hello, everyone",
-            "say @NBR do you read me?",
-            "say #1 as NBR at=-3d from three days ago",
+            "say #1 as OSCR hello, everyone",
+            "say @OSCR do you read me?",
+            "say #1 as OSCR at=-3d from three days ago",
             "say #1 as Pepe via=REP1,REP2 hello",
         ],
     },
@@ -45,13 +45,13 @@ const COMMANDS: &[Command] = &[
         name: "reply",
         usage: "reply <chat> [as <node>] <text>",
         what: "a node answers the last message there, quoting it",
-        examples: &["reply #1 as NBR I read you"],
+        examples: &["reply #1 as OSCR I read you"],
     },
     Command {
         name: "react",
         usage: "react <chat> <emoji> [as <node>]",
         what: "a node reacts to the last message there",
-        examples: &["react #1 👍 as NBR"],
+        examples: &["react #1 👍 as OSCR"],
     },
     Command {
         name: "node",
@@ -61,7 +61,7 @@ const COMMANDS: &[Command] = &[
         examples: &[
             "node Ana* answers=always",
             "node role:ROUTER hops_away=2",
-            "node NBR route=HILL,C001",
+            "node AGUS route=HERC,CRIS",
             "node add long_name=Ana short_name=ANA hops_away=1",
             "node forget origin:crowd",
             "node list origin:made",
@@ -96,6 +96,13 @@ const COMMANDS: &[Command] = &[
         usage: "undo [<run>]",
         what: "undoes one set up, the last if none is given: all it brought goes",
         examples: &["undo", "undo 3"],
+    },
+    Command {
+        name: "reset",
+        usage: "reset",
+        what: "empty again, as it starts, but for its own settings and channels: every scenario undone, \
+               every node and conversation forgotten, how it goes as by default; its clients dropped",
+        examples: &["reset"],
     },
     Command {
         name: "help",
@@ -148,7 +155,7 @@ pub fn ready(fake: &dyn Fake, line: &str) -> bool {
     let set = |rest: &[String]| rest.iter().any(|w| w.contains('='));
     let wanted = |scenario: &Scenario| scenario.args.iter().filter(|a| !a.optional).count();
     match (first.as_str(), rest) {
-        ("help" | "?" | "undo", _) => true,
+        ("help" | "?" | "undo" | "reset", _) => true,
         ("say" | "reply" | "react", _) => plain(rest) >= 2,
         ("clear", _) => !rest.is_empty(),
         ("node", []) => true,
@@ -429,7 +436,7 @@ pub fn listed(fake: &dyn Fake) -> Value {
             "args": args(s),
         })).collect::<Vec<_>>(),
         "nodes": PICKED,
-        "chats": "<chat>: #slot (#1), #channel by its name (#Lab), @node (@NBR) for a direct one",
+        "chats": "<chat>: #slot (#1), #channel by its name (#Lab), @node (@OSCR) for a direct one",
         "values": "<field>=<value>: JSON if it reads as such (5, true, null, \"text\"), the word if not; \
                    what has spaces goes in quotes",
     })
@@ -457,6 +464,25 @@ pub fn run_in(shared: &Arc<dyn Fake>, line: &str, run: Option<u32>) -> Result<St
     let said = match first.as_str() {
         "help" => Ok(help(fake)),
         "undo" => undo(fake, rest),
+        "reset" => {
+            if !rest.is_empty() {
+                return Err("reset takes nothing".into());
+            }
+            // What each run brought, undone first, as `undo` does it.
+            let runs = scenarios::runs();
+            for run in &runs {
+                if scenarios::take(run.id).is_some() {
+                    fake.undo(run.id);
+                }
+            }
+            let said = fake.reset();
+            crate::tell!(
+                StateChanged,
+                {"via": "command", "line": "reset", "said": said},
+                "reset: {said}"
+            );
+            Ok(format!("{} undone; {said}", runs.len()))
+        }
         "say" => say(fake, rest, run),
         "react" => react(fake, rest, run),
         "reply" => reply(fake, rest, run),

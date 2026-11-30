@@ -64,8 +64,13 @@ pub struct Given {
     /// Listed but not found to log in to.
     pub missing: Option<bool>,
     /// The way to it a path discovery finds, by the keys of the repeaters
-    /// on it, in hex; none, through Hill and Tower.
+    /// on it, in hex; none, through Punta Nariga and Hércules Tower.
     pub route: Option<Vec<String>>,
+    /// The regions a repeater or a room says it serves, as its CLI lists
+    /// them, a comma between.
+    pub regions: Option<String>,
+    /// How far behind its clock is, as `900d` or `3h`; none, on time.
+    pub clock_behind: Option<String>,
 }
 
 /// What a contact is made of, field by field.
@@ -107,7 +112,9 @@ pub fn schema() -> Value {
         field("guest_password", "Guests' password (empty, none)", "string", json!("")),
         bulk(field("strict", "A room that says nothing to a wrong password", "boolean", json!(false))),
         bulk(field("missing", "Listed but not found to log in to", "boolean", json!(false))),
-        repeated(field("route", "Route a path discovery finds, repeater keys in order (none, Hill and Tower)", "string", json!([]))),
+        repeated(field("route", "Route a path discovery finds, repeater keys in order (none, Punta Nariga and Hércules Tower)", "string", json!([]))),
+        field("regions", "Regions it serves, a comma between (a repeater, a room)", "string", json!("")),
+        field("clock_behind", "How far behind its clock is, as 900d or 3h (empty, on time)", "string", json!("")),
     ]})
 }
 
@@ -178,9 +185,20 @@ impl Given {
         if ways.route.as_ref().is_some_and(|route| route.len() > 8) {
             return Err("route: eight repeaters at most".into());
         }
-        if ways.regions.is_empty() {
-            ways.regions = fresh.regions;
-        }
+        ways.regions = match &self.regions {
+            Some(regions) => regions.clone(),
+            None if ways.regions.is_empty() => fresh.regions,
+            None => ways.regions,
+        };
+        ways.behind = match self.clock_behind.as_deref().map(str::trim) {
+            None => ways.behind,
+            Some("") => 0,
+            Some(behind) => {
+                let behind = meshctl_fakes::stories::duration(behind)
+                    .map_err(|wrong| format!("clock_behind: {wrong}"))?;
+                u32::try_from(behind.as_secs()).unwrap_or(u32::MAX)
+            }
+        };
         // Its path: as given, byte for byte, or made up of its hops.
         let hops = self.path_len.and_then(|hops| u8::try_from(hops).ok());
         let (made_len, made) = made_path(hops);
@@ -269,6 +287,8 @@ fn shown(contact: &Contact) -> Value {
         "missing": contact.ways.missing,
         "route": contact.ways.route.as_ref().map(|route| route.iter().map(|key| hex(key)).collect::<Vec<_>>()),
         "last_advert": contact.last_advert,
+        "regions": contact.ways.regions,
+        "clock_behind": (contact.ways.behind > 0).then(|| format!("{}s", contact.ways.behind)),
     })
 }
 
@@ -452,10 +472,21 @@ mod tests {
             remove(&mut radio, &id, Some(&events)),
             Err(Refusal::NotFound(_))
         ));
-        // None is special: Ana goes as any other; quietly, nobody told.
-        let ana = hex(&crate::radio::key(0x41));
-        remove(&mut radio, &ana, None).unwrap();
+        // Quietly, nobody told.
+        let quiet = add(
+            &mut radio,
+            &Given {
+                name: Some("Quiet".into()),
+                ..Given::default()
+            },
+            &events,
+        )
+        .unwrap();
+        while told.try_recv().is_ok() {}
+        remove(&mut radio, &quiet, None).unwrap();
         assert!(told.try_recv().is_err());
+        // It starts with none.
+        assert!(Radio::new().contacts.is_empty());
     }
 
     #[test]

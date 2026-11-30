@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU32;
 use std::time::{Duration, Instant};
 
-use crate::radio::{BROADCAST, ME, NEIGHBOUR, NODE_PASSKEY, REPEATER, Radio, fresh_id, part_name};
+use crate::radio::{BROADCAST, ME, NODE_PASSKEY, Radio, fresh_id, part_name};
 
 /// A node's settings, which its admin reads and changes.
 #[derive(Debug, Clone)]
@@ -116,62 +116,6 @@ impl Peer {
     pub fn num(&self) -> u32 {
         self.info.num
     }
-}
-
-/// The nodes a radio sees when it is told none: a router heard directly,
-/// which answers what it is asked and takes the radio's key; and a repeater
-/// two hops away, which reads no messages and answers nothing.
-pub fn defaults() -> Vec<Peer> {
-    let neighbour = Peer {
-        admin: true,
-        ..Peer::made(pb::NodeInfo {
-            num: NEIGHBOUR,
-            user: Some(pb::User {
-                id: format!("!{NEIGHBOUR:08x}"),
-                long_name: "Fake neighbour".into(),
-                short_name: "NBR".into(),
-                hw_model: pb::HardwareModel::WismeshTag as i32,
-                role: config::device_config::Role::Router as i32,
-                // Made up, as all of it: no private key goes with it.
-                public_key: (1..=32).collect(),
-                ..Default::default()
-            }),
-            hops_away: Some(0),
-            snr: 6.0,
-            last_heard: now(),
-            ..Default::default()
-        })
-    };
-    let repeater = Peer {
-        answers: Answers::Never,
-        ..Peer::made(pb::NodeInfo {
-            num: REPEATER,
-            user: Some(pb::User {
-                id: format!("!{REPEATER:08x}"),
-                long_name: "Fake repeater".into(),
-                short_name: "RPT".into(),
-                hw_model: pb::HardwareModel::Rak4631 as i32,
-                role: config::device_config::Role::Router as i32,
-                public_key: (33..=64).collect(),
-                is_unmessagable: Some(true),
-                ..Default::default()
-            }),
-            // On a hill near the neighbour, Monte de San Pedro, to be on
-            // the map.
-            position: Some(pb::Position {
-                latitude_i: Some(433_790_000),
-                longitude_i: Some(-84_440_000),
-                altitude: Some(140),
-                location_source: pb::position::LocSource::LocManual as i32,
-                precision_bits: 32,
-                ..Default::default()
-            }),
-            hops_away: Some(2),
-            last_heard: now().saturating_sub(600),
-            ..Default::default()
-        })
-    };
-    vec![neighbour, repeater]
 }
 
 impl Radio {

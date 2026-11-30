@@ -26,10 +26,10 @@ pub const ONLY_CONFIG: u32 = 69_420;
 /// A want_config nonce asking only for the nodes, as the firmware's
 /// SPECIAL_NONCE_ONLY_NODES.
 pub const ONLY_NODES: u32 = 69_421;
-/// The node of its mesh heard directly, who `hear` has speak.
+/// Óscar Pastoriza, the neighbour `lab` brings: heard directly, as tests
+/// have one.
+#[cfg(test)]
 pub const NEIGHBOUR: u32 = 0x0bad_cafe;
-/// A repeater further away, which takes no messages.
-pub const REPEATER: u32 = 0x0dec_0de5;
 
 /// What the control port has happen to every client.
 #[derive(Debug, Clone)]
@@ -268,7 +268,7 @@ impl Radio {
             fixed: None,
             told: None,
             contacts: BTreeMap::new(),
-            nodes: crate::behaviour::defaults(),
+            nodes: Vec::new(),
             chats: meshctl_fakes::chats::Chats::default(),
             waypoints: Vec::new(),
             firmware: "0.0.0.fake".into(),
@@ -382,6 +382,20 @@ impl Radio {
         let major = parts.next().unwrap_or(0);
         let minor = parts.next().unwrap_or(0);
         (major, minor) >= (2, 8)
+    }
+
+    /// As it starts empty, but for its own settings, channels and where it
+    /// is: no nodes, contacts or favourites, no conversations, how it goes
+    /// as by default.
+    pub fn reset(&mut self) {
+        self.nodes.clear();
+        self.removed.clear();
+        self.contacts.clear();
+        self.favorites.clear();
+        self.chats = meshctl_fakes::chats::Chats::default();
+        self.metrics.silent_minutes = None;
+        self.metrics.queue_free = None;
+        self.metrics.paces = Paces::default();
     }
 
     /// Whether it has a channel in a slot, one it can send on: one there
@@ -797,6 +811,17 @@ mod learning {
         }
     }
 
+    /// A radio that hears its neighbour, as `lab` has it.
+    fn with_neighbour() -> Radio {
+        let mut radio = Radio::new();
+        radio.nodes.push(Peer::made(pb::NodeInfo {
+            num: NEIGHBOUR,
+            last_heard: now(),
+            ..Default::default()
+        }));
+        radio
+    }
+
     fn telemetry(variant: pb::telemetry::Variant, at: u32) -> Vec<u8> {
         pb::Telemetry {
             time: at,
@@ -807,7 +832,7 @@ mod learning {
 
     #[test]
     fn what_a_node_says_is_learnt_as_it_is_heard() {
-        let mut radio = Radio::new();
+        let mut radio = with_neighbour();
         let at = now() + 60;
         let battery = pb::telemetry::Variant::DeviceMetrics(pb::DeviceMetrics {
             battery_level: Some(42),
@@ -859,7 +884,7 @@ mod learning {
 
     #[test]
     fn the_replay_tells_each_kind_in_the_firmwares_order() {
-        let mut radio = Radio::new();
+        let mut radio = with_neighbour();
         let at = now() + 60;
         let warm = pb::telemetry::Variant::EnvironmentMetrics(pb::EnvironmentMetrics {
             temperature: Some(21.5),

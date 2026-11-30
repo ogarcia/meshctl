@@ -1,0 +1,74 @@
+# The contacts a radio around A Coruña keeps, one of each kind: what to
+# have a radio with life in it, from empty.
+name = "lab"
+help = "Five contacts around A Coruña, one of each kind: Cristina A Coruña, a companion heard directly; Coruña room, a room with posts of its own, `room` its guests' password, a hop away through Hércules Tower; Hércules Tower, a repeater heard directly; Punta Nariga Lighthouse, a repeater a hop away through Hércules Tower; and Farum Finisterrae, a sensor two hops away, through Hércules Tower and Punta Nariga."
+undo = "its five contacts, and the room's posts"
+
+# A companion in A Coruña, in Elviña.
+[[node]]
+as = "cristina"
+id = "41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a"
+name = "Cristina A Coruña"
+kind = "chat"
+path_len = 0
+lat = 43.3330
+lon = -8.4107
+
+# The repeater on the Tower of Hercules, heard directly.
+[[node]]
+as = "tower"
+id = "555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e"
+name = "Hércules Tower"
+kind = "repeater"
+path_len = 0
+lat = 43.3859
+lon = -8.4065
+
+# The repeater on Punta Nariga's lighthouse, in Malpica, a hop away through
+# the tower; its clock far behind, as real ones often are, and regions of
+# its own.
+[[node]]
+as = "nariga"
+id = "525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b"
+name = "Punta Nariga Lighthouse"
+kind = "repeater"
+out_path_len = 1
+out_path = "55"
+lat = 43.3206
+lon = -8.9108
+regions = "*,europe,galicia"
+clock_behind = "900d"
+
+# A room in A Coruña, a hop away through the tower: `room` lets in to
+# write.
+[[node]]
+as = "room"
+id = "535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c"
+name = "Coruña room"
+kind = "room"
+out_path_len = 1
+out_path = "55"
+lat = 43.3700
+lon = -8.3960
+guest_password = "room"
+regions = "coruna,galicia,"
+clock_behind = "3d"
+
+# A sensor at the lighthouse of Cape Finisterre, two hops away: through the
+# tower, then Punta Nariga.
+[[node]]
+as = "farum"
+id = "545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d"
+name = "Farum Finisterrae"
+kind = "sensor"
+out_path_len = 2
+out_path = "5552"
+lat = 42.8825
+lon = -9.2715
+
+# The room's posts, for the radio to get once it logs in.
+[[step]]
+do = [
+    "say @{room} as {room} at=-2h Welcome to Coruña room",
+    "say @{room} as {cristina} at=-1h Anyone up for Saturday's meetup?",
+]

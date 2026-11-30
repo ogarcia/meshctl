@@ -67,12 +67,16 @@ firmware = "v1.18.0-fake"
 # scenario, as the API takes it (`scenario` its name, the rest what it is
 # given), or a command, as the command line takes it (`do` and the line).
 # What only tells clients, as a message heard, goes nowhere then.
-[[fake.start]]
-do = "crowd 50"
+# Those of the `lab` scenario, five contacts around A Coruña:
+# [[fake.start]]
+# scenario = "lab"
+# A crowd of contacts all over, for a map and lists with life in them:
+# [[fake.start]]
+# do = "crowd 50"
 
 # The contacts it keeps, each with how it behaves, as its kind has it; left
-# out, Ana, two repeaters, a room and a sensor; `node = []`, none. None is
-# special: any room is a room, any repeater a repeater.
+# out, none, as it starts empty. None is special: any room is a room, any
+# repeater a repeater.
 [[fake.node]]
 name = "Companion"
 kind = "chat"

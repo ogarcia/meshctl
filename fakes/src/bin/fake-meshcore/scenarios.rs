@@ -63,10 +63,16 @@ pub const COMMANDS: &[Scenario] = &[
 
 /// The scenarios it brings as files, each its name and its text, as one
 /// in a directory would be.
-pub const STORIES: &[(&str, &str)] = &[(
-    "chat.toml",
-    include_str!("../../../scenarios/meshcore/chat.toml"),
-)];
+pub const STORIES: &[(&str, &str)] = &[
+    (
+        "chat.toml",
+        include_str!("../../../scenarios/meshcore/chat.toml"),
+    ),
+    (
+        "lab.toml",
+        include_str!("../../../scenarios/meshcore/lab.toml"),
+    ),
+];
 
 #[cfg(test)]
 mod tests {

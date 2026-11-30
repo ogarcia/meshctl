@@ -3,7 +3,7 @@
 
 //! The radio: what it has and is set to, as the firmware keeps it.
 
-use crate::frames::{hex_of, key_prefix, region_key};
+use crate::frames::{hex_of, region_key};
 use meshctl_fakes::now;
 use std::collections::VecDeque;
 
@@ -87,7 +87,7 @@ pub struct Ways {
     pub regions: String,
     pub behind: u32,
     /// The way to it a path discovery finds, repeater by repeater, by their
-    /// keys, if fixed; if not, through Hill and Tower.
+    /// keys, if fixed; if not, through Punta Nariga and Hércules Tower.
     pub route: Option<Vec<[u8; 32]>>,
     /// The scenario's run that brought it, if one did.
     pub run: Option<u32>,
@@ -324,8 +324,9 @@ impl Contact {
     }
 }
 
-/// A path out of so many hops, made up, a byte each: through Tower last,
-/// Hill before it; none known if none is said.
+/// A path out of so many hops, made up, a byte each: through Hércules Tower
+/// first, Punta Nariga after it, as `lab` has them; none known if none is
+/// said.
 pub fn made_path(hops: Option<u8>) -> (u8, [u8; 64]) {
     let mut path = [0u8; 64];
     let Some(hops) = hops.map(|hops| hops.min(63)) else {
@@ -370,19 +371,6 @@ impl Radio {
 
     pub fn new() -> Self {
         let at = now();
-        let contact = |first, kind, hops: Option<u8>, name: &str, lat, lon| Contact {
-            key: key(first),
-            kind,
-            flags: 0,
-            out_path_len: made_path(hops).0,
-            out_path: made_path(hops).1,
-            name: name.into(),
-            last_advert: at - 600,
-            lat,
-            lon,
-            last_modified: at - 600,
-            ways: Ways::of_kind(kind),
-        };
         let mut channels = vec![(String::new(), [0u8; 16]); usize::from(MAX_CHANNELS)];
         // Galicia's, as a radio there has them: the first after the preset
         // the mesh there uses, and then the provinces'. Each a #name, kept
@@ -432,7 +420,7 @@ impl Radio {
             started: at,
             busy: (0, at, 0),
             battery_mv: None,
-            contacts: defaults(at, contact),
+            contacts: Vec::new(),
             chats: meshctl_fakes::chats::Chats::default(),
             channels,
             queued: VecDeque::new(),
@@ -454,48 +442,22 @@ impl Radio {
         self.contacts.iter().position(|c| c.kind == kind)
     }
 
+    /// As it starts empty, but for its own settings, channels and where it
+    /// is: no contacts, no conversations nor messages waiting, how it goes
+    /// as by default.
+    pub fn reset(&mut self) {
+        self.contacts.clear();
+        self.chats = meshctl_fakes::chats::Chats::default();
+        self.queued.clear();
+        self.said.clear();
+        self.stalls.clear();
+        self.echoes = true;
+    }
+
     /// A contact it keeps, by its key.
     pub fn keyed(&mut self, key: &[u8; 32]) -> Option<&mut Contact> {
         self.contacts.iter_mut().find(|c| c.key == *key)
     }
-}
-
-/// The contacts a radio keeps when it is told none, around A Coruña: Ana, a
-/// companion; Hill and Tower, repeaters; Coruña room, a room with posts of
-/// its own; and a sensor. None is special: what each does is its kind's.
-fn defaults(
-    at: u32,
-    contact: impl Fn(u8, u8, Option<u8>, &str, i32, i32) -> Contact,
-) -> Vec<Contact> {
-    let ana = contact(0x41, 1, Some(0), "Ana", 43_365_000, -8_405_000);
-    let mut monte = contact(0x52, 2, Some(1), "Hill repeater", 43_340_000, -8_380_000);
-    // Its clock far behind, as real ones often are, and regions of its own.
-    monte.ways.regions = "*,europe,galicia".into();
-    monte.ways.behind = 86_400 * 900;
-    let mut room = contact(0x53, 3, Some(2), "Coruña room", 43_370_000, -8_396_000);
-    room.ways.guest_password = "room".into();
-    room.ways.regions = "coruna,galicia,".into();
-    room.ways.behind = 86_400 * 3;
-    room.ways.posts = vec![
-        (
-            key_prefix(&key(0x53)),
-            "Welcome to Coruña room".into(),
-            at - 7200,
-        ),
-        (
-            key_prefix(&key(0x41)),
-            "Anyone up for Saturday's meetup?".into(),
-            at - 3600,
-        ),
-        (
-            key_prefix(&key(0x77)),
-            "Count me in, I'm bringing the new antenna".into(),
-            at - 1800,
-        ),
-    ];
-    let torre = contact(0x55, 2, Some(0), "Tower repeater", 43_386_000, -8_406_000);
-    let sensor = contact(0x54, 4, None, "Lighthouse sensor", 43_385_800, -8_406_400);
-    vec![ana, monte, room, torre, sensor]
 }
 
 #[cfg(test)]
