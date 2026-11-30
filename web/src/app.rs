@@ -14,7 +14,7 @@ use crate::badge::{self, Face};
 use crate::chat::{ChatView, node_name, peer_of, short_name, title};
 use crate::daemon::{self, Events, Failure};
 use crate::empty::EmptyState;
-use crate::i18n::{I18nContextProvider, Locale, t, t_string, use_i18n};
+use crate::i18n::{I18nContextProvider, Locale, t, t_string, td_string, use_i18n};
 use crate::map::MapView;
 use crate::mesh::{MESSAGE_OFF, MeshView, STAR, ago, avatar_style, model, reach_words};
 use crate::node::NodeView;
@@ -3410,7 +3410,8 @@ fn HeadingMore(
 }
 
 /// Saves what a node's page shows as a ZIP, over the while its charts
-/// show; what went wrong, said as a request's problem is.
+/// show, where the person picks if the app asks; what went wrong, said as
+/// a request's problem is.
 fn export_node(live: Live, node: u32) {
     let Some(radio) = live.selected.get_untracked() else {
         return;
@@ -3420,19 +3421,21 @@ fn export_node(live: Live, node: u32) {
         .get_untracked()
         .telemetry_window
         .unwrap_or(24 * 3600);
-    // Its README in the interface's language.
-    let lang = match live.locale() {
+    // Its README in the interface's language, and the window asking where,
+    // where one asks.
+    let locale = live.locale();
+    let lang = match locale {
         Locale::es => "es",
         _ => "en",
     };
+    let title = td_string!(locale, node_export).to_owned();
     spawn_local(async move {
-        match daemon::export_node(radio, node, window, lang).await {
-            Ok((name, bytes)) => {
-                if !crate::save::save(&name, "application/zip", &bytes) {
-                    live.ask_error.set(Some(Failure::Unreachable));
-                }
-            }
-            Err(failure) => live.ask_error.set(Some(failure)),
+        let saved = match daemon::export_node(radio, node, window, lang).await {
+            Ok((name, bytes)) => crate::save::save(&name, "application/zip", &title, &bytes).await,
+            Err(failure) => Err(failure),
+        };
+        if let Err(failure) = saved {
+            live.ask_error.set(Some(failure));
         }
     });
 }

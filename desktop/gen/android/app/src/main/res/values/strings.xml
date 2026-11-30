@@ -9,5 +9,7 @@
     <string name="waypoint_entered">Went into</string>
     <string name="waypoint_left">Left</string>
     <string name="back_again">Press back again to leave</string>
+    <string name="file_saved">Saved</string>
+    <string name="file_not_saved">It could not be saved there</string>
     <string name="contacts_full">Its list of contacts is full: the new nodes it hears are not kept.</string>
 </resources>

@@ -568,6 +568,10 @@ pub struct AppSettings {
     /// be told: a phone's. Not set, only said.
     #[serde(default)]
     pub locates: bool,
+    /// Whether it saves a file the panel hands it at `POST /app/save`,
+    /// asking where as the system does: a desktop's. Not set, only said.
+    #[serde(default)]
+    pub saves: bool,
 }
 
 /// What meshctl notifies of: messages heard where they are set to be, in

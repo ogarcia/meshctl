@@ -8,11 +8,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Base64
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.Keep
 import androidx.core.app.ActivityCompat
@@ -98,6 +100,41 @@ class MainActivity : TauriActivity() {
   /** The panel's webview, once made. */
   private var webView: WebView? = null
 
+  /**
+   * A file the panel made, waiting for where to go: Android's webview saves
+   * nothing a page hands it, so the panel hands it here, and the person
+   * picks where, as Android's own *Save as* asks, with no leave needed.
+   */
+  private var toSave: ByteArray? = null
+
+  /** Android's *Save as*: a document to make, of a kind, with a name given. */
+  private val saveAs = registerForActivityResult(object : ActivityResultContract<Pair<String, String>, Uri?>() {
+    override fun createIntent(context: android.content.Context, input: Pair<String, String>) =
+      Intent(Intent.ACTION_CREATE_DOCUMENT)
+        .addCategory(Intent.CATEGORY_OPENABLE)
+        .setType(input.second)
+        .putExtra(Intent.EXTRA_TITLE, input.first)
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+      intent?.data.takeIf { resultCode == RESULT_OK }
+  }) { uri ->
+    val bytes = toSave
+    toSave = null
+    if (uri == null || bytes == null) {
+      return@registerForActivityResult
+    }
+    val saved = try {
+      contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null
+    } catch (_: Exception) {
+      false
+    }
+    Toast.makeText(
+      this,
+      if (saved) R.string.file_saved else R.string.file_not_saved,
+      Toast.LENGTH_SHORT
+    ).show()
+  }
+
   /** A link meshctl was opened with, for the panel to take once it loads. */
   @Volatile
   private var link: String? = null
@@ -178,6 +215,25 @@ class MainActivity : TauriActivity() {
       val taken = chat
       chat = null
       return taken
+    }
+
+    /**
+     * A file the panel made, its name, kind and bytes in base64, saved where
+     * the person picks. False if it could not even be read.
+     */
+    @Keep
+    @JavascriptInterface
+    fun save(name: String, kind: String, base64: String): Boolean {
+      val bytes = try {
+        Base64.decode(base64, Base64.DEFAULT)
+      } catch (_: IllegalArgumentException) {
+        return false
+      }
+      runOnUiThread {
+        toSave = bytes
+        saveAs.launch(name to kind)
+      }
+      return true
     }
 
     /**

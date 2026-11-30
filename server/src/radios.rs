@@ -4396,7 +4396,17 @@ impl Radios {
         Ok(meshctl_api::AppSettings {
             background: Some(kept.background.unwrap_or(true)),
             locates: self.host.get().is_some_and(|host| host.locates()),
+            saves: self.host.get().is_some_and(|host| host.saves()),
         })
+    }
+
+    /// Has the app it runs within save a file, asking where: None if it
+    /// runs within none that saves.
+    pub async fn save_file(&self, file: crate::FileToSave) -> Option<crate::Saved> {
+        let host = self.host.get().filter(|host| host.saves())?;
+        let (done, went) = tokio::sync::oneshot::channel();
+        host.save(file, done);
+        Some(went.await.unwrap_or(crate::Saved::Failed))
     }
 
     /// Changes what the app it runs within lets be set, and tells it;

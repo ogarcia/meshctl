@@ -1226,6 +1226,33 @@ pub async fn app_settings() -> Result<meshctl_api::AppSettings, Failure> {
     get("/preferences/app").await
 }
 
+/// Has the app meshctl runs within save a file, asking the person where,
+/// the window asking it saying `title`: true if saved, false if they
+/// picked nowhere.
+pub async fn save_in_app(
+    name: &str,
+    kind: &str,
+    title: &str,
+    bytes: &[u8],
+) -> Result<bool, Failure> {
+    #[derive(serde::Deserialize)]
+    struct Outcome {
+        saved: bool,
+    }
+    let path = format!(
+        "/app/save?name={}&title={}",
+        js_sys::encode_uri_component(name),
+        js_sys::encode_uri_component(title)
+    );
+    let request = with_token(Request::post(&url(&path)))
+        .header("Content-Type", kind)
+        .body(js_sys::Uint8Array::from(bytes))
+        .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    let outcome: Outcome = response.json().await.map_err(|_| Failure::Unreachable)?;
+    Ok(outcome.saved)
+}
+
 pub async fn save_app_settings(
     settings: &meshctl_api::AppSettings,
 ) -> Result<meshctl_api::AppSettings, Failure> {

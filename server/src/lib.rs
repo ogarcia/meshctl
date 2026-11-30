@@ -54,6 +54,39 @@ pub trait Host: Send + Sync + 'static {
     /// Whether any radio is to be told where the device is: it looks for
     /// it only while one is, as it does with its window closed too.
     fn want_location(&self, _on: bool) {}
+
+    /// Whether it saves a file the panel made, asking the person where, as
+    /// the system asks: a desktop's app, whose webview saves nothing of a
+    /// page's itself where it runs sandboxed.
+    fn saves(&self) -> bool {
+        false
+    }
+
+    /// Saves a file, asking where, and tells how it went once it went.
+    fn save(&self, _file: FileToSave, done: tokio::sync::oneshot::Sender<Saved>) {
+        let _ = done.send(Saved::Failed);
+    }
+}
+
+/// A file the panel made, for the app to save.
+#[derive(Debug)]
+pub struct FileToSave {
+    /// The name it is offered with.
+    pub name: String,
+    /// What it is, as a media type: `application/zip`.
+    pub kind: String,
+    /// What the window asking where says, in the interface's language.
+    pub title: String,
+    pub bytes: Vec<u8>,
+}
+
+/// How saving a file went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Saved {
+    Saved,
+    /// The person did not pick where.
+    Cancelled,
+    Failed,
 }
 
 /// How the daemon runs.

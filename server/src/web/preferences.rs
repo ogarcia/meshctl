@@ -6,11 +6,12 @@
 
 use super::AppState;
 use axum::Json;
-use axum::extract::State;
-use axum::http::StatusCode;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{AppSettings, EmojiUsed, Error, ErrorCode, Notifications, Preferences};
-use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -18,7 +19,82 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(read, change))
         .routes(routes!(emojis, use_emoji))
         .routes(routes!(app, set_app))
+        .routes(routes!(save).layer(DefaultBodyLimit::max(SAVE_MOST)))
         .routes(routes!(notifications, set_notifications))
+}
+
+/// The largest file the app is handed to save: a node's export over a
+/// month, and room to spare.
+const SAVE_MOST: usize = 64 * 1024 * 1024;
+
+/// A file to save, as named.
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+struct Naming {
+    /// The name it is offered with.
+    name: String,
+    /// What the window asking where says, in the interface's language.
+    #[serde(default)]
+    title: String,
+}
+
+/// How saving a file went.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+struct SaveOutcome {
+    /// Saved where the person picked; false if they picked nowhere.
+    saved: bool,
+}
+
+/// Save a file
+///
+/// Has the app meshctl runs within save a file the panel made, as a node's
+/// export: the system asks the person where, as its *Save as* does, and it
+/// is written there. Only where the app says it `saves` (`GET
+/// /preferences/app`): a desktop's, whose webview saves nothing of a
+/// page's itself. Answered once the person picked, or did not. Its kind is
+/// the request's `Content-Type`.
+#[utoipa::path(
+    post,
+    path = "/app/save",
+    tag = "preferences",
+    params(Naming),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream", description = "The file"),
+    responses(
+        (status = 200, description = "Saved, or the person picked nowhere", body = SaveOutcome),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "meshctl runs within no app that saves files: `not_found`", body = Error),
+        (status = 500, description = "It could not be saved"),
+    )
+)]
+async fn save(
+    State(state): State<AppState>,
+    Query(naming): Query<Naming>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Response {
+    let kind = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|kind| kind.to_str().ok())
+        .unwrap_or("application/octet-stream")
+        .to_owned();
+    let file = crate::FileToSave {
+        name: naming.name,
+        kind,
+        title: naming.title,
+        bytes: bytes.to_vec(),
+    };
+    match state.radios.save_file(file).await {
+        Some(crate::Saved::Saved) => Json(SaveOutcome { saved: true }).into_response(),
+        Some(crate::Saved::Cancelled) => Json(SaveOutcome { saved: false }).into_response(),
+        Some(crate::Saved::Failed) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(Error {
+                error: ErrorCode::NotFound,
+            }),
+        )
+            .into_response(),
+    }
 }
 
 fn failed(err: &anyhow::Error) -> Response {
