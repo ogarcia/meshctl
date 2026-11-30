@@ -100,8 +100,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     meshctl_fakes::run(
         port,
         api,
-        &format!("fake MeshCore radio on port {port}"),
+        "fake MeshCore radio",
         one_client,
+        started.ready_file.as_deref(),
         serve,
     )
     .await

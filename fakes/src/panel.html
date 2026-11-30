@@ -170,7 +170,7 @@
       .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
       header .tools { margin-left: auto; display: flex; gap: 8px; }
       #theme .ico { font-size: 15px; line-height: 1; }
-      #toggle-drawer[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+      #toggle-drawer[aria-pressed="true"], .wire[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
       #unseen { color: var(--accent); }
 
       /* The frame: sections, the content, the drawer. */
@@ -785,6 +785,7 @@
           <div class="bar">
             <button type="button" id="pause">pause</button>
             <button type="button" id="clear">clear</button>
+            <button type="button" class="wire" id="wire" aria-pressed="false" title="Show each message clients sent and were sent, too">wire</button>
             <span class="gap"></span>
             <span class="said" id="stream"></span>
           </div>
@@ -799,6 +800,7 @@
           <span class="gap"></span>
           <button type="button" id="drawer-pause">pause</button>
           <button type="button" id="drawer-clear">clear</button>
+          <button type="button" class="wire" id="drawer-wire" aria-pressed="false" title="Show each message clients sent and were sent, too">wire</button>
         </div>
         <div class="log" id="drawer-log"><p class="empty">Nothing said yet.</p></div>
       </aside>
@@ -2157,6 +2159,9 @@
         };
         stream.onmessage = (message) => {
           const event = JSON.parse(message.data);
+          // Each message on the wire, only when asked for: too many to read
+          // otherwise. Those refused, always.
+          if (!wire && WIRE.includes(event.kind)) return;
           const text = event.text;
           // What it said before the page was loaded, as the radio keeps it:
           // shown, but neither new nor anything to load again for.
@@ -2198,6 +2203,16 @@
           if (!$("nodes-tab").hidden && /^node |scenario|start|forgotten|contact/.test(text)) loadNodes().catch(() => {});
         };
       }
+      // What clients sent and were sent, message by message: hidden unless
+      // asked for.
+      const WIRE = ["received", "accepted", "answered", "heard"];
+      let wire = false;
+      function setWire(on) {
+        wire = on;
+        for (const id of ["wire", "drawer-wire"]) $(id).setAttribute("aria-pressed", String(on));
+      }
+      $("wire").addEventListener("click", () => setWire(!wire));
+      $("drawer-wire").addEventListener("click", () => setWire(!wire));
       $("pause").addEventListener("click", () => setPaused(!paused));
       $("drawer-pause").addEventListener("click", () => setPaused(!paused));
       $("clear").addEventListener("click", clearLogs);

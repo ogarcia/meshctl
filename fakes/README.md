@@ -19,14 +19,20 @@ From a release's archive, `./fake-meshtastic` and `./fake-meshcore`, as
 below without `cargo run … --`; from the source:
 
 ```sh
-cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [port] [api port]
-cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [api port]
+cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [--ready-file <file>] [port] [api port]
+cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [--ready-file <file>] [port] [api port]
 ```
 
 The port is the one clients reach the radio on, on every address: 4403 for
 the Meshtastic radio and 5000 for the MeshCore one, as real ones, if neither
 it nor the node's file gives one. Add it to meshctl as any radio on the
 network, by its address and that port.
+
+Port 0 is any free one, and its API's too, unless it is given one: as a
+test starts a radio of its own, one for each, side by side. With
+`--ready-file`, once it listens it writes there, whole, the ports it got,
+`{"port": 43587, "api": 38193}` (`api` null without one): what a test
+waits for, to know it is ready and where.
 
 With `--config`, the radio starts set up as its node's file says (see
 [A node's file](#a-nodes-file)). The ports given when it starts win over
@@ -111,12 +117,40 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   says how a line may go on: each way
   as the line would read, ready for what follows, as shown and what it
   does.
-- **`/events`** follows, as server-sent events, everything the radio says
-  it did or saw done to it, as printed on its output: clients come and go,
-  what they ask and change, the scenarios set up and undone. The last 500
-  are kept while it runs, each numbered as its event's id: they come first,
-  all of them, or those after the one `Last-Event-ID` gives, as a browser
-  asks when it follows again; a panel loaded again misses nothing.
+- **`/events`** is everything the radio says it did or saw done to it, as
+  printed on its output, each numbered (`n`, from 1), of a `kind` and with
+  what that kind has besides: `ready` (its ports); clients `connected` and
+  `closed` (`reason`: `gone`, or `taken_over` by a newer one); what they
+  sent, all of it, `received`, and of a packet whether it was `accepted`
+  or `refused` (`reason`: `rate_limit`, `duty_cycle`, `queue_full`,
+  `duplicate`, `traceroute_broadcast`), `of` the `received` it was;
+  `config_asked` (its `nonce`; on a MeshCore radio, DEVICE_QUERY and
+  APP_START); what it `answered` them (a QueueStatus, a notification, its
+  own routing error) and what it passes on to them, `heard`;
+  `queue_freed`; `state_changed`, through the API, a command or a
+  scenario, and how; and the rest, for people, `note`. Each says `client`,
+  the connection it is about, from 1, and `t_ms`, milliseconds since the
+  radio started, steadily, to tell how long between two. What went over
+  the wire is its `message`, as the radio's format reads it, protobuf's
+  JSON on a Meshtastic radio (its own `bytes` in base64), a frame's `code`
+  by the firmware's name on a MeshCore one, and its `raw` bytes in hex; a
+  Meshtastic packet's `payload`, read as its port has it, besides. The
+  last 5000 are kept while it runs.
+
+  A browser, or anyone asking for `text/event-stream`, follows them as
+  server-sent events, each with its number as its id: those kept first,
+  all of them, or those after `after` or the one `Last-Event-ID` gives, as
+  a browser asks when it follows again; a panel loaded again misses
+  nothing, and one too far behind is told, with a `lagged` event. Asked
+  for otherwise, they come as a JSON array, of those after `after`, of the
+  kinds in `kind` (separated by commas), at once, or, with `wait`, as soon
+  as there is one, up to so many seconds: for a test, keeping the number
+  of the last it had, to ask again from. After one no longer kept, it
+  answers 410, rather than leave some out unsaid:
+
+  ```sh
+  curl 'http://127.0.0.1:4404/events?after=12&kind=accepted,refused&wait=5'
+  ```
 - **`/node`** is the node it is, in its file's shape, as JSON: its secrets
   (keys, passwords, the channels' link) left out unless `?secrets=true`.
   `PATCH` lays only what it is given over it, field by field, as the file

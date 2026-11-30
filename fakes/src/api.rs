@@ -13,7 +13,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::{Json, Router};
-use futures_util::{Stream, StreamExt};
+use futures_util::Stream;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::convert::Infallible;
@@ -292,7 +292,11 @@ async fn set_up(
     match scenario.line(&given) {
         Ok(line) => {
             let (run, said) = crate::stories::set_up(&fake, &line);
-            crate::say!("scenario: {line} -> {said}");
+            crate::tell!(
+                StateChanged,
+                {"via": "scenario", "line": line, "said": said},
+                "scenario: {line} -> {said}"
+            );
             Json(Done { line, said, run }).into_response()
         }
         Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
@@ -323,7 +327,12 @@ async fn undo(State(fake): State<Shared>, Path(id): Path<u32>) -> Response {
         return refused(StatusCode::NOT_FOUND, format!("no run {id}"));
     };
     let said = fake.undo(id);
-    crate::say!("scenario undone: {} -> {said}", run.line);
+    crate::tell!(
+        StateChanged,
+        {"via": "scenario", "line": run.line, "undone": true, "said": said},
+        "scenario undone: {} -> {said}",
+        run.line
+    );
     Json(Undone { said }).into_response()
 }
 
@@ -397,40 +406,213 @@ struct Undone {
     said: String,
 }
 
+/// What is asked of the radio's events: those after one, of some kinds,
+/// waiting for them.
+#[derive(Deserialize, IntoParams)]
+struct EventsAsked {
+    /// After the one numbered so; all of those kept if none is given.
+    after: Option<u64>,
+    /// Only of these kinds, by name, separated by commas.
+    kind: Option<String>,
+    /// As a JSON array: if none are there yet, how many seconds to wait for
+    /// one, up to 60; 0, not at all, by default.
+    wait: Option<f64>,
+}
+
+/// The longest a plain query waits for events.
+const LONGEST_WAIT: f64 = 60.0;
+
+/// The kinds asked for, by name: none for all.
+fn kinds(asked: Option<&str>) -> Result<Option<Vec<crate::Kind>>, String> {
+    let Some(asked) = asked.filter(|asked| !asked.trim().is_empty()) else {
+        return Ok(None);
+    };
+    asked
+        .split(',')
+        .map(|name| {
+            serde_json::from_value(Value::String(name.trim().to_owned()))
+                .map_err(|_| format!("no kind {}", name.trim()))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
 /// What the radio says
 ///
-/// Server-sent events, one for each thing the radio says it did or saw
-/// done to it, as printed on its output: clients come and go, what they
-/// ask and change, what is done to it. Each has its number as its event's
-/// id. The last 500 said are kept: they come first, those after the one
-/// `Last-Event-ID` gives, as a browser asks on following again, or all of
-/// them.
+/// Everything the radio says it did or saw done to it, as printed on its
+/// output, each with its number, from 1, its `kind` and what that kind has
+/// besides: clients come and go (`connected`, `closed`), what they ask
+/// (`config_asked`) and send (`received`, then `accepted` or `refused`),
+/// what it answers them (`answered`) and passes on to them (`heard`), what
+/// is done to it (`state_changed`), and the rest, for people (`note`).
+/// What a client sent or was sent is its `message`, as the radio's own
+/// format reads it (protobuf's JSON on a Meshtastic radio, its `bytes` in
+/// base64), and its `raw` bytes, in hex. `t_ms` counts milliseconds since
+/// the radio started, steadily; `client`, the connection it is about, from
+/// 1. The last 5000 are kept.
+///
+/// Asked for as `text/event-stream`, as a browser's EventSource does, they
+/// come as server-sent events, each with its number as its id: those kept
+/// after `after`, or the one `Last-Event-ID` gives, or all, then each as it
+/// is said. A follower too far behind is told so, with a `lagged` event,
+/// rather than miss some unaware. Asked for otherwise, they come as a JSON
+/// array, of those kept after `after`, at once, or, with `wait`, as soon as
+/// there is one, or empty after so long: for a test, keeping the number of
+/// the last it had, to ask again from. Asked for after one no longer kept,
+/// it answers 410, saying the first kept.
 #[utoipa::path(get, path = "/events", tag = "events",
-    params(("Last-Event-ID" = Option<u64>, Header, description = "The last one had")),
-    responses((status = 200, description = "A stream of them, each JSON", body = crate::Said,
-        content_type = "text/event-stream")))]
-async fn events(headers: HeaderMap) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let after = headers
-        .get("last-event-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse().ok());
-    let (past, live) = crate::following(after);
-    let event = |(n, one): crate::Numbered| {
-        Ok(Event::default()
-            .id(n.to_string())
-            .json_data(&one)
-            .unwrap_or_default())
+    params(EventsAsked,
+        ("Last-Event-ID" = Option<u64>, Header, description = "The last one had, following again")),
+    responses(
+        (status = 200, description = "Those asked for, as an array, or a stream of them, each JSON",
+            content((Vec<crate::Said> = "application/json"), (crate::Said = "text/event-stream"))),
+        (status = 400, description = "A kind it does not have", body = Error),
+        (status = 410, description = "Asked for after one no longer kept", body = Error)))]
+async fn events(headers: HeaderMap, Query(asked): Query<EventsAsked>) -> Response {
+    let kinds = match kinds(asked.kind.as_deref()) {
+        Ok(kinds) => kinds,
+        Err(wrong) => return refused(StatusCode::BAD_REQUEST, wrong),
     };
-    let live = futures_util::stream::unfold(live, |mut said| async move {
+    let streamed = headers
+        .get(header::ACCEPT)
+        .and_then(|accept| accept.to_str().ok())
+        .is_some_and(|accept| accept.contains("text/event-stream"));
+    if streamed {
+        let after = asked.after.or_else(|| {
+            headers
+                .get("last-event-id")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse().ok())
+        });
+        return stream_of(after, kinds).into_response();
+    }
+    let wait = asked.wait.unwrap_or(0.0).clamp(0.0, LONGEST_WAIT);
+    match asked_for(asked.after, kinds.as_deref(), wait).await {
+        Ok(said) => Json(said).into_response(),
+        Err(crate::Forgotten { oldest }) => refused(
+            StatusCode::GONE,
+            format!("no longer kept: the first kept is {oldest}"),
+        ),
+    }
+}
+
+/// Whether one said is of the kinds asked for.
+fn of_kinds(one: &crate::Said, kinds: Option<&[crate::Kind]>) -> bool {
+    kinds.is_none_or(|kinds| kinds.contains(&one.kind))
+}
+
+/// Those said after one, of the kinds asked for: at once, or, if none, the
+/// first to come within `wait` seconds, with any said with it.
+async fn asked_for(
+    after: Option<u64>,
+    kinds: Option<&[crate::Kind]>,
+    wait: f64,
+) -> Result<Vec<crate::Said>, crate::Forgotten> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs_f64(wait);
+    let mut last = after;
+    loop {
+        let (past, mut live) = crate::following(last)?;
+        last = past.last().map(|one| one.n).or(last);
+        let found: Vec<_> = past
+            .into_iter()
+            .filter(|one| of_kinds(one, kinds))
+            .collect();
+        if !found.is_empty() || wait == 0.0 {
+            return Ok(found);
+        }
+        // None yet: the first to come, and those that come with it.
         loop {
-            match said.recv().await {
-                Ok(one) => return Some((one, said)),
-                Err(RecvError::Lagged(_)) => {}
-                Err(RecvError::Closed) => return None,
+            match tokio::time::timeout_at(deadline, live.recv()).await {
+                Err(_) | Ok(Err(RecvError::Closed)) => return Ok(Vec::new()),
+                // Too many at once: read again from those kept.
+                Ok(Err(RecvError::Lagged(_))) => break,
+                Ok(Ok(one)) => {
+                    last = Some(one.n);
+                    if of_kinds(&one, kinds) {
+                        let mut found = vec![one];
+                        while let Ok(more) = live.try_recv() {
+                            if of_kinds(&more, kinds) {
+                                found.push(more);
+                            }
+                        }
+                        return Ok(found);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The radio's events as server-sent ones, those kept after one first,
+/// then each as it is said; caught up from those kept when it falls
+/// behind, and told when it fell too far.
+fn stream_of(
+    after: Option<u64>,
+    kinds: Option<Vec<crate::Kind>>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    /// Where the stream is: what it has to send, how it follows, and the
+    /// last it went through.
+    struct Following {
+        ready: std::collections::VecDeque<crate::Said>,
+        live: Option<tokio::sync::broadcast::Receiver<crate::Said>>,
+        last: Option<u64>,
+    }
+    /// Those kept after the last, and how to follow from there; or, if some
+    /// are no longer kept, saying so first.
+    fn catch_up(following: &mut Following) {
+        // Where it is, ahead of those still to send.
+        let mut from = following.ready.back().map(|one| one.n).or(following.last);
+        loop {
+            match crate::following(from) {
+                Ok((past, live)) => {
+                    following.ready.extend(past);
+                    following.live = Some(live);
+                    return;
+                }
+                Err(crate::Forgotten { oldest }) => {
+                    let first = from.map_or(1, |last| last + 1);
+                    following.ready.push_back(crate::lagged(first, oldest - 1));
+                    from = Some(oldest - 1);
+                }
+            }
+        }
+    }
+    let mut following = Following {
+        ready: std::collections::VecDeque::new(),
+        live: None,
+        last: after,
+    };
+    catch_up(&mut following);
+    let stream = futures_util::stream::unfold(following, move |mut following| {
+        let kinds = kinds.clone();
+        async move {
+            loop {
+                if let Some(one) = following.ready.pop_front() {
+                    following.last = Some(one.n);
+                    if one.kind == crate::Kind::Lagged || of_kinds(&one, kinds.as_deref()) {
+                        let event = Event::default()
+                            .id(one.n.to_string())
+                            .json_data(&one)
+                            .unwrap_or_default();
+                        return Some((Ok(event), following));
+                    }
+                    continue;
+                }
+                let live = following.live.as_mut()?;
+                match live.recv().await {
+                    Ok(one) => {
+                        // Already sent, as one of those kept.
+                        if following.last.is_some_and(|last| one.n <= last) {
+                            continue;
+                        }
+                        following.ready.push_back(one);
+                    }
+                    Err(RecvError::Lagged(_)) => catch_up(&mut following),
+                    Err(RecvError::Closed) => return None,
+                }
             }
         }
     });
-    let stream = futures_util::stream::iter(past).chain(live).map(event);
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
@@ -468,9 +650,13 @@ async fn radio_schema(State(fake): State<Shared>) -> Json<Value> {
         (status = 422, description = "Not what can be changed, as said: nothing changed", body = Error),
     ))]
 async fn change_radio(State(fake): State<Shared>, Json(given): Json<Value>) -> Response {
-    match fake.change_radio(given) {
+    match fake.change_radio(given.clone()) {
         Ok(()) => {
-            crate::say!("how the radio is changed through the API");
+            crate::tell!(
+                StateChanged,
+                {"via": "api", "what": "radio", "given": given},
+                "how the radio is changed through the API"
+            );
             StatusCode::NO_CONTENT.into_response()
         }
         Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
@@ -517,7 +703,11 @@ struct Made {
 async fn add_node(State(fake): State<Shared>, Json(given): Json<Value>) -> Response {
     match fake.add_node(given, None) {
         Ok(id) => {
-            crate::say!("node {id} made through the API");
+            crate::tell!(
+                StateChanged,
+                {"via": "api", "what": "node", "id": id},
+                "node {id} made through the API"
+            );
             (StatusCode::CREATED, Json(Made { id })).into_response()
         }
         Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
@@ -559,9 +749,13 @@ async fn change_node(
     Path(id): Path<String>,
     Json(given): Json<Value>,
 ) -> Response {
-    match fake.change_node(&id, given) {
+    match fake.change_node(&id, given.clone()) {
         Ok(()) => {
-            crate::say!("node {id} changed through the API");
+            crate::tell!(
+                StateChanged,
+                {"via": "api", "what": "node", "id": id, "given": given},
+                "node {id} changed through the API"
+            );
             StatusCode::NO_CONTENT.into_response()
         }
         Err(refusal) => refusal.answer(),
@@ -586,9 +780,13 @@ async fn patch_seen_node(
     Path(id): Path<String>,
     Json(given): Json<Map<String, Value>>,
 ) -> Response {
-    match change_some(fake.as_ref(), &id, given) {
+    match change_some(fake.as_ref(), &id, given.clone()) {
         Ok(()) => {
-            crate::say!("node {id} changed through the API");
+            crate::tell!(
+                StateChanged,
+                {"via": "api", "what": "nodes", "id": id, "given": given},
+                "node {id} changed through the API"
+            );
             StatusCode::NO_CONTENT.into_response()
         }
         Err(refusal) => refusal.answer(),
@@ -644,7 +842,11 @@ pub fn change_some(fake: &dyn Fake, id: &str, given: Map<String, Value>) -> Resu
 async fn remove_node(State(fake): State<Shared>, Path(id): Path<String>) -> Response {
     match fake.remove_node(&id) {
         Ok(()) => {
-            crate::say!("node {id} forgotten through the API");
+            crate::tell!(
+                StateChanged,
+                {"via": "api", "what": "node", "id": id, "forgotten": true},
+                "node {id} forgotten through the API"
+            );
             StatusCode::NO_CONTENT.into_response()
         }
         Err(refusal) => refusal.answer(),
@@ -694,7 +896,11 @@ async fn put_node(State(fake): State<Shared>, Json(file): Json<Value>) -> Respon
 fn changed(done: Result<(), String>) -> Response {
     match done {
         Ok(()) => {
-            crate::say!("the node changed through the API");
+            crate::tell!(
+                StateChanged,
+                {"via": "api", "what": "own_node"},
+                "the node changed through the API"
+            );
             StatusCode::NO_CONTENT.into_response()
         }
         Err(wrong) => refused(StatusCode::UNPROCESSABLE_ENTITY, wrong),
@@ -900,7 +1106,11 @@ async fn say(
     ))]
 async fn forget_chat(State(fake): State<Shared>, Path(chat): Path<String>) -> Response {
     if fake.forget_chat(&chat) {
-        crate::say!("chat {chat} forgotten through the API");
+        crate::tell!(
+            StateChanged,
+            {"via": "api", "what": "chat", "id": chat, "forgotten": true},
+            "chat {chat} forgotten through the API"
+        );
         StatusCode::NO_CONTENT.into_response()
     } else {
         refused(StatusCode::NOT_FOUND, format!("no conversation {chat}"))

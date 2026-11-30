@@ -19,35 +19,89 @@ use std::future::Future;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{LazyLock, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
+
+/// What kind of thing a radio said: a closed list, for whoever inspects
+/// it, a test among them, to pick what it waits for by.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Anything else it says, for people: only its `text`.
+    Note,
+    /// It listens: `port`, its clients'; `api`, its API's, if any.
+    Ready,
+    /// A client connected: `address`.
+    Connected,
+    /// A client's link ended: `reason`, `gone` (it closed it, or failed)
+    /// or `taken_over` (another connected, as a radio's own API closes
+    /// the one before).
+    Closed,
+    /// A client asked for the configuration: `nonce`.
+    ConfigAsked,
+    /// What a client sent, whatever it was: `message`, as the radio's own
+    /// format reads it, and `raw`, its bytes in hex.
+    Received,
+    /// A packet a client sent, taken: `of`, the `received` it was.
+    Accepted,
+    /// A packet a client sent, not taken: `of`, the `received` it was, and
+    /// `reason`.
+    Refused,
+    /// What the radio answered a client about something it sent: `message`
+    /// and `raw`, as for `received`.
+    Answered,
+    /// A packet the radio passes on to a client, heard: `message` and
+    /// `raw`.
+    Heard,
+    /// The radio's queue to the air has room again, told to its clients:
+    /// `free`.
+    QueueFreed,
+    /// The radio was changed through its API or a command.
+    StateChanged,
+    /// Only over the stream: some were missed, from `from` to `to`, too
+    /// many behind to be kept.
+    Lagged,
+}
 
 /// Something a radio said it did, or saw done to it: printed on its output
 /// and told to whoever follows its events.
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
 pub struct Said {
+    /// Its number: one after another, from 1.
+    pub n: u64,
     /// When, in seconds since the epoch.
     pub at: u32,
+    /// When, in milliseconds since the radio started, steadily, whatever
+    /// the clock does: to tell how long between two.
+    pub t_ms: u64,
+    pub kind: Kind,
+    /// The client it is about, by the number its connection was given,
+    /// from 1, if about one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client: Option<u64>,
+    /// As it is printed, for people.
     pub text: String,
+    /// What its kind says it has besides.
+    #[serde(flatten)]
+    #[schema(value_type = Object)]
+    pub detail: serde_json::Map<String, serde_json::Value>,
 }
-
-/// Something said, with its number: one after another, from 1.
-pub type Numbered = (u64, Said);
 
 /// How many of what it said are kept, for whoever comes to follow it late,
-/// or follows it again: while it runs, and gone with it.
-const KEPT: usize = 500;
+/// or follows it again, or asks for them: while it runs, and gone with it.
+const KEPT: usize = 5_000;
 
-/// What it said, each with its number, one after another: those kept, and
-/// the next number.
+/// What it said, one after another: those kept, and the next number.
 struct Kept {
     next: u64,
-    recent: VecDeque<Numbered>,
+    recent: VecDeque<Said>,
 }
 
-static SAID: LazyLock<broadcast::Sender<Numbered>> = LazyLock::new(|| broadcast::channel(256).0);
+static SAID: LazyLock<broadcast::Sender<Said>> = LazyLock::new(|| broadcast::channel(1_024).0);
 static RECENT: LazyLock<Mutex<Kept>> = LazyLock::new(|| {
     Mutex::new(Kept {
         next: 1,
@@ -55,14 +109,42 @@ static RECENT: LazyLock<Mutex<Kept>> = LazyLock::new(|| {
     })
 });
 
-/// Says something the radio did, or saw done to it: printed, kept, and
-/// told to whoever follows its events.
+/// When the radio began, steadily: what `t_ms` counts from.
+static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+tokio::task_local! {
+    /// The client a task serves, by its number: what it says is about it.
+    static CLIENT: u64;
+}
+
+/// Says something the radio did, or saw done to it, for people.
 pub fn said(text: String) {
+    let _ = told(Kind::Note, serde_json::Value::Null, text);
+}
+
+/// Says something the radio did, or saw done to it, of its kind and with
+/// what that kind has besides, an object: printed, kept, and told to
+/// whoever follows its events. About the client the task serves, if any.
+/// Its number, for what is said of it after.
+pub fn told(kind: Kind, detail: serde_json::Value, text: String) -> u64 {
     println!("{text}");
+    let detail = match detail {
+        serde_json::Value::Object(detail) => detail,
+        _ => serde_json::Map::new(),
+    };
     let mut kept = RECENT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let one = (kept.next, Said { at: now(), text });
+    let one = Said {
+        n: kept.next,
+        at: now(),
+        t_ms: u64::try_from(STARTED.elapsed().as_millis()).unwrap_or(u64::MAX),
+        kind,
+        client: CLIENT.try_with(|client| *client).ok(),
+        text,
+        detail,
+    };
+    let n = one.n;
     kept.next += 1;
     if kept.recent.len() == KEPT {
         kept.recent.pop_front();
@@ -70,29 +152,86 @@ pub fn said(text: String) {
     kept.recent.push_back(one.clone());
     // Told while kept, so that whoever comes now gets it once, either way.
     let _ = SAID.send(one);
+    n
+}
+
+/// Asked for what was said after one no longer kept: the first kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Forgotten {
+    pub oldest: u64,
 }
 
 /// What the radio has said after the one numbered so, of those kept (all
-/// of them if none is given), and what it says from now on.
-pub fn following(after: Option<u64>) -> (Vec<Numbered>, broadcast::Receiver<Numbered>) {
+/// of them if none is given), and what it says from now on; or, if some
+/// after it are no longer kept, the first that is.
+pub fn following(after: Option<u64>) -> Result<(Vec<Said>, broadcast::Receiver<Said>), Forgotten> {
     let kept = RECENT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let oldest = kept.recent.front().map_or(kept.next, |one| one.n);
+    if let Some(after) = after
+        && after.saturating_add(1) < oldest
+    {
+        return Err(Forgotten { oldest });
+    }
     let past = kept
         .recent
         .iter()
-        .filter(|(n, _)| after.is_none_or(|after| *n > after))
+        .filter(|one| after.is_none_or(|after| one.n > after))
         .cloned()
         .collect();
-    (past, SAID.subscribe())
+    Ok((past, SAID.subscribe()))
 }
 
-/// As `println!`, and told to whoever follows the radio's events.
+/// What the stream of events says when its follower fell so far behind
+/// that some, from `from` to `to`, are no longer kept: numbered as the last
+/// missed, to go on from it. Neither kept nor printed.
+pub fn lagged(from: u64, to: u64) -> Said {
+    let mut detail = serde_json::Map::new();
+    detail.insert("from".into(), from.into());
+    detail.insert("to".into(), to.into());
+    Said {
+        n: to,
+        at: now(),
+        t_ms: u64::try_from(STARTED.elapsed().as_millis()).unwrap_or(u64::MAX),
+        kind: Kind::Lagged,
+        client: None,
+        text: format!("missed {from} to {to}, too far behind"),
+        detail,
+    }
+}
+
+/// As `println!`, and told to whoever follows the radio's events, for
+/// people.
 #[macro_export]
 macro_rules! say {
     ($($arg:tt)*) => {
         $crate::said(::std::format!($($arg)*))
     };
+}
+
+/// As `say!`, of a kind and with what it has besides, as `json!` takes an
+/// object: `tell!(ConfigAsked, {"nonce": nonce}, "asked, nonce {nonce}")`.
+#[macro_export]
+macro_rules! tell {
+    ($kind:ident, $detail:tt, $($arg:tt)*) => {
+        $crate::told(
+            $crate::Kind::$kind,
+            ::serde_json::json!($detail),
+            ::std::format!($($arg)*),
+        )
+    };
+}
+
+/// Bytes as hex, as `raw` has them.
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
 }
 
 static CLIENTS: AtomicUsize = AtomicUsize::new(0);
@@ -160,12 +299,16 @@ pub fn uptime() -> u32 {
     now().saturating_sub(*BEGAN)
 }
 
-/// What a radio is started with: `[--config <file>] [port [api port]]`.
-/// The ports, given, win over its file's.
+/// What a radio is started with: `[--config <file>] [--ready-file <file>]
+/// [port [api port]]`. The ports, given, win over its file's.
 #[derive(Debug, Default)]
 pub struct Started {
     /// The node's file, if any.
     pub config: Option<PathBuf>,
+    /// Where to write the ports it listens on, as JSON, once it does: for
+    /// whoever started it, a test, to know when it is ready, and where,
+    /// when it was given port 0.
+    pub ready_file: Option<PathBuf>,
     /// The port its clients reach it on.
     pub port: Option<u16>,
     /// The port its API listens on.
@@ -274,6 +417,10 @@ fn started_with(args: impl IntoIterator<Item = String>) -> Result<Started, Box<d
             started.config = Some(args.next().ok_or("--config needs a file")?.into());
         } else if let Some(file) = arg.strip_prefix("--config=") {
             started.config = Some(file.into());
+        } else if arg == "--ready-file" {
+            started.ready_file = Some(args.next().ok_or("--ready-file needs a file")?.into());
+        } else if let Some(file) = arg.strip_prefix("--ready-file=") {
+            started.ready_file = Some(file.into());
         } else {
             ports.push(
                 arg.parse::<u16>()
@@ -285,16 +432,21 @@ fn started_with(args: impl IntoIterator<Item = String>) -> Result<Started, Box<d
     started.port = ports.next();
     started.api = ports.next();
     if ports.next().is_some() {
-        return Err("usage: [--config <file>] [port [api port]]".into());
+        return Err("usage: [--config <file>] [--ready-file <file>] [port [api port]]".into());
     }
     Ok(started)
 }
 
 /// The port a radio's API listens on: the one it was started with, or its
-/// file's, or the one after its own; none if that is 0.
+/// file's, or the one after its own; none if the one given is 0. A radio
+/// on port 0, any free port, has its API on any free one too, unless told.
 pub fn api_port(started: Option<u16>, file: Option<u16>, port: u16) -> Option<u16> {
-    let api = started.or(file).unwrap_or(port.saturating_add(1));
-    (api != 0).then_some(api)
+    match started.or(file) {
+        Some(0) => None,
+        Some(api) => Some(api),
+        None if port == 0 => Some(0),
+        None => Some(port.saturating_add(1)),
+    }
 }
 
 /// A node's file, read: TOML, saying what is wrong with it and where if it
@@ -323,55 +475,117 @@ impl Drop for Counted {
     }
 }
 
-/// Serves a radio: its clients on `port`, on every address, each handed to
-/// `serve`; and, given, its API. `banner` says which radio it is, once it
-/// listens. With `one_client`, as a real radio's TCP API does, a client
-/// connecting closes the one before; without, as a splitter would, all are
-/// served at once.
+/// A client's link, said closed as it ends, however it ends: by its
+/// number, and why, unless said otherwise before.
+struct Link {
+    client: u64,
+    address: std::net::SocketAddr,
+    reason: Arc<Mutex<&'static str>>,
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        let (client, address) = (self.client, self.address);
+        let reason = *self
+            .reason
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // As about the client, though its task is over.
+        CLIENT.sync_scope(client, || {
+            tell!(
+                Closed,
+                {"address": address.to_string(), "reason": reason},
+                "client {address} closed: {}",
+                reason.replace('_', " ")
+            );
+        });
+    }
+}
+
+/// Serves a radio: its clients on `port`, on every address (any free one if
+/// 0), each handed to `serve`; and, given, its API. `banner` says which
+/// radio it is, once it listens, and `ready_file`, given, gets the ports it
+/// listens on then. With `one_client`, as a real radio's TCP API does, a
+/// client connecting closes the one before; without, as a splitter would,
+/// all are served at once. Each client has a number, from 1, which what is
+/// said while serving it carries.
 pub async fn run<S, F>(
     port: u16,
     api: Option<Api>,
     banner: &str,
     one_client: bool,
+    ready_file: Option<&Path>,
     serve: S,
 ) -> Result<(), Box<dyn Error>>
 where
     S: Fn(TcpStream) -> F,
     F: Future<Output = std::io::Result<()>> + Send + 'static,
 {
-    // Its uptime counts from now.
+    // Its uptime counts from now, and what it says too.
     LazyLock::force(&BEGAN);
+    LazyLock::force(&STARTED);
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
-    say!("{banner}");
-    if let Some(Api {
-        port,
-        address,
-        router,
-    }) = api
-    {
-        let api = TcpListener::bind((address, port)).await?;
-        say!("API on http://{address}:{port}/, its reference at /docs");
-        tokio::spawn(async move {
-            let _ = axum::serve(api, router).await;
-        });
+    let port = listener.local_addr()?.port();
+    let api = match api {
+        Some(Api {
+            port,
+            address,
+            router,
+        }) => {
+            let api = TcpListener::bind((address, port)).await?;
+            let port = api.local_addr()?.port();
+            tokio::spawn(async move {
+                let _ = axum::serve(api, router).await;
+            });
+            Some((address, port))
+        }
+        None => None,
+    };
+    let ports = serde_json::json!({"port": port, "api": api.map(|(_, port)| port)});
+    if let Some(file) = ready_file {
+        // Whole or not at all, for whoever waits for it to appear.
+        let part = file.with_extension("part");
+        std::fs::write(&part, ports.to_string())?;
+        std::fs::rename(&part, file)?;
     }
-    let mut before: Option<tokio::task::JoinHandle<()>> = None;
+    tell!(Ready, ports, "{banner} on port {port}");
+    if let Some((address, port)) = api {
+        say!("API on http://{address}:{port}/, its reference at /docs");
+    }
+    static NUMBERS: AtomicU64 = AtomicU64::new(1);
+    let mut before: Option<(tokio::task::JoinHandle<()>, Arc<Mutex<&'static str>>)> = None;
     loop {
         let (stream, address) = listener.accept().await?;
-        if one_client && let Some(before) = before.take().filter(|b| !b.is_finished()) {
+        if one_client
+            && let Some((before, reason)) = before.take().filter(|(b, _)| !b.is_finished())
+        {
+            *reason
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = "taken_over";
             say!("client before closed, for {address}, as a radio's API does");
             before.abort();
         }
-        say!("client {address}");
+        let client = NUMBERS.fetch_add(1, Ordering::Relaxed);
+        CLIENT.sync_scope(client, || {
+            tell!(Connected, {"address": address.to_string()}, "client {address}");
+        });
         CLIENTS.fetch_add(1, Ordering::Relaxed);
         let _ = CONNECTED.send(address.to_string());
-        let serving = serve(stream);
-        before = Some(tokio::spawn(async move {
+        let reason = Arc::new(Mutex::new("gone"));
+        let link = Link {
+            client,
+            address,
+            reason: Arc::clone(&reason),
+        };
+        let serving = CLIENT.scope(client, serve(stream));
+        let task = tokio::spawn(async move {
             let _counted = Counted;
+            let _link = link;
             if let Err(error) = serving.await {
                 say!("client {address} gone: {error}");
             }
-        }));
+        });
+        before = Some((task, reason));
     }
 }
 
@@ -390,6 +604,34 @@ mod tests {
         assert_eq!(api_port(Some(9000), Some(7435), 4403), Some(9000));
         assert_eq!(api_port(None, Some(0), 4403), None);
         assert_eq!(api_port(Some(0), None, 4403), None);
+        // Any free port, the API too, unless told.
+        assert_eq!(api_port(None, None, 0), Some(0));
+        assert_eq!(api_port(Some(0), None, 0), None);
+        assert_eq!(api_port(Some(7435), None, 0), Some(7435));
+    }
+
+    #[test]
+    fn what_is_no_longer_kept_is_said_so_not_left_out() {
+        let first = told(Kind::Note, serde_json::Value::Null, "first".into());
+        for i in 0..KEPT {
+            tell!(StateChanged, {"i": i}, "one more");
+        }
+        // After one evicted: not those kept, as if nothing were missed.
+        let Err(Forgotten { oldest }) = following(Some(first)) else {
+            panic!("some after the first are no longer kept");
+        };
+        assert!(oldest > first + 1);
+        // From the first kept on, all there.
+        let (kept, _) = following(Some(oldest - 1)).expect("kept");
+        assert_eq!(kept.first().map(|one| one.n), Some(oldest));
+        assert!(kept.windows(2).all(|two| two[1].n == two[0].n + 1));
+        // What a kind has besides goes with it.
+        let one = kept
+            .iter()
+            .find(|one| one.kind == Kind::StateChanged)
+            .unwrap();
+        assert!(one.detail.contains_key("i"));
+        assert_eq!(lagged(3, 9).n, 9);
     }
 
     #[test]
@@ -411,5 +653,9 @@ mod tests {
         assert!(started_with(args("--config")).is_err());
         assert!(started_with(args("lab")).is_err());
         assert!(started_with(args("1 2 3")).is_err());
+        let started = started_with(args("--ready-file ready.json 0")).unwrap();
+        assert_eq!(started.ready_file, Some(PathBuf::from("ready.json")));
+        assert_eq!(started.port, Some(0));
+        assert!(started_with(args("--ready-file")).is_err());
     }
 }

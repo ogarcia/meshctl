@@ -14,6 +14,8 @@ use meshctl_proto::meshtastic::{
     to_radio,
 };
 use prost::Message;
+use prost_reflect::DynamicMessage;
+use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -21,16 +23,146 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::broadcast;
 
-pub async fn send(
+/// Sends a client something about what it sent, said as answered.
+async fn send(
     writer: &mut tokio::net::tcp::OwnedWriteHalf,
     reply: from_radio::PayloadVariant,
+) -> std::io::Result<()> {
+    write(writer, reply, meshctl_fakes::Kind::Answered).await
+}
+
+/// Sends a client something, said as of its kind, unless a note: then
+/// only sent, as each part of the configuration is.
+async fn write(
+    writer: &mut tokio::net::tcp::OwnedWriteHalf,
+    reply: from_radio::PayloadVariant,
+    kind: meshctl_fakes::Kind,
 ) -> std::io::Result<()> {
     let message = FromRadio {
         id: 0,
         payload_variant: Some(reply),
     };
-    let framed = frame::encode(&message.encode_to_vec()).expect("fits");
+    let bytes = message.encode_to_vec();
+    if kind != meshctl_fakes::Kind::Note {
+        let text = format!(
+            "{} {}",
+            if kind == meshctl_fakes::Kind::Heard {
+                "passed on"
+            } else {
+                "answered"
+            },
+            described_from(&message)
+        );
+        meshctl_fakes::told(
+            kind,
+            wire("meshtastic.FromRadio", &bytes, packet_of_from(&message)),
+            text,
+        );
+    }
+    let framed = frame::encode(&bytes).expect("fits");
     writer.write_all(&framed).await
+}
+
+/// A message as protobuf's JSON has it, by its full name: its fields by
+/// their JSON names, enums by name, `bytes` in base64.
+fn proto_json(name: &str, bytes: &[u8]) -> Value {
+    meshctl_proto::descriptors()
+        .get_message_by_name(name)
+        .and_then(|descriptor| DynamicMessage::decode(descriptor, bytes).ok())
+        .and_then(|message| serde_json::to_value(&message).ok())
+        .unwrap_or(Value::Null)
+}
+
+/// What a decoded packet carries, read as its port has it: its text, or
+/// its message as protobuf's JSON; none for a port not read here.
+fn payload_json(data: &pb::Data) -> Option<Value> {
+    let name = match PortNum::try_from(data.portnum).ok()? {
+        PortNum::TextMessageApp | PortNum::AlertApp => {
+            return Some(Value::String(
+                String::from_utf8_lossy(&data.payload).into_owned(),
+            ));
+        }
+        PortNum::RoutingApp => "meshtastic.Routing",
+        PortNum::PositionApp => "meshtastic.Position",
+        PortNum::NodeinfoApp => "meshtastic.User",
+        PortNum::TelemetryApp => "meshtastic.Telemetry",
+        PortNum::AdminApp => "meshtastic.AdminMessage",
+        PortNum::TracerouteApp => "meshtastic.RouteDiscovery",
+        PortNum::WaypointApp => "meshtastic.Waypoint",
+        PortNum::NeighborinfoApp => "meshtastic.NeighborInfo",
+        _ => return None,
+    };
+    Some(proto_json(name, &data.payload))
+}
+
+/// What is said of a message on the wire: `message`, as protobuf's JSON;
+/// `raw`, its bytes in hex; and, for a decoded packet, its `payload` read.
+fn wire(name: &str, bytes: &[u8], packet: Option<&MeshPacket>) -> Value {
+    let mut said = json!({"message": proto_json(name, bytes), "raw": meshctl_fakes::hex(bytes)});
+    if let Some(mesh_packet::PayloadVariant::Decoded(data)) =
+        packet.and_then(|p| p.payload_variant.as_ref())
+        && let Some(payload) = payload_json(data)
+    {
+        said["payload"] = payload;
+    }
+    said
+}
+
+fn packet_of_from(message: &FromRadio) -> Option<&MeshPacket> {
+    match &message.payload_variant {
+        Some(from_radio::PayloadVariant::Packet(packet)) => Some(packet),
+        _ => None,
+    }
+}
+
+/// What a packet is, in a few words.
+fn described_packet(packet: &MeshPacket) -> String {
+    let port = match &packet.payload_variant {
+        Some(mesh_packet::PayloadVariant::Decoded(data)) => PortNum::try_from(data.portnum)
+            .map_or_else(|_| data.portnum.to_string(), |p| p.as_str_name().to_owned()),
+        _ => "encrypted".into(),
+    };
+    format!(
+        "packet {} !{:08x} -> !{:08x} {port}",
+        packet.id, packet.from, packet.to
+    )
+}
+
+/// What a client was sent, in a few words.
+fn described_from(message: &FromRadio) -> String {
+    match &message.payload_variant {
+        Some(from_radio::PayloadVariant::Packet(packet)) => described_packet(packet),
+        Some(from_radio::PayloadVariant::QueueStatus(status)) => format!(
+            "QueueStatus res {} free {} for {}",
+            status.res, status.free, status.mesh_packet_id
+        ),
+        Some(from_radio::PayloadVariant::ClientNotification(told)) => {
+            format!("notification {:?}", told.message)
+        }
+        Some(other) => format!("{other:?}").chars().take(60).collect(),
+        None => "nothing".into(),
+    }
+}
+
+/// What a client sent, in a few words.
+fn described_to(message: &ToRadio) -> String {
+    match &message.payload_variant {
+        Some(to_radio::PayloadVariant::Packet(packet)) => described_packet(packet),
+        Some(to_radio::PayloadVariant::WantConfigId(nonce)) => format!("want_config {nonce}"),
+        Some(to_radio::PayloadVariant::Heartbeat(_)) => "heartbeat".into(),
+        Some(to_radio::PayloadVariant::Disconnect(_)) => "disconnect".into(),
+        Some(other) => format!("{other:?}").chars().take(60).collect(),
+        None => "nothing".into(),
+    }
+}
+
+/// Says a packet a client sent refused, and why.
+fn refused(received: u64, packet: &MeshPacket, reason: &str, text: String) {
+    meshctl_fakes::tell!(
+        Refused,
+        {"of": received, "packet_id": packet.id, "reason": reason},
+        "{text}"
+    );
 }
 
 /// As many packets as the firmware's queue to the air holds (MAX_TX_QUEUE):
@@ -191,11 +323,24 @@ pub async fn serve(
             event = events.recv() => {
                 match event {
                     Ok(Event::Heard(packet)) => {
-                        send(&mut writer, from_radio::PayloadVariant::Packet(packet)).await?;
+                        // The radio's own answer to what was sent, its
+                        // routing to itself; what else, heard.
+                        let own = packet.from == ME && packet.to == ME && matches!(
+                            &packet.payload_variant,
+                            Some(mesh_packet::PayloadVariant::Decoded(data))
+                                if data.portnum == PortNum::RoutingApp as i32
+                        );
+                        let kind = if own {
+                            meshctl_fakes::Kind::Answered
+                        } else {
+                            meshctl_fakes::Kind::Heard
+                        };
+                        write(&mut writer, from_radio::PayloadVariant::Packet(packet), kind).await?;
                     }
                     Ok(Event::Drop) => return Ok(()),
                     Ok(Event::Room(free)) => {
-                        send(&mut writer, queue_status(0, free, 0)).await?;
+                        meshctl_fakes::tell!(QueueFreed, {"free": free}, "queue has room: {free} free");
+                        write(&mut writer, queue_status(0, free, 0), meshctl_fakes::Kind::Note).await?;
                     }
                     Err(_) => {}
                 }
@@ -207,12 +352,36 @@ pub async fn serve(
         }
         for payload in parser.feed(&buf[..n]) {
             let Ok(message) = ToRadio::decode(payload.as_slice()) else {
+                meshctl_fakes::tell!(
+                    Received,
+                    {"message": null, "raw": meshctl_fakes::hex(&payload)},
+                    "received what is not a ToRadio"
+                );
                 continue;
             };
+            let to_packet = match &message.payload_variant {
+                Some(to_radio::PayloadVariant::Packet(packet)) => Some(packet),
+                _ => None,
+            };
+            let received = meshctl_fakes::told(
+                meshctl_fakes::Kind::Received,
+                wire("meshtastic.ToRadio", &payload, to_packet),
+                format!("received {}", described_to(&message)),
+            );
             let replies: Vec<from_radio::PayloadVariant> = match message.payload_variant {
                 Some(to_radio::PayloadVariant::WantConfigId(nonce)) => {
-                    meshctl_fakes::say!("configuration asked for, nonce {nonce}");
-                    radio.lock().unwrap().configuration(nonce)
+                    meshctl_fakes::tell!(
+                        ConfigAsked,
+                        {"nonce": nonce, "of": received},
+                        "configuration asked for, nonce {nonce}"
+                    );
+                    let configuration = radio.lock().unwrap().configuration(nonce);
+                    let parts = configuration.len();
+                    for part in configuration {
+                        write(&mut writer, part, meshctl_fakes::Kind::Note).await?;
+                    }
+                    meshctl_fakes::say!("configuration sent, {parts} parts, nonce {nonce}");
+                    continue;
                 }
                 Some(to_radio::PayloadVariant::Packet(packet)) => {
                     let Some(mesh_packet::PayloadVariant::Decoded(data)) =
@@ -232,7 +401,12 @@ pub async fn serve(
                     };
                     let free_now = free.unwrap_or(TX_QUEUE);
                     if let (Ok(()), Some(minutes)) = (&paced, spent.filter(|_| packet.to != ME)) {
-                        meshctl_fakes::say!("duty cycle spent: packet {} refused", packet.id);
+                        refused(
+                            received,
+                            &packet,
+                            "duty_cycle",
+                            format!("duty cycle spent: packet {} refused", packet.id),
+                        );
                         send(
                             &mut writer,
                             warning(
@@ -264,12 +438,23 @@ pub async fn serve(
                     // for, its own retries for it stopped, and only its
                     // QueueStatus says so; no routing error.
                     if paced.is_ok() && packet.to != ME && free == Some(0) {
-                        meshctl_fakes::say!("queue full: packet {} dropped", packet.id);
+                        refused(
+                            received,
+                            &packet,
+                            "queue_full",
+                            format!("queue full: packet {} dropped", packet.id),
+                        );
                         send(&mut writer, queue_status(QUEUE_FULL, 0, packet.id)).await?;
                         continue;
                     }
                     match paced {
                         Ok(()) => {
+                            meshctl_fakes::tell!(
+                                Accepted,
+                                {"of": received, "packet_id": packet.id},
+                                "packet {} taken",
+                                packet.id
+                            );
                             // A slot taken, while they are counted.
                             let free = match free {
                                 Some(free) if packet.to != ME => {
@@ -282,11 +467,21 @@ pub async fn serve(
                             send(&mut writer, queued(&packet, free)).await?;
                         }
                         Err(Refused::Again) => {
-                            meshctl_fakes::say!("packet {} sent again: dropped", packet.id);
+                            refused(
+                                received,
+                                &packet,
+                                "duplicate",
+                                format!("packet {} sent again: dropped", packet.id),
+                            );
                             continue;
                         }
                         Err(Refused::Broadcast) => {
-                            meshctl_fakes::say!("traceroute to everyone: refused");
+                            refused(
+                                received,
+                                &packet,
+                                "traceroute_broadcast",
+                                "traceroute to everyone: refused".into(),
+                            );
                             send(
                                 &mut writer,
                                 warning(
@@ -300,7 +495,12 @@ pub async fn serve(
                             continue;
                         }
                         Err(Refused::TooSoon(told)) => {
-                            meshctl_fakes::say!("port {} sent too soon: refused", data.portnum);
+                            refused(
+                                received,
+                                &packet,
+                                "rate_limit",
+                                format!("port {} sent too soon: refused", data.portnum),
+                            );
                             if let Some((message, kind)) = told {
                                 send(&mut writer, warning(&packet, message, kind)).await?;
                             }

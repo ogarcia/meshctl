@@ -505,7 +505,11 @@ pub fn run_in(shared: &Arc<dyn Fake>, line: &str, run: Option<u32>) -> Result<St
     }?;
     // Told as done, but what only shows.
     if first != "help" && !(first == "node" && rest.first().is_some_and(|w| w == "list")) {
-        crate::say!("command: {line} -> {said}");
+        crate::tell!(
+            StateChanged,
+            {"via": "command", "line": line, "said": said},
+            "command: {line} -> {said}"
+        );
     }
     Ok(said)
 }
@@ -568,7 +572,11 @@ fn set_up(shared: &Arc<dyn Fake>, scenario: &Scenario, rest: &[String]) -> Resul
     let fake = shared.as_ref();
     let line = written_line(fake, scenario, rest)?;
     let (run, said) = crate::stories::set_up(shared, &line);
-    crate::say!("scenario: {line} -> {said}");
+    crate::tell!(
+        StateChanged,
+        {"via": "scenario", "line": line, "said": said},
+        "scenario: {line} -> {said}"
+    );
     Ok(match run {
         Some(run) => format!("#{run} {said}"),
         None => said,
@@ -588,7 +596,12 @@ fn undo(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
     };
     let run = scenarios::take(id).ok_or_else(|| format!("no run {id}"))?;
     let said = fake.undo(id);
-    crate::say!("scenario undone: {} -> {said}", run.line);
+    crate::tell!(
+        StateChanged,
+        {"via": "scenario", "line": run.line, "undone": true, "said": said},
+        "scenario undone: {} -> {said}",
+        run.line
+    );
     Ok(format!("{}: {said}", run.line))
 }
 
