@@ -391,8 +391,9 @@ impl Radio {
             channels[slot] = (name.into(), region_key(name));
         }
         Self {
-            // A ship of the Culture's, as Iain M. Banks named them: Just Testing.
-            name: "Solo probando".into(),
+            // A ship of the Culture's, as Iain M. Banks named them, picked as
+            // it starts: its file names it otherwise.
+            name: meshctl_fakes::names::a_ship().0.into(),
             lat: 43_362_300,
             lon: -8_411_500,
             frequency: 869_618,

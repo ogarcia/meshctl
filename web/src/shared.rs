@@ -895,11 +895,11 @@ mod tests {
     fn what_the_apps_share_is_read() {
         let key = "c0".repeat(32);
         assert_eq!(
-            read(&format!("<{key}:1:Solo probando>")),
+            read(&format!("<{key}:1:Just Testing>")),
             Some(Shared::Contact {
                 key: key.clone(),
                 kind: 1,
-                name: "Solo probando".into()
+                name: "Just Testing".into()
             })
         );
         // A name with a colon keeps it.

@@ -1226,7 +1226,7 @@ mod tests {
         payload.extend(869_618u32.to_le_bytes());
         payload.extend(62_500u32.to_le_bytes());
         payload.extend([7, 6]);
-        payload.extend(b"Solo probando");
+        payload.extend(b"Just Testing");
         let Some(Response::SelfInfo(me)) = Response::parse(&payload) else {
             panic!("self info");
         };
@@ -1234,7 +1234,7 @@ mod tests {
         assert_eq!(me.frequency, 869_618);
         assert_eq!(me.bandwidth, 62_500);
         assert_eq!((me.spreading_factor, me.coding_rate), (7, 6));
-        assert_eq!(me.name, "Solo probando");
+        assert_eq!(me.name, "Just Testing");
     }
 
     #[test]

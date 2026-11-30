@@ -252,11 +252,14 @@ impl Radio {
                 (index, channel)
             })
             .collect();
+        // A ship of the Culture's, as Iain M. Banks named them, picked as it
+        // starts: its file names it otherwise.
+        let (long_name, short_name) = meshctl_fakes::names::a_ship();
         Self {
             owner: pb::User {
                 id: format!("!{ME:08x}"),
-                long_name: "Fake radio".into(),
-                short_name: "FAKE".into(),
+                long_name: long_name.into(),
+                short_name: short_name.into(),
                 hw_model: pb::HardwareModel::HeltecV3 as i32,
                 ..Default::default()
             },

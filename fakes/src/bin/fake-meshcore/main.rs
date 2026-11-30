@@ -97,10 +97,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         address: file.fake.listen.unwrap_or([127, 0, 0, 1].into()),
         router: meshctl_fakes::api::router(fake),
     });
+    // As named, by its file or as it started: said as it listens.
+    let name = radio.lock().unwrap().name.clone();
     meshctl_fakes::run(
         port,
         api,
-        "fake MeshCore radio",
+        &format!("fake MeshCore radio {name}"),
         one_client,
         started.ready_file.as_deref(),
         serve,

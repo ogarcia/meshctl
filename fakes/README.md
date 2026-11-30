@@ -203,7 +203,9 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
 
 ## fake-meshtastic
 
-Node `!1234abcd`, *Fake radio* (`FAKE`). It sends every part of the
+Node `!1234abcd`, named as it starts after a ship of Iain M. Banks'
+Culture, picked at random (*Problem Child*, `PRCH`; *So Much For
+Subtlety*, `SMFS`…), unless its file names it. It sends every part of the
 configuration and every module the protobufs know, in the firmware's order,
 or only the settings or only the nodes for its special nonces (69420,
 69421); answers admin requests, giving a passkey but asking a client for
@@ -283,7 +285,9 @@ And its own commands, done at once, with no undo:
 
 ## fake-meshcore
 
-*Solo probando*, a companion radio. It speaks the companion protocol as the
+A companion radio, named as it starts after a ship of Iain M. Banks'
+Culture, picked at random (*Just Testing*, *Sleeper Service*…), unless its
+file names it. It speaks the companion protocol as the
 firmware does, keeps its contacts and channels, queues the messages it hears
 to be pulled, in the form the last client's DEVICE_QUERY asks for (below
 version 3, or with none, the older one), and acknowledges direct messages
