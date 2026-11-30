@@ -6,6 +6,8 @@
 //! their nodes. Over fourteen hundred, none twice, with no numbers; the same
 //! for the same index, and each where its town is.
 
+use std::collections::HashSet;
+
 /// A node of a crowd as named: its long name, its four letters, and where
 /// it is about, in degrees.
 pub struct Named {
@@ -164,13 +166,32 @@ const fn min(a: usize, b: usize) -> usize {
 /// The name of a crowd's node, by its index; past [`MANY`], over again
 /// with its index after it.
 pub fn named(index: u32) -> Named {
-    named_but(index, "")
+    named_but(index, &HashSet::new())
 }
 
-/// The name of a crowd's node, by its index, but one the radio itself has:
-/// a ship of that name is named as any other node in its place.
-pub fn named_but(index: u32, own: &str) -> Named {
-    if let Some((_, long, short, lat, lon)) = LANDMARKS.iter().find(|l| l.0 == index) {
+/// The name of a crowd's node, by its index, but one a node there has
+/// already, `taken` (the radio's own among them): a landmark or a ship of
+/// that name is named as any other node in its place, and such a name taken
+/// too has a number after it, the first free.
+pub fn named_but(index: u32, taken: &HashSet<String>) -> Named {
+    let mut named = chosen(index, taken);
+    if taken.contains(&named.long) {
+        let base = named.long.clone();
+        named.long = (2..)
+            .map(|n| format!("{base} {n}"))
+            .find(|long| !taken.contains(long))
+            .unwrap_or(base);
+    }
+    named
+}
+
+/// The name of a crowd's node, by its index: a landmark's or a ship's not
+/// taken, or else as the crowd names any other.
+fn chosen(index: u32, taken: &HashSet<String>) -> Named {
+    if let Some((_, long, short, lat, lon)) = LANDMARKS
+        .iter()
+        .find(|l| l.0 == index && !taken.contains(l.1))
+    {
         return Named {
             long: (*long).into(),
             short: (*short).into(),
@@ -180,7 +201,7 @@ pub fn named_but(index: u32, own: &str) -> Named {
             town: true,
         };
     }
-    if let Some((_, long, short)) = SHIPS.iter().find(|s| s.0 == index && s.1 != own) {
+    if let Some((_, long, short)) = SHIPS.iter().find(|s| s.0 == index && !taken.contains(s.1)) {
         // About anywhere, as one with no town in its name.
         let town = TOWNS[(index as usize * 7 + 5) % TOWNS.len()];
         return Named {
@@ -261,7 +282,6 @@ pub fn near(about: (f64, f64), km: f64, angle: f64, far: f64) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
 
     #[test]
     fn none_is_named_twice() {
@@ -288,9 +308,11 @@ mod tests {
         assert_eq!(named(13).short, "PRCH");
         assert!(named(13).ship && !named(13).landmark && !named(13).town);
         // The radio's own name: not a ship of it, but a node as any other.
-        let own = named_but(13, "Problem Child");
+        let taken = HashSet::from(["Problem Child".to_owned()]);
+        let own = named_but(13, &taken);
         assert_ne!(own.long, "Problem Child");
-        assert_eq!(named_but(29, "Problem Child").long, "So Much For Subtlety");
+        assert!(!own.ship);
+        assert_eq!(named_but(29, &taken).long, "So Much For Subtlety");
         // As firmware 2.8 keeps a long name, whole.
         assert!(SHIPS.iter().all(|s| s.1.len() <= 24 && s.2.len() == 4));
         // Apart from the landmarks.
@@ -302,6 +324,21 @@ mod tests {
         let picked: HashSet<&str> = (0..500).map(|_| a_ship().0).collect();
         assert!(picked.len() > 5, "{picked:?}");
         assert!(picked.iter().all(|long| SHIPS.iter().any(|s| s.1 == *long)));
+    }
+
+    #[test]
+    fn a_name_a_node_has_already_is_not_given_again() {
+        // A landmark a scenario brings: a node as any other in its place,
+        // where its name says.
+        let taken = HashSet::from(["Hércules Tower".to_owned()]);
+        let there = named_but(3, &taken);
+        assert!(!there.landmark && there.town);
+        assert_ne!(there.long, "Hércules Tower");
+        // A name as the crowd gives any, taken by hand: a number after it.
+        let taken = HashSet::from(["Uxía A Coruña".to_owned()]);
+        assert_eq!(named_but(0, &taken).long, "Uxía A Coruña 2");
+        let taken = HashSet::from(["Uxía A Coruña".to_owned(), "Uxía A Coruña 2".to_owned()]);
+        assert_eq!(named_but(0, &taken).long, "Uxía A Coruña 3");
     }
 
     #[test]

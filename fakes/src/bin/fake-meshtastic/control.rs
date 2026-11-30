@@ -59,8 +59,15 @@ pub fn control(
             let mut radio = lock();
             // In place of a crowd before; the nodes made stay.
             radio.nodes.retain(|peer| peer.origin != Origin::Crowd);
-            let own = radio.owner.long_name.clone();
-            let crowd = crate::crowd::crowd(count, &own);
+            // None named as a node it has, or itself: no node twice.
+            let mut taken: std::collections::HashSet<String> = radio
+                .nodes
+                .iter()
+                .filter_map(|peer| peer.info.user.as_ref().map(|u| u.long_name.clone()))
+                .chain(radio.contacts.values().map(|u| u.long_name.clone()))
+                .collect();
+            taken.insert(radio.owner.long_name.clone());
+            let crowd = crate::crowd::crowd(count, &taken);
             let told = crowd.len();
             // Heard, all of them, but none answers what it is asked.
             radio.nodes.extend(crowd.into_iter().map(|info| Peer {

@@ -60,11 +60,11 @@ fn key_of(index: u32) -> [u8; 32] {
 /// `at`: six in ten companions, a quarter repeaters, the rest sensors and
 /// rooms; most where they say, one in ten nowhere, at any distance, a path
 /// known to most.
-/// None is named as the radio itself, `own`.
-pub fn crowd(count: u32, at: u32, own: &str) -> Vec<Contact> {
+/// None is named as a contact the radio has, or itself, `taken`.
+pub fn crowd(count: u32, at: u32, taken: &std::collections::HashSet<String>) -> Vec<Contact> {
     (0..count)
         .map(|i| {
-            let named = named_but(i, own);
+            let named = named_but(i, taken);
             // A landmark is a repeater, where it really is.
             let kind = if named.landmark {
                 2

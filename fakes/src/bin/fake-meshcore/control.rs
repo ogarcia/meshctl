@@ -143,8 +143,11 @@ pub fn control(
             let room = u32::from(MAX_CONTACTS)
                 .saturating_sub(u32::try_from(radio.contacts.len()).unwrap_or(u32::MAX));
             let clock = radio.clock();
-            let own = radio.name.clone();
-            let mut crowd = crate::crowd::crowd(count.min(room), clock, &own);
+            // None named as a contact it has, or itself: no node twice.
+            let mut taken: std::collections::HashSet<String> =
+                radio.contacts.iter().map(|c| c.name.clone()).collect();
+            taken.insert(radio.name.clone());
+            let mut crowd = crate::crowd::crowd(count.min(room), clock, &taken);
             for contact in &mut crowd {
                 contact.ways.run = Some(run);
             }
