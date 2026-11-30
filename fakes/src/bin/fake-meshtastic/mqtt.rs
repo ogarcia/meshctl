@@ -5,8 +5,9 @@
 //! it (MQTT.cpp): with its module on and a channel with its downlink on, it
 //! connects to its broker, subscribes to `{root}/2/e/{channel}/+` for each
 //! such channel and to `{root}/2/e/PKI/+`, and takes each packet that comes
-//! as heard through MQTT, opened with its channel's key, but its own and
-//! those heard already through another gateway. It never publishes: a fake
+//! as heard through MQTT, opened with its channel's key, but its own,
+//! those heard already through another gateway, and those it is set to
+//! drop: from a node ignored, or any with its LoRa's `ignore_mqtt` on. It never publishes: a fake
 //! radio on a real mesh's broker would show on its map.
 //!
 //! MQTT 3.1.1 as little as it takes, written here: CONNECT, SUBSCRIBE, a
@@ -480,6 +481,10 @@ async fn serve(
                 heard += 1;
                 let Ok(envelope) = pb::ServiceEnvelope::decode(payload) else { continue };
                 let Some(packet) = taken(wanted, envelope) else { continue };
+                // What the radio is set to drop: a node ignored, or MQTT.
+                if radio.lock().unwrap_or_else(|e| e.into_inner()).drops_from_mqtt(packet.from) {
+                    continue;
+                }
                 // Once, through whichever gateway it came first.
                 let key = (packet.from, packet.id);
                 if seen.contains(&key) {

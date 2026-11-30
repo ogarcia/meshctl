@@ -408,6 +408,24 @@ impl Radio {
         self.metrics.paces = Paces::default();
     }
 
+    /// Whether it drops a packet from its MQTT downlink, as the firmware's
+    /// `shouldDropMqttDownlink` does: from a node in its LoRa's
+    /// `ignore_incoming`, from one it ignores, from broadcast, or anything
+    /// at all with its LoRa's `ignore_mqtt` on.
+    pub fn drops_from_mqtt(&self, from: u32) -> bool {
+        let lora = match self
+            .configs
+            .get("lora")
+            .and_then(|c| c.payload_variant.as_ref())
+        {
+            Some(config::PayloadVariant::Lora(lora)) => Some(lora),
+            _ => None,
+        };
+        lora.is_some_and(|l| l.ignore_mqtt || l.ignore_incoming.contains(&from))
+            || self.peer(from).is_some_and(|p| p.info.is_ignored)
+            || from == BROADCAST
+    }
+
     /// Whether it has a channel in a slot, one it can send on: one there
     /// and not disabled. The firmware has no key for one that is not, and
     /// refuses what goes on it (Channels.cpp, `getKey`).
@@ -759,6 +777,22 @@ impl Radio {
                 self.favorites.remove(&num);
                 None
             }
+            // A node ignored, as the firmware marks it in its node list:
+            // what comes from it through MQTT is dropped.
+            A::SetIgnoredNode(num) => {
+                meshctl_fakes::say!("ignored: !{num:08x}");
+                if let Some(peer) = self.peer_mut(num) {
+                    peer.info.is_ignored = true;
+                }
+                None
+            }
+            A::RemoveIgnoredNode(num) => {
+                meshctl_fakes::say!("no longer ignored: !{num:08x}");
+                if let Some(peer) = self.peer_mut(num) {
+                    peer.info.is_ignored = false;
+                }
+                None
+            }
             other => {
                 meshctl_fakes::say!("admin, ignored: {other:?}");
                 None
@@ -970,6 +1004,51 @@ mod learning {
                                 Ok(Some(pb::telemetry::Variant::EnvironmentMetrics(_)))))
         });
         assert_eq!(environment.map(|p| p.id), Some(replay_id(NEIGHBOUR, at, 3)));
+    }
+
+    #[test]
+    fn what_comes_through_mqtt_is_dropped_as_the_firmware_drops_it() {
+        let mut radio = with_neighbour();
+        assert!(!radio.drops_from_mqtt(NEIGHBOUR));
+        assert!(radio.drops_from_mqtt(BROADCAST));
+        // A node ignored, then not.
+        radio.admin(AdminMessage {
+            payload_variant: Some(admin_message::PayloadVariant::SetIgnoredNode(NEIGHBOUR)),
+            ..Default::default()
+        });
+        assert!(radio.drops_from_mqtt(NEIGHBOUR));
+        radio.admin(AdminMessage {
+            payload_variant: Some(admin_message::PayloadVariant::RemoveIgnoredNode(NEIGHBOUR)),
+            ..Default::default()
+        });
+        assert!(!radio.drops_from_mqtt(NEIGHBOUR));
+        // Its LoRa's lists: one node, or MQTT whole.
+        let lora = |radio: &mut Radio| match radio
+            .configs
+            .get_mut("lora")
+            .and_then(|c| c.payload_variant.as_mut())
+        {
+            Some(config::PayloadVariant::Lora(lora)) => lora.clone(),
+            _ => panic!("a LoRa config"),
+        };
+        let mut set = lora(&mut radio);
+        set.ignore_incoming = vec![0x0c0f_fee0];
+        radio.configs.insert(
+            "lora".into(),
+            pb::Config {
+                payload_variant: Some(config::PayloadVariant::Lora(set.clone())),
+            },
+        );
+        assert!(radio.drops_from_mqtt(0x0c0f_fee0));
+        assert!(!radio.drops_from_mqtt(NEIGHBOUR));
+        set.ignore_mqtt = true;
+        radio.configs.insert(
+            "lora".into(),
+            pb::Config {
+                payload_variant: Some(config::PayloadVariant::Lora(set)),
+            },
+        );
+        assert!(radio.drops_from_mqtt(NEIGHBOUR));
     }
 
     #[test]
