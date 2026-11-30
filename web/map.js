@@ -661,7 +661,14 @@ window.meshctlMap = (() => {
   }
 
   function nodes(json) {
-    shown = JSON.parse(json);
+    const next = JSON.parse(json);
+    // Another radio's nodes being read: the last one's stay drawn meanwhile,
+    // not an empty map for a moment, but the map is not placed by them.
+    if (!next.ready && next.nodes.length === 0) {
+      shown = { ...shown, ready: false };
+      return;
+    }
+    shown = next;
     if (!map) return;
     drawMarkers();
     labelAll();

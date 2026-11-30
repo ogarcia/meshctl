@@ -1076,7 +1076,13 @@ pub fn MapView() -> impl IntoView {
                 <crate::offline::OfflineBanner />
             </div>
             <MapMenu />
-            <Show when=move || placed(live) == 0 && crate::offline::offline(live).is_none()>
+            // Only once the radio's nodes are read: none while they are.
+            <Show when=move || {
+                live.loaded.get().is_some()
+                    && live.loaded.get() == live.selected.get()
+                    && placed(live) == 0
+                    && crate::offline::offline(live).is_none()
+            }>
                 <p class="map-empty card dim">{t!(i18n, map_empty)}</p>
             </Show>
             <RouteNotice />
