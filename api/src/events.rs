@@ -149,6 +149,19 @@ pub enum ServerMessage {
     /// its list of contacts is full, and it may not overwrite the oldest. Said
     /// again with each such node.
     ContactsFull { radio: RadioId },
+    /// What a Meshtastic radio told of its own, as its ClientNotification:
+    /// why it would not send something, or how long until it can. `kind`
+    /// as the protobufs name it (`DUTY_CYCLE_LIMIT_EXCEEDED`,
+    /// `TRACEROUTE_RATE_LIMITED`, `UNSET` from older firmware), `message`
+    /// in the firmware's own words, in English; `level` as a log record's
+    /// (`WARNING`…); `reply_id`, the packet sent it is about.
+    RadioNotice {
+        radio: RadioId,
+        kind: String,
+        message: String,
+        level: String,
+        reply_id: Option<u32>,
+    },
     /// What the console of a MeshCore node answered a radio logged in to it as
     /// its admin, as each comes: when, by the radio's clock in seconds.
     Console {

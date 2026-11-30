@@ -256,6 +256,8 @@ pub struct Live {
     pub sweeping: RwSignal<bool>,
     /// MeshCore radios whose list of contacts is full, told over the panel.
     pub full: RwSignal<Vec<RadioId>>,
+    /// What Meshtastic radios told of their own, over the panel.
+    pub radio_notices: RwSignal<Vec<crate::radio_notices::RadioNotice>>,
     /// When each was put away, in milliseconds: not told again for a while,
     /// as a full radio says so with every new node it hears.
     pub full_told: RwSignal<std::collections::BTreeMap<RadioId, f64>>,
@@ -362,6 +364,7 @@ impl Live {
             vector_told: RwSignal::new(false),
             sweeping: RwSignal::new(false),
             full: RwSignal::new(Vec::new()),
+            radio_notices: RwSignal::new(Vec::new()),
             full_told: RwSignal::new(std::collections::BTreeMap::new()),
             packets: RwSignal::new(Vec::new()),
             packet_filter: RwSignal::new(PacketFilter::default()),
@@ -1609,6 +1612,15 @@ impl Live {
                 }
                 ServerMessage::ContactsFull { radio } => {
                     crate::waypoints::tell_full(self, radio);
+                    Ok(())
+                }
+                ServerMessage::RadioNotice {
+                    radio,
+                    kind,
+                    message,
+                    ..
+                } => {
+                    crate::radio_notices::tell(self, radio, kind, message);
                     Ok(())
                 }
                 ServerMessage::Radios | ServerMessage::Lagged => self.refresh().await,

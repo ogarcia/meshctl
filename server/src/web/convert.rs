@@ -123,6 +123,13 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
             ServerMessage::ConversationRead { radio, peer, up_to }
         }
         Change::Mesh(radio, mesh::Event::ContactsFull) => ServerMessage::ContactsFull { radio },
+        Change::Mesh(radio, mesh::Event::Notice(notice)) => ServerMessage::RadioNotice {
+            radio,
+            kind: notice.kind,
+            message: notice.message,
+            level: notice.level,
+            reply_id: notice.reply_id,
+        },
         Change::Mesh(radio, mesh::Event::Console { from, text, at }) => ServerMessage::Console {
             radio,
             node: from,

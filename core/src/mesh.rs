@@ -221,6 +221,37 @@ pub enum Event {
     /// A MeshCore radio heard a node it would add, and had no room for it:
     /// its list of contacts is full, and it may not overwrite one.
     ContactsFull,
+    /// What a Meshtastic radio told its client of its own: why it would not
+    /// send something, or how long until it can.
+    Notice(Notice),
+}
+
+/// A Meshtastic radio's ClientNotification: what it says, its kind, by the
+/// name the protobufs give it (`DUTY_CYCLE_LIMIT_EXCEEDED`; `UNSET` from
+/// older firmware), how much it matters, and the packet it is about.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notice {
+    pub kind: String,
+    pub message: String,
+    /// As the protobufs name a log record's level: `WARNING`, `ERROR`…
+    pub level: String,
+    /// The packet sent it is about, if any.
+    pub reply_id: Option<u32>,
+}
+
+impl From<pb::ClientNotification> for Notice {
+    fn from(told: pb::ClientNotification) -> Self {
+        Self {
+            kind: pb::client_notification::NotificationType::try_from(told.r#type)
+                .map_or("UNSET", |kind| kind.as_str_name())
+                .to_owned(),
+            message: told.message,
+            level: pb::log_record::Level::try_from(told.level)
+                .map_or("UNSET", |level| level.as_str_name())
+                .to_owned(),
+            reply_id: told.reply_id,
+        }
+    }
 }
 
 /// A copy of a packet a MeshCore radio heard, raw: what names it whatever
@@ -866,6 +897,9 @@ impl MeshState {
                 }
                 events.extend(said);
                 return events;
+            }
+            Some(V::ClientNotification(told)) => {
+                return vec![Event::Notice(Notice::from(told))];
             }
             _ => None,
         };

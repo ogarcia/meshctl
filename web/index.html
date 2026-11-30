@@ -2715,6 +2715,8 @@
         pointer-events: auto;
       }
       .notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      /* A radio that sends nothing for a while, its duty cycle spent. */
+      .notice.warning { border-color: var(--mc-warn); }
       .notice button { flex: none; min-height: 30px; padding: 0 12px; font-size: 13px; }
       /* On a phone, under the top bar; on the map, in the middle of what its
          buttons on the left leave, as far from them as from the right edge,
@@ -3807,7 +3809,7 @@
       .mark.pending { color: var(--mc-muted); }
       .mark.delivered { color: var(--mc-second); }
       .mark.sent { color: var(--mc-muted); }
-      .mark.failed { color: var(--mc-danger); cursor: help; }
+      .mark.failed { color: var(--mc-danger); }
       /* Over where it is written, to a node that takes no messages. */
       .unmessagable {
         display: flex;

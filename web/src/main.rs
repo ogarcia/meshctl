@@ -36,6 +36,7 @@ mod plugged;
 mod position;
 mod preferences;
 mod qr;
+mod radio_notices;
 mod radios;
 mod remote_nodes;
 mod rooms;

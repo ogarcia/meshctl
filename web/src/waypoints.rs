@@ -505,6 +505,7 @@ pub fn Notices() -> impl IntoView {
         <div class="notices" role="status" aria-live="polite">
             {vector}
             {full}
+            <crate::radio_notices::RadioNotices />
             <For
                 each=move || live.notices.get()
                 key=|notice| notice.key
