@@ -214,6 +214,7 @@ impl Fake for Api {
             "battery": radio.metrics.battery,
             "channel_utilization": hundredths(radio.metrics.channel),
             "air_util_tx": hundredths(radio.metrics.air),
+            "duty_cycle_wait": radio.metrics.silent_minutes,
         })
     }
 
@@ -226,6 +227,9 @@ impl Fake for Api {
              "min": 0, "max": 100, "default": 4.5, "secret": false, "repeated": false},
             {"key": "air_util_tx", "label": "Air time it sends, in percent", "type": "decimal",
              "min": 0, "max": 100, "default": 0.8, "secret": false, "repeated": false},
+            {"key": "duty_cycle_wait", "label": "Duty cycle spent, minutes to wait", "type": "integer",
+             "min": 1, "max": 60, "default": null, "secret": false, "repeated": false,
+             "help": "what it sends to the mesh refused, as the firmware's duty cycle does, for so many minutes; null, it is not spent"},
         ]})
     }
 
@@ -233,10 +237,15 @@ impl Fake for Api {
         let Some(given) = given.as_object() else {
             return Err("an object".into());
         };
-        if let Some(key) = given
-            .keys()
-            .find(|k| !["battery", "channel_utilization", "air_util_tx"].contains(&k.as_str()))
-        {
+        if let Some(key) = given.keys().find(|k| {
+            ![
+                "battery",
+                "channel_utilization",
+                "air_util_tx",
+                "duty_cycle_wait",
+            ]
+            .contains(&k.as_str())
+        }) {
             return Err(format!("unknown field `{key}`"));
         }
         let battery = match given.get("battery") {
@@ -262,7 +271,21 @@ impl Fake for Api {
         };
         let channel = percent("channel_utilization")?;
         let air = percent("air_util_tx")?;
+        let wait = match given.get("duty_cycle_wait") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(value) => Some(Some(
+                value
+                    .as_u64()
+                    .and_then(|m| u8::try_from(m).ok())
+                    .filter(|m| (1..=60).contains(m))
+                    .ok_or("duty_cycle_wait: minutes, 1 to 60, or null")?,
+            )),
+        };
         let mut radio = self.radio();
+        if let Some(wait) = wait {
+            radio.metrics.silent_minutes = wait;
+        }
         if let Some(battery) = battery {
             radio.metrics.battery = battery;
         }

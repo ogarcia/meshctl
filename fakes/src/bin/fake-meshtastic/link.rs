@@ -207,7 +207,43 @@ pub async fn serve(
                     else {
                         continue;
                     };
-                    match pace.check(&packet, data.portnum) {
+                    // Paced first, as the firmware's PhoneAPI does before the
+                    // mesh; then, its duty cycle spent, what goes to the mesh
+                    // is refused, as its Router does, with a notification that
+                    // says how long, a QueueStatus with its error, and the
+                    // error for it; what is for itself is not.
+                    let paced = pace.check(&packet, data.portnum);
+                    let spent = radio.lock().unwrap().metrics.silent_minutes;
+                    if let (Ok(()), Some(minutes)) = (&paced, spent.filter(|_| packet.to != ME)) {
+                        meshctl_fakes::say!("duty cycle spent: packet {} refused", packet.id);
+                        send(
+                            &mut writer,
+                            warning(
+                                &packet,
+                                &format!(
+                                    "Duty cycle limit exceeded. You can send again in {minutes} mins"
+                                ),
+                                pb::client_notification::NotificationType::DutyCycleLimitExceeded,
+                            ),
+                        )
+                        .await?;
+                        send(
+                            &mut writer,
+                            from_radio::PayloadVariant::QueueStatus(pb::QueueStatus {
+                                res: pb::routing::Error::DutyCycleLimit as i32,
+                                free: TX_QUEUE,
+                                maxlen: TX_QUEUE,
+                                mesh_packet_id: packet.id,
+                            }),
+                        )
+                        .await?;
+                        let _ = sender.send(Event::Heard(refusal(
+                            &packet,
+                            pb::routing::Error::DutyCycleLimit,
+                        )));
+                        continue;
+                    }
+                    match paced {
                         Ok(()) => send(&mut writer, queued(&packet)).await?,
                         Err(Refused::Again) => {
                             meshctl_fakes::say!("packet {} sent again: dropped", packet.id);

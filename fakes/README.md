@@ -192,6 +192,14 @@ notification, and a packet id sent again is dropped without a word. Admin
 requests to a node it does not see, or one that does not answer, go
 unanswered: the radio gives up on them after two seconds.
 
+Its duty cycle can be spent, as a radio's over the region's limit for the
+hour: `radio duty_cycle_wait=12` (or `PATCH /radio` with it), the minutes
+until it could send again, and `null` to give it back. Then each packet for
+the mesh is refused as the firmware's Router does: a notification,
+`DUTY_CYCLE_LIMIT_EXCEEDED`, that says in how many minutes it can send
+again, a QueueStatus with `DUTY_CYCLE_LIMIT` and that routing error. What
+is for the radio itself, admin to itself included, still goes.
+
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
 | `chat <slot>` | Five nodes of its own talk on a channel, a message every 1.5 s, as messages come every way: one heard directly, one through a hop, one three hops of three, one two of seven, one through MQTT; when a client writes there, two react to it and the first answers. | Its nodes, and what they said. |

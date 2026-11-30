@@ -86,6 +86,9 @@ pub struct Metrics {
     pub channel: f32,
     /// How much of the time it sends, in percent, over the last hour.
     pub air: f32,
+    /// Minutes until it may send again, its duty cycle spent, as the
+    /// firmware counts them; none while it is not.
+    pub silent_minutes: Option<u8>,
 }
 
 impl Metrics {
@@ -243,6 +246,7 @@ impl Radio {
                 battery: None,
                 channel: 4.5,
                 air: 0.8,
+                silent_minutes: None,
             },
         }
     }
