@@ -224,6 +224,31 @@ pub enum Event {
     /// What a Meshtastic radio told its client of its own: why it would not
     /// send something, or how long until it can.
     Notice(Notice),
+    /// How a Meshtastic radio took a packet its client sent, or, unasked,
+    /// that its queue to the air has room again after it was full.
+    Queue(QueueState),
+}
+
+/// A Meshtastic radio's QueueStatus: how it took a packet sent, as its
+/// error number, 0 if queued, by the packet's id (0 when about none), and
+/// the room left in its queue to the air.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueState {
+    pub res: i32,
+    pub free: u32,
+    pub maxlen: u32,
+    pub packet_id: u32,
+}
+
+impl QueueState {
+    /// What the firmware says of a packet its full queue to the air had no
+    /// room for, dropped (its ERRNO_UNKNOWN): no routing error follows.
+    pub const FULL: i32 = 32;
+
+    /// Whether it says the packet was dropped for want of room.
+    pub fn full(&self) -> bool {
+        self.res == Self::FULL
+    }
 }
 
 /// A Meshtastic radio's ClientNotification: what it says, its kind, by the
@@ -609,6 +634,10 @@ pub struct MeshState {
     /// A MeshCore radio's channels' slots and secrets, their names being in
     /// `channels`; none for a Meshtastic one.
     pub meshcore_channels: Option<crate::meshcore::Channels>,
+    /// The room in a Meshtastic radio's queue to the air, as it last said
+    /// it on being sent something; none until it says, and again once the
+    /// link drops.
+    pub queue_free: Option<u32>,
 }
 
 /// The radio's settings, whole and as the protobufs carry them: what changing
@@ -742,6 +771,9 @@ impl MeshState {
         // A reading again is over, whatever the link does: a sync reads it
         // all anyway.
         self.rereading = false;
+        if link != LinkState::Ready {
+            self.queue_free = None;
+        }
         match link {
             LinkState::Syncing => self.named.clear(),
             LinkState::Ready if self.link == LinkState::Syncing => self.read_through(),
@@ -900,6 +932,15 @@ impl MeshState {
             }
             Some(V::ClientNotification(told)) => {
                 return vec![Event::Notice(Notice::from(told))];
+            }
+            Some(V::QueueStatus(status)) => {
+                self.queue_free = Some(status.free);
+                return vec![Event::Queue(QueueState {
+                    res: status.res,
+                    free: status.free,
+                    maxlen: status.maxlen,
+                    packet_id: status.mesh_packet_id,
+                })];
             }
             _ => None,
         };

@@ -4692,6 +4692,9 @@ impl Radios {
                         | mesh::Event::Traceroute(_)
                         | mesh::Event::AdminAnswer { .. },
                     ) => continue,
+                    // For the line of messages, which follows the radio's
+                    // own events for them: nobody else is told.
+                    Ok(mesh::Event::Queue(_)) => continue,
                     Ok(event) => Change::Mesh(id, event),
                     Err(RecvError::Lagged(_)) => Change::Lagged,
                     Err(RecvError::Closed) => return,

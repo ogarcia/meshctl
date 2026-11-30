@@ -195,6 +195,11 @@ const ROUTING_ERRORS: &[(&str, &str, &str)] = &[
     ),
     ("REFUSED", "La radio no lo aceptó", "The radio refused it"),
     (
+        "TX_QUEUE_FULL",
+        "La cola de envío de la radio seguía llena",
+        "The radio's send queue stayed full",
+    ),
+    (
         "PKI_SEND_FAIL_PUBLIC_KEY",
         "Sin la clave pública del destino",
         "No public key for it",
