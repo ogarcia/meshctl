@@ -891,7 +891,12 @@
 
       /* Placed, for what goes over it: the notices, centred on it. */
       .page { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+      /* Its own stacking context, as a container is: raised over the page
+         under it, for its menus to show over what is positioned there, as
+         an ask button is; under drawers and dialogs. */
       .topbar {
+        position: relative;
+        z-index: 20;
         display: flex;
         flex-wrap: nowrap;
         container: topbar / inline-size;
