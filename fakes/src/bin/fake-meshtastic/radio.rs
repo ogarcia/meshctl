@@ -4,7 +4,7 @@
 //! The radio: what it is set to, as it would keep it, and what it hands
 //! its clients.
 
-use crate::behaviour::Peer;
+use crate::behaviour::{Origin, Peer};
 use meshctl_fakes::{now, random};
 use meshctl_proto::descriptors;
 use meshctl_proto::meshtastic::{
@@ -26,6 +26,10 @@ pub const ONLY_CONFIG: u32 = 69_420;
 /// A want_config nonce asking only for the nodes, as the firmware's
 /// SPECIAL_NONCE_ONLY_NODES.
 pub const ONLY_NODES: u32 = 69_421;
+/// How many nodes it keeps that it knew only by hearing them, as the
+/// firmware's node list holds so many: the one heard longest ago goes.
+const MOST_HEARD: usize = 250;
+
 /// Óscar Pastoriza, the neighbour `lab` brings: heard directly, as tests
 /// have one.
 #[cfg(test)]
@@ -46,6 +50,8 @@ pub enum Event {
 
 /// What the radio is set to, as it would keep it.
 pub struct Radio {
+    /// How its MQTT downlink goes, while it is set to read one.
+    pub mqtt_state: Option<String>,
     pub owner: pb::User,
     pub configs: BTreeMap<String, pb::Config>,
     pub modules: BTreeMap<String, pb::ModuleConfig>,
@@ -256,6 +262,7 @@ impl Radio {
         // starts: its file names it otherwise.
         let (long_name, short_name) = meshctl_fakes::names::a_ship();
         Self {
+            mqtt_state: None,
             owner: pb::User {
                 id: format!("!{ME:08x}"),
                 long_name: long_name.into(),
@@ -424,6 +431,35 @@ impl Radio {
             return;
         }
         let at = packet.rx_time.filter(|at| *at > 0).unwrap_or_else(now);
+        // One not known before: made, as the firmware's node list makes one
+        // it hears; the one heard longest ago of those gone when full.
+        if self.peer(packet.from).is_none() {
+            let heard = self
+                .nodes
+                .iter()
+                .filter(|p| p.origin == Origin::Heard)
+                .count();
+            if heard >= MOST_HEARD
+                && let Some(oldest) = self
+                    .nodes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.origin == Origin::Heard)
+                    .min_by_key(|(_, p)| p.info.last_heard)
+                    .map(|(at, _)| at)
+            {
+                self.nodes.remove(oldest);
+            }
+            self.removed.remove(&packet.from);
+            self.nodes.push(Peer {
+                origin: Origin::Heard,
+                answers: crate::behaviour::Answers::Never,
+                ..Peer::made(pb::NodeInfo {
+                    num: packet.from,
+                    ..Default::default()
+                })
+            });
+        }
         let Some(peer) = self.peer_mut(packet.from) else {
             return;
         };

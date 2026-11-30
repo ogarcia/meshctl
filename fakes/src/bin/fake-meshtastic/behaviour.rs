@@ -64,6 +64,9 @@ pub enum Origin {
     Made,
     /// One of the `crowd` scenario's.
     Crowd,
+    /// Not known before it was heard, as through MQTT: the radio's own, as
+    /// the firmware's node list makes one.
+    Heard,
 }
 
 /// A node the radio sees, and how it behaves.

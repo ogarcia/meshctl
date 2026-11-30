@@ -223,6 +223,7 @@ impl Fake for Api {
             "air_util_tx": hundredths(radio.metrics.air),
             "duty_cycle_wait": radio.metrics.silent_minutes,
             "tx_queue_free": radio.metrics.queue_free,
+            "mqtt": radio.mqtt_state,
             "pace_text": radio.metrics.paces.text,
             "pace_reports": radio.metrics.paces.reports,
             "pace_traceroute": radio.metrics.paces.traceroute,

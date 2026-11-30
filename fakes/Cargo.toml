@@ -10,6 +10,7 @@ publish = false
 
 # Each a binary of its own, in src/bin: fake-meshtastic and fake-meshcore.
 [dependencies]
+aes = "0.9"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 futures-util = { version = "0.3", default-features = false }
 meshctl-core.workspace = true

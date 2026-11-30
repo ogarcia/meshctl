@@ -19,6 +19,7 @@ mod control;
 mod crowd;
 mod file;
 mod link;
+mod mqtt;
 mod nodes;
 mod radio;
 mod scenarios;
@@ -71,6 +72,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // What it hears, learnt, whoever is connected, as the firmware's NodeDB
     // learns from every packet received.
     tokio::spawn(learn(Arc::clone(&radio), events.subscribe()));
+    // Its broker read, as its MQTT module and channels are set.
+    tokio::spawn(mqtt::run(Arc::clone(&radio), events.clone()));
     // The radio as its API and commands reach it.
     let fake: Arc<dyn meshctl_fakes::api::Fake> = Arc::new(api::Api {
         radio: Arc::clone(&radio),

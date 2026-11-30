@@ -358,6 +358,7 @@ pub fn all(radio: &Radio) -> Vec<Value> {
             let origin = match peer.origin {
                 Origin::Made => "made",
                 Origin::Crowd => "crowd",
+                Origin::Heard => "heard",
             };
             shown(radio, Some(peer), &peer.info, origin)
         })

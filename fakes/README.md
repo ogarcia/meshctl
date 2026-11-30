@@ -247,6 +247,31 @@ the mesh is refused as the firmware's Router does: a notification,
 again, a QueueStatus with `DUTY_CYCLE_LIMIT` and that routing error. What
 is for the radio itself, admin to itself included, still goes.
 
+It reads a real MQTT broker as the firmware's downlink does, never
+publishing to it: with its MQTT module on (`address`, `username`,
+`password`, `root`, in its file's `[module_config.mqtt]` or as any client
+sets it) and a channel with its downlink on, it subscribes to
+`{root}/2/e/{channel}/+` for each such channel, and `{root}/2/e/PKI/+`,
+the default broker's root with the region after it, as the firmware has
+it. Each packet that comes, opened with its channel's key, is heard
+through MQTT, but its own and one heard already through another gateway;
+a node not known before is made as heard (`origin` `heard`), 250 of them
+at most, the one heard longest ago going. `/radio`'s `mqtt` says how it
+goes. A community's public broker will do:
+
+```toml
+[module_config.mqtt]
+enabled = true
+address = "mqtt.mesh.comunidadeozulo.org"
+username = "meshzulo"
+password = "zulo4ever"
+root = "msh/EU_868"
+```
+
+with its primary channel's downlink on, as `PUT /node/channels/0` with
+`{"index": 0, "role": "PRIMARY", "settings": {"psk": "AQ==",
+"downlinkEnabled": true}}`.
+
 Its queue to the air can be held short: `radio tx_queue_free=2` (or
 `PATCH /radio`), the slots left of its 16. Each packet for the mesh then
 takes one, its QueueStatus saying how many are left, and none comes back
