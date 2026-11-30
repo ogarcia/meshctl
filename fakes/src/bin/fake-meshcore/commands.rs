@@ -20,6 +20,25 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 /// What the radio answers a command, and what it pushes after a while.
+/// A message frame, made in the newer form (v3: CONTACT_MSG_RECV_V3,
+/// CHANNEL_MSG_RECV_V3, with the SNR and two bytes reserved after the
+/// code), as a client of `version` takes it: below 3, in the older form
+/// (CONTACT_MSG_RECV, CHANNEL_MSG_RECV, with neither), as the firmware's
+/// `queueMessage` and `onChannelMessageRecv` write them.
+pub fn for_version(frame: Vec<u8>, version: u8) -> Vec<u8> {
+    let older = match frame.first() {
+        Some(0x10) => 0x07,
+        Some(0x11) => 0x08,
+        _ => return frame,
+    };
+    if version >= 3 || frame.len() < 4 {
+        return frame;
+    }
+    let mut old = vec![older];
+    old.extend(&frame[4..]);
+    old
+}
+
 pub fn answer(
     command: &[u8],
     radio: &Mutex<Radio>,
@@ -539,8 +558,17 @@ pub fn answer(
             frames.push(end);
             frames
         }
-        // SYNC_NEXT_MESSAGE
-        0x0a => vec![radio.queued.pop_front().unwrap_or_else(|| vec![0x0a])],
+        // SYNC_NEXT_MESSAGE, in the form the client understands.
+        0x0a => {
+            let version = radio.client_version;
+            vec![
+                radio
+                    .queued
+                    .pop_front()
+                    .map(|frame| for_version(frame, version))
+                    .unwrap_or_else(|| vec![0x0a]),
+            ]
+        }
         // GET_DEVICE_TIME
         0x05 => {
             let mut frame = vec![0x09];
@@ -627,8 +655,12 @@ pub fn answer(
             frame.extend(1_408u32.to_le_bytes());
             vec![frame]
         }
-        // DEVICE_QUERY
-        0x16 => vec![device_info(&radio)],
+        // DEVICE_QUERY, which says what version of the protocol the client
+        // understands.
+        0x16 => {
+            radio.client_version = data.first().copied().unwrap_or(0);
+            vec![device_info(&radio)]
+        }
         // SET_TUNING_PARAMS, in thousandths, kept within the firmware's.
         0x15 => {
             let (Some(rx), Some(af)) = (u32_in(data, 0), u32_in(data, 4)) else {
@@ -908,5 +940,22 @@ pub fn answer(
             meshctl_fakes::say!("command 0x{other:02x} refused, not known yet");
             vec![vec![0x01, 1]]
         }
+    }
+}
+
+#[cfg(test)]
+mod older_clients {
+    use super::for_version;
+
+    #[test]
+    fn a_message_goes_in_the_form_the_client_understands() {
+        // A direct message, v3: code, SNR, two reserved, then the rest.
+        let direct = vec![0x10, 40, 0, 0, 1, 2, 3];
+        assert_eq!(for_version(direct.clone(), 3), direct);
+        assert_eq!(for_version(direct, 1), vec![0x07, 1, 2, 3]);
+        let channel = vec![0x11, 40, 0, 0, 5, 2, 0];
+        assert_eq!(for_version(channel, 0), vec![0x08, 5, 2, 0]);
+        // Anything else as it is.
+        assert_eq!(for_version(vec![0x0a], 1), vec![0x0a]);
     }
 }

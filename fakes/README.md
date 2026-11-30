@@ -166,20 +166,26 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
 ## fake-meshtastic
 
 Node `!1234abcd`, *Fake radio* (`FAKE`). It sends every part of the
-configuration and every module the protobufs know, answers admin requests
-with a passkey, and takes in what it is told to change, so that reading it
-back shows it.
+configuration and every module the protobufs know, in the firmware's order,
+or only the settings or only the nodes for its special nonces (69420,
+69421); answers admin requests with a passkey, and takes in what it is told
+to change, so that reading it back shows it. Each packet a client sends is
+answered with a QueueStatus, as queued, its queue of 16 all free.
 
 Told no nodes, it sees two: **Fake neighbour** (`NBR`, `!0badcafe`), a
 router heard directly, which answers and takes the radio's key; and **Fake
 repeater** (`RPT`, `!0dec0de5`), two hops away, which reads no messages and
 answers nothing. Neither is special (see [Its nodes](#its-nodes)).
 
-As the firmware does, the radio drops positions and telemetry sent within
-10 seconds of the last, waypoints within 10 too, traceroutes within 30 and
-texts within 2, a reaction among them: a text it answers with a routing
-error, `RATE_LIMIT_EXCEEDED`, and the rest without a word. Admin requests to a node it does not see, or one that does
-not answer, go unanswered: the radio gives up on them after two seconds.
+As the firmware does, each client is paced on its own, for as long as it is
+connected: a position, waypoint, alert or telemetry within 10 seconds of
+its last, a traceroute within 30, or a text within 2 (a reaction among
+them) is refused with a QueueStatus, as queued all the same, and a routing
+error, `RATE_LIMIT_EXCEEDED`; a traceroute with a notification that says
+why too. A traceroute to everyone over more than one hop is refused with a
+notification, and a packet id sent again is dropped without a word. Admin
+requests to a node it does not see, or one that does not answer, go
+unanswered: the radio gives up on them after two seconds.
 
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
@@ -206,7 +212,9 @@ And its own commands, done at once, with no undo:
 
 *Solo probando*, a companion radio. It speaks the companion protocol as the
 firmware does, keeps its contacts and channels, queues the messages it hears
-to be pulled, and acknowledges direct messages sent to it. What it does not
+to be pulled, in the form the last client's DEVICE_QUERY asks for (below
+version 3, or with none, the older one), and acknowledges direct messages
+sent to it. What it does not
 know yet it refuses, as the firmware does a command it lacks.
 
 Its own settings change as the firmware's do, each checked as it checks

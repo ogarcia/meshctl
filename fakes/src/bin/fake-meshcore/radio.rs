@@ -157,8 +157,14 @@ pub struct Radio {
     pub chats: meshctl_fakes::chats::Chats,
     /// Each slot's name and secret, both empty when unset.
     pub channels: Vec<(String, [u8; 16])>,
-    /// Messages heard, waiting to be pulled, as the frames that carry them.
+    /// Messages heard, waiting to be pulled, as the frames that carry them,
+    /// in the newer form (v3).
     pub queued: VecDeque<Vec<u8>>,
+    /// The protocol version the last client said it understands, in its
+    /// DEVICE_QUERY, as the firmware keeps one for the radio
+    /// (`app_target_ver`): 0 until one says, and below 3, messages go in
+    /// the older form.
+    pub client_version: u8,
     /// How many nodes not known before have advertised, each with a key of
     /// its own.
     pub adverts: u16,
@@ -261,6 +267,7 @@ impl Radio {
             chats: meshctl_fakes::chats::Chats::default(),
             channels,
             queued: VecDeque::new(),
+            client_version: 0,
             adverts: 0,
             model: "Heltec V4".into(),
             firmware: "v1.18.0-fake".into(),
