@@ -2412,7 +2412,7 @@
           const patch = section.path.length ? nest(section.path, values) : values;
           try {
             await api("/node", { method: "PATCH", body: JSON.stringify(patch) });
-            said(status, true, "Saved");
+            $("node-dialog").close();
             loadState().catch(() => {});
           } catch (error) {
             said(status, false, error.message);
@@ -2468,8 +2468,8 @@
           event.preventDefault();
           try {
             await api(`/node/channels/${slot}`, { method: "PUT", body: JSON.stringify(read()) });
-            await reload();
-            said(status, true, "Saved");
+            $("node-dialog").close();
+            reload().catch(() => {});
           } catch (error) {
             said(status, false, error.message);
           }
@@ -2596,7 +2596,7 @@
           // What it shows, not what it took at start: done through scenarios.
           if (file.fake) delete file.fake.start;
           await api("/node", { method: "PATCH", body: JSON.stringify(file) });
-          said($("node-said"), true, "Applied");
+          $("node-dialog").close();
           loadState().catch(() => {});
         } catch (error) {
           said($("node-said"), false, error.message);
