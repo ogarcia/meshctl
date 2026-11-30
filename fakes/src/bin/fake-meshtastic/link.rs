@@ -118,14 +118,24 @@ impl Pace {
 
 /// What the firmware tells a client of a packet it sent: queued, its
 /// queue as it is.
-fn queued(packet: &MeshPacket) -> from_radio::PayloadVariant {
+fn queued(packet: &MeshPacket, free: u32) -> from_radio::PayloadVariant {
+    queue_status(0, free, packet.id)
+}
+
+/// The firmware's QueueStatus: how a packet went, by its id (0 for none),
+/// and the slots free in its queue to the air.
+fn queue_status(res: i32, free: u32, id: u32) -> from_radio::PayloadVariant {
     from_radio::PayloadVariant::QueueStatus(pb::QueueStatus {
-        res: 0,
-        free: TX_QUEUE,
+        res,
+        free,
         maxlen: TX_QUEUE,
-        mesh_packet_id: packet.id,
+        mesh_packet_id: id,
     })
 }
+
+/// The firmware's ERRNO_UNKNOWN, what its QueueStatus says of a packet its
+/// full queue to the air had no room for, dropped.
+const QUEUE_FULL: i32 = 32;
 
 /// A notification to the client about a packet it sent, as the firmware's
 /// `sendNotification`: a warning, naming the packet.
@@ -184,6 +194,9 @@ pub async fn serve(
                         send(&mut writer, from_radio::PayloadVariant::Packet(packet)).await?;
                     }
                     Ok(Event::Drop) => return Ok(()),
+                    Ok(Event::Room(free)) => {
+                        send(&mut writer, queue_status(0, free, 0)).await?;
+                    }
                     Err(_) => {}
                 }
                 continue;
@@ -213,7 +226,11 @@ pub async fn serve(
                     // says how long, a QueueStatus with its error, and the
                     // error for it; what is for itself is not.
                     let paced = pace.check(&packet, data.portnum);
-                    let spent = radio.lock().unwrap().metrics.silent_minutes;
+                    let (spent, free) = {
+                        let radio = radio.lock().unwrap();
+                        (radio.metrics.silent_minutes, radio.metrics.queue_free)
+                    };
+                    let free_now = free.unwrap_or(TX_QUEUE);
                     if let (Ok(()), Some(minutes)) = (&paced, spent.filter(|_| packet.to != ME)) {
                         meshctl_fakes::say!("duty cycle spent: packet {} refused", packet.id);
                         send(
@@ -229,12 +246,11 @@ pub async fn serve(
                         .await?;
                         send(
                             &mut writer,
-                            from_radio::PayloadVariant::QueueStatus(pb::QueueStatus {
-                                res: pb::routing::Error::DutyCycleLimit as i32,
-                                free: TX_QUEUE,
-                                maxlen: TX_QUEUE,
-                                mesh_packet_id: packet.id,
-                            }),
+                            queue_status(
+                                pb::routing::Error::DutyCycleLimit as i32,
+                                free_now,
+                                packet.id,
+                            ),
                         )
                         .await?;
                         let _ = sender.send(Event::Heard(refusal(
@@ -243,8 +259,28 @@ pub async fn serve(
                         )));
                         continue;
                     }
+                    // Its queue to the air held full: what goes to the mesh
+                    // is dropped, as the firmware drops what it has no room
+                    // for, its own retries for it stopped, and only its
+                    // QueueStatus says so; no routing error.
+                    if paced.is_ok() && packet.to != ME && free == Some(0) {
+                        meshctl_fakes::say!("queue full: packet {} dropped", packet.id);
+                        send(&mut writer, queue_status(QUEUE_FULL, 0, packet.id)).await?;
+                        continue;
+                    }
                     match paced {
-                        Ok(()) => send(&mut writer, queued(&packet)).await?,
+                        Ok(()) => {
+                            // A slot taken, while they are counted.
+                            let free = match free {
+                                Some(free) if packet.to != ME => {
+                                    let left = free - 1;
+                                    radio.lock().unwrap().metrics.queue_free = Some(left);
+                                    left
+                                }
+                                _ => free_now,
+                            };
+                            send(&mut writer, queued(&packet, free)).await?;
+                        }
                         Err(Refused::Again) => {
                             meshctl_fakes::say!("packet {} sent again: dropped", packet.id);
                             continue;
@@ -260,7 +296,7 @@ pub async fn serve(
                                 ),
                             )
                             .await?;
-                            send(&mut writer, queued(&packet)).await?;
+                            send(&mut writer, queued(&packet, free_now)).await?;
                             continue;
                         }
                         Err(Refused::TooSoon(told)) => {
@@ -268,7 +304,7 @@ pub async fn serve(
                             if let Some((message, kind)) = told {
                                 send(&mut writer, warning(&packet, message, kind)).await?;
                             }
-                            send(&mut writer, queued(&packet)).await?;
+                            send(&mut writer, queued(&packet, free_now)).await?;
                             let _ = sender.send(Event::Heard(refusal(
                                 &packet,
                                 pb::routing::Error::RateLimitExceeded,

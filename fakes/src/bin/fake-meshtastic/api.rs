@@ -215,6 +215,7 @@ impl Fake for Api {
             "channel_utilization": hundredths(radio.metrics.channel),
             "air_util_tx": hundredths(radio.metrics.air),
             "duty_cycle_wait": radio.metrics.silent_minutes,
+            "tx_queue_free": radio.metrics.queue_free,
         })
     }
 
@@ -230,6 +231,9 @@ impl Fake for Api {
             {"key": "duty_cycle_wait", "label": "Duty cycle spent, minutes to wait", "type": "integer",
              "min": 1, "max": 60, "default": null, "secret": false, "repeated": false,
              "help": "what it sends to the mesh refused, as the firmware's duty cycle does, for so many minutes; null, it is not spent"},
+            {"key": "tx_queue_free", "label": "Slots free in its queue to the air", "type": "integer",
+             "min": 0, "max": 16, "default": null, "secret": false, "repeated": false,
+             "help": "each packet for the mesh takes one, and none comes back until changed; at 0, what it sends to the mesh is refused as with its queue full; null, all 16 free, as always"},
         ]})
     }
 
@@ -243,6 +247,7 @@ impl Fake for Api {
                 "channel_utilization",
                 "air_util_tx",
                 "duty_cycle_wait",
+                "tx_queue_free",
             ]
             .contains(&k.as_str())
         }) {
@@ -282,9 +287,28 @@ impl Fake for Api {
                     .ok_or("duty_cycle_wait: minutes, 1 to 60, or null")?,
             )),
         };
+        let queue_free = match given.get("tx_queue_free") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(value) => Some(Some(
+                value
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .filter(|n| *n <= 16)
+                    .ok_or("tx_queue_free: slots, 0 to 16, or null")?,
+            )),
+        };
         let mut radio = self.radio();
         if let Some(wait) = wait {
             radio.metrics.silent_minutes = wait;
+        }
+        if let Some(queue_free) = queue_free {
+            // Room again after it was full: its clients are told, unasked.
+            let room = queue_free.unwrap_or(16);
+            if radio.metrics.queue_free == Some(0) && room > 0 {
+                let _ = self.events.send(Event::Room(room));
+            }
+            radio.metrics.queue_free = queue_free;
         }
         if let Some(battery) = battery {
             radio.metrics.battery = battery;

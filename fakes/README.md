@@ -200,6 +200,15 @@ the mesh is refused as the firmware's Router does: a notification,
 again, a QueueStatus with `DUTY_CYCLE_LIMIT` and that routing error. What
 is for the radio itself, admin to itself included, still goes.
 
+Its queue to the air can be held short: `radio tx_queue_free=2` (or
+`PATCH /radio`), the slots left of its 16. Each packet for the mesh then
+takes one, its QueueStatus saying how many are left, and none comes back
+until changed. With none left, what goes to the mesh is dropped as the
+firmware drops what its full queue has no room for: a QueueStatus with
+`res` 32 (its `ERRNO_UNKNOWN`) and nothing else, no routing error. Given
+room again, it tells every client unasked, with a QueueStatus for packet
+0, as the firmware does once its queue has room; `null` gives all 16.
+
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
 | `chat <slot>` | Five nodes of its own talk on a channel, a message every 1.5 s, as messages come every way: one heard directly, one through a hop, one three hops of three, one two of seven, one through MQTT; when a client writes there, two react to it and the first answers. | Its nodes, and what they said. |

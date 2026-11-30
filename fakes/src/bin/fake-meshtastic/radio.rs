@@ -38,6 +38,10 @@ pub enum Event {
     Heard(MeshPacket),
     /// The link drops.
     Drop,
+    /// Room in its queue to the air again, so many slots, after it was
+    /// full: told to every client unasked, as the firmware's
+    /// `MeshService::loop` tells it.
+    Room(u32),
 }
 
 /// What the radio is set to, as it would keep it.
@@ -89,6 +93,10 @@ pub struct Metrics {
     /// Minutes until it may send again, its duty cycle spent, as the
     /// firmware counts them; none while it is not.
     pub silent_minutes: Option<u8>,
+    /// The slots left in its queue to the air, each packet for the mesh
+    /// taking one, none coming back until changed; none while it is not
+    /// held so, all of its 16 free.
+    pub queue_free: Option<u32>,
 }
 
 impl Metrics {
@@ -247,6 +255,7 @@ impl Radio {
                 channel: 4.5,
                 air: 0.8,
                 silent_minutes: None,
+                queue_free: None,
             },
         }
     }
