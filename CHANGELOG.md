@@ -3,6 +3,91 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.12.0 (2026-11-30)
+
+One line of messages for each radio, what the radio itself says shown, a
+node's page exported, a radio's battery set as it is, and the fake radios
+released, ready for the splitters' tests.
+
+### Sending
+
+- Every message a radio sends, whoever writes it (the panel open in
+  several places, a reaction, an automatic reply), waits its turn in one
+  line, marked with the clock meanwhile: a Meshtastic radio's at least
+  2.2 s apart, as its firmware drops a text sent within 2 s of the last; a
+  MeshCore radio's in turn. One refused as too soon, as when another of its
+  clients sent just before, goes once more; one left waiting when meshctl
+  stops fails as not sent.
+- A Meshtastic radio with its queue to the air full drops what it has no
+  room for, saying so only in its queue status, which meshctl did not read:
+  such a message stayed as sending for good. Now the line hands nothing
+  over while the radio has no room, waits for it to say it has, and sends
+  again one it dropped; after three tries it fails, saying its queue stayed
+  full.
+
+### What the radio says
+
+- What a Meshtastic radio tells of its own shows over the panel: its duty
+  cycle spent, in amber, counting down the minutes until it can send again
+  and gone then; a traceroute too soon, or to everyone over more than one
+  hop, in the panel's words; any other in the firmware's.
+
+### Battery
+
+- A radio's battery settings are together, last in its form: what it shows
+  (its level and a plug when plugged in, its level only, or nothing);
+  whether it is plugged in, as the radio says, always on its battery
+  (MeshCore) or always plugged in, now for Meshtastic too, for boards that
+  cannot measure theirs; and, on MeshCore, its battery type, Li-ion or LiPo,
+  or LiFePO4.
+- Plugged in, a radio shows a plug where it showed nothing.
+- A MeshCore radio's level is read from its voltage as Meshtastic's
+  firmware reads a resting cell, by its battery type, rather than in a
+  straight line.
+
+### Export and saving
+
+- A node's page exports what it shows over the while its charts show, as a
+  ZIP: the node as JSON, its telemetry, what it was asked and its
+  traceroutes as CSV, and a README in the interface's language.
+- The Android app and the Flatpak ask where to save a file, with the
+  system's own Save as, where before nothing was saved.
+
+### Fixes
+
+- Switching radios no longer flashes the empty map notice, nor takes every
+  node off the map while the new radio's are read.
+- The map stays where it is as the window changes size, as when a browser
+  shows or hides its bookmarks bar.
+- An unanswered route on the map goes away by itself after a while.
+- The top bar's menus open over the page, not under it.
+- A chat's day lines no longer cut a conversation short.
+- The failed message mark no longer turns the cursor into help.
+- The desktop apps' notifications are said in the interface's language, in
+  the panel's own words.
+
+### API
+
+- A radio's battery settings are `battery` in a radio, kept with
+  `PUT /radios/{radio}/battery`, which replaces `PUT /radios/{radio}/power`.
+- `GET /radios/{radio}/nodes/{node}/export` gives a node's ZIP.
+- The event stream carries `radio_notice`, what a radio tells of its own.
+
+### Fake radios
+
+- Released for the first time, as static binaries for Linux, with a page
+  of their own on the website: a fake Meshtastic radio and a fake MeshCore
+  companion, each with a panel and an API, scenarios, commands and crowds.
+- They play their firmware as the splitters' integration tests need it:
+  queue status, special nonces, one client at a time, firmware 2.8's slim
+  node list and replay, pacing, duty cycle, a full queue, missing channels,
+  contacts kept byte for byte and listed one at a time; and what they hear,
+  they learn.
+- Their events can be waited on and read by a test, by kind, with what went
+  over the wire; they start on any free port, saying where once ready; and
+  knobs let a test provoke what it needs: paces, telemetry as given, seeded
+  nodes, held answers.
+
 ## 0.11.2 (2026-11-29)
 
 - An automatic reply that reacts and answers sends its text 5 s after its
