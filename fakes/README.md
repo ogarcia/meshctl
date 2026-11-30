@@ -291,7 +291,8 @@ nothing, and `/radio`'s `mqtt` says why. Started so, it says so loudly.
 On, what its own clients write to everyone on a
 channel with its uplink on goes to `{root}/2/e/{channel}/!{its id}` as
 its Router sends it, encrypted with the channel's key as long as its MQTT
-`encryption_enabled` is; before the first, once, who it is, its node
+`encryption_enabled` is, on as the firmware has it; before the first on
+each link to its broker, who it is, its node
 info, and again if it changes. Never its nodes', a message to one node,
 its position or telemetry, nor anything on its own. Its panel says so
 while it is on, `/radio`'s `mqtt` too, and each packet is an `uplinked`

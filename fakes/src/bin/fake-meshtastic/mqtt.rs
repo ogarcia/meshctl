@@ -14,7 +14,7 @@
 //! radio on a real mesh's broker shows on its map: then, only the
 //! texts its own clients write to everyone on a channel with its uplink
 //! on, to `{root}/2/e/{channel}/!{its id}`, and who it is, its node info,
-//! before the first, and again if it changes; never its nodes', nor its
+//! before the first on each link, and again if it changes; never its nodes', nor its
 //! position or telemetry, nor anything on its own.
 //!
 //! MQTT 3.1.1 as little as it takes, written here: CONNECT, SUBSCRIBE, a
@@ -586,6 +586,9 @@ async fn serve(
             body.get(1).copied().unwrap_or(0xff)
         )));
     }
+    // Who it is, said again on each link, before its first text: set
+    // otherwise, as sealed now, or the broker's before.
+    radio.lock().unwrap_or_else(|e| e.into_inner()).uplinked_as = None;
     let topics = wanted.topics();
     if !topics.is_empty() {
         stream.write_all(&subscribe(&topics)).await?;

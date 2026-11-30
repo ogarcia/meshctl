@@ -260,6 +260,9 @@ impl Radio {
                         address: "mqtt.lab".into(),
                         username: "meshctl".into(),
                         password: "not-for-your-eyes".into(),
+                        // On, as the firmware's default (Default.h): what
+                        // it publishes sealed, what comes open dropped.
+                        encryption_enabled: true,
                         ..Default::default()
                     },
                 )),
