@@ -38,8 +38,12 @@ pub struct Contact {
     /// Its lowest bit, a favourite; the rest, what it may ask for of the
     /// radio's telemetry.
     pub flags: u8,
-    /// Hops on the path known to it; -1 when none is.
-    pub path_len: i8,
+    /// Its path out as the firmware keeps it, as a client gave it: its
+    /// length byte, each hop's hash size less one in its top two bits and
+    /// the hops in the rest, or [`NO_PATH`] when none is known; and its
+    /// bytes, the rest zero.
+    pub out_path_len: u8,
+    pub out_path: [u8; 64],
     pub name: String,
     pub last_advert: u32,
     /// In millionths of a degree.
@@ -175,6 +179,40 @@ pub struct Radio {
 }
 
 /// A key told apart by its first byte, the rest made up from it.
+/// A contact's path length byte when none is known, the firmware's
+/// OUT_PATH_UNKNOWN: messages to it flood.
+pub const NO_PATH: u8 = 0xff;
+
+impl Contact {
+    /// Whether no path to it is known: what goes to it floods.
+    pub fn flood(&self) -> bool {
+        self.out_path_len == NO_PATH
+    }
+
+    /// Hops on the path known to it, if one is.
+    pub fn hops(&self) -> Option<u8> {
+        (!self.flood()).then_some(self.out_path_len & 63)
+    }
+}
+
+/// A path out of so many hops, made up, a byte each: through Tower last,
+/// Hill before it; none known if none is said.
+pub fn made_path(hops: Option<u8>) -> (u8, [u8; 64]) {
+    let mut path = [0u8; 64];
+    let Some(hops) = hops.map(|hops| hops.min(63)) else {
+        return (NO_PATH, path);
+    };
+    let count = usize::from(hops);
+    for (i, hop) in path.iter_mut().take(count).enumerate() {
+        *hop = if i + 1 == count {
+            key(0x55)[0]
+        } else {
+            key(0x52)[0]
+        };
+    }
+    (hops, path)
+}
+
 pub fn key(first: u8) -> [u8; 32] {
     let mut key = [0u8; 32];
     for (i, byte) in key.iter_mut().enumerate() {
@@ -203,11 +241,12 @@ impl Radio {
 
     pub fn new() -> Self {
         let at = now();
-        let contact = |first, kind, path_len, name: &str, lat, lon| Contact {
+        let contact = |first, kind, hops: Option<u8>, name: &str, lat, lon| Contact {
             key: key(first),
             kind,
             flags: 0,
-            path_len,
+            out_path_len: made_path(hops).0,
+            out_path: made_path(hops).1,
             name: name.into(),
             last_advert: at - 600,
             lat,
@@ -294,13 +333,16 @@ impl Radio {
 /// The contacts a radio keeps when it is told none, around A Coruña: Ana, a
 /// companion; Hill and Tower, repeaters; Coruña room, a room with posts of
 /// its own; and a sensor. None is special: what each does is its kind's.
-fn defaults(at: u32, contact: impl Fn(u8, u8, i8, &str, i32, i32) -> Contact) -> Vec<Contact> {
-    let ana = contact(0x41, 1, 0, "Ana", 43_365_000, -8_405_000);
-    let mut monte = contact(0x52, 2, 1, "Hill repeater", 43_340_000, -8_380_000);
+fn defaults(
+    at: u32,
+    contact: impl Fn(u8, u8, Option<u8>, &str, i32, i32) -> Contact,
+) -> Vec<Contact> {
+    let ana = contact(0x41, 1, Some(0), "Ana", 43_365_000, -8_405_000);
+    let mut monte = contact(0x52, 2, Some(1), "Hill repeater", 43_340_000, -8_380_000);
     // Its clock far behind, as real ones often are, and regions of its own.
     monte.ways.regions = "*,europe,galicia".into();
     monte.ways.behind = 86_400 * 900;
-    let mut room = contact(0x53, 3, 2, "Coruña room", 43_370_000, -8_396_000);
+    let mut room = contact(0x53, 3, Some(2), "Coruña room", 43_370_000, -8_396_000);
     room.ways.guest_password = "room".into();
     room.ways.regions = "coruna,galicia,".into();
     room.ways.behind = 86_400 * 3;
@@ -321,7 +363,7 @@ fn defaults(at: u32, contact: impl Fn(u8, u8, i8, &str, i32, i32) -> Contact) ->
             at - 1800,
         ),
     ];
-    let torre = contact(0x55, 2, 0, "Tower repeater", 43_386_000, -8_406_000);
-    let sensor = contact(0x54, 4, -1, "Lighthouse sensor", 43_385_800, -8_406_400);
+    let torre = contact(0x55, 2, Some(0), "Tower repeater", 43_386_000, -8_406_000);
+    let sensor = contact(0x54, 4, None, "Lighthouse sensor", 43_385_800, -8_406_400);
     vec![ana, monte, room, torre, sensor]
 }

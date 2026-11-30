@@ -4,7 +4,7 @@
 //! The radio's clients, each on a TCP link of its own, its frames framed as
 //! the firmware frames them.
 
-use crate::commands::answer;
+use crate::commands::{Listing, answer, listing};
 use crate::radio::{Event, Radio};
 use meshctl_core::meshcore::protocol::{FROM_CLIENT, FROM_RADIO};
 use std::sync::{Arc, Mutex};
@@ -167,6 +167,10 @@ async fn write(
     writer.write_all(&frame(payload)).await
 }
 
+/// How long between two contacts listed, as a radio's loop takes, its link
+/// not to be written too fast.
+const LISTING_PACE: std::time::Duration = std::time::Duration::from_millis(2);
+
 pub fn frame(payload: &[u8]) -> Vec<u8> {
     let mut framed = vec![FROM_RADIO];
     framed.extend(u16::try_from(payload.len()).unwrap_or(0).to_le_bytes());
@@ -184,8 +188,12 @@ pub async fn serve(
     let mut pushed = events.subscribe();
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 1024];
+    // Its contacts being listed, one at a time, as the firmware's loop
+    // sends them, a command come meanwhile answered first.
+    let mut listed: Option<Listing> = None;
     loop {
         tokio::select! {
+            biased;
             read = reader.read(&mut chunk) => {
                 let n = read?;
                 if n == 0 {
@@ -222,7 +230,20 @@ pub async fn serve(
                             named(COMMANDS, &command)
                         );
                     }
-                    for answer in answer(&command, &radio, &events) {
+                    // GET_CONTACTS: begun here, refused while one is.
+                    let answers = if command.first() == Some(&0x04) {
+                        if listed.is_some() {
+                            vec![vec![0x01, 4]]
+                        } else {
+                            let begun = listing(&radio.lock().unwrap(), &command[1..]);
+                            let start = begun.start();
+                            listed = Some(begun);
+                            start
+                        }
+                    } else {
+                        answer(&command, &radio, &events)
+                    };
+                    for answer in answers {
                         write(&mut writer, &answer, meshctl_fakes::Kind::Answered).await?;
                     }
                 }
@@ -235,6 +256,18 @@ pub async fn serve(
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
+            // The next contact listed, or its end.
+            () = tokio::time::sleep(LISTING_PACE), if listed.is_some() => {
+                let Some(listing) = listed.as_mut() else { continue };
+                match listing.contacts.pop_front() {
+                    Some(contact) => write(&mut writer, &contact, meshctl_fakes::Kind::Answered).await?,
+                    None => {
+                        let end = listing.end();
+                        listed = None;
+                        write(&mut writer, &end, meshctl_fakes::Kind::Answered).await?;
+                    }
+                }
+            }
         }
     }
 }

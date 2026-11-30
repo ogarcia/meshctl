@@ -107,7 +107,8 @@ pub fn control(
                 kind,
                 flags: 0,
                 // No way to it known, as the firmware adds one heard.
-                path_len: -1,
+                out_path_len: crate::radio::NO_PATH,
+                out_path: [0; 64],
                 name: format!("{called} {n}"),
                 last_advert: at,
                 lat: 43_350_000 + i32::try_from(random(40_000)).unwrap_or(0),

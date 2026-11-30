@@ -19,6 +19,10 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::broadcast;
 
+/// The most a text is, with the sender's name before it, as the firmware's
+/// MAX_TEXT_LEN.
+const MAX_TEXT_LEN: usize = 160;
+
 /// What the radio answers a command, and what it pushes after a while.
 /// A message frame, made in the newer form (v3: CONTACT_MSG_RECV_V3,
 /// CHANNEL_MSG_RECV_V3, with the SNR and two bytes reserved after the
@@ -179,7 +183,7 @@ pub fn answer(
             let password = String::from_utf8_lossy(data.get(32..).unwrap_or_default()).into_owned();
             meshctl_fakes::say!("login to {}", to.name);
             let tag: [u8; 4] = key_prefix(&key);
-            let mut sent = vec![0x06, u8::from(to.path_len < 0)];
+            let mut sent = vec![0x06, u8::from(to.flood())];
             sent.extend(tag);
             sent.extend(4_000u32.to_le_bytes());
             let room = to.kind == 3;
@@ -245,7 +249,7 @@ pub fn answer(
             let tag: [u8; 4] = u32::try_from(random(u64::from(u32::MAX)))
                 .unwrap_or(1)
                 .to_le_bytes();
-            let flood = to.path_len < 0;
+            let flood = to.flood();
             let mut sent = vec![0x06, u8::from(flood)];
             sent.extend(tag);
             sent.extend(2_500u32.to_le_bytes());
@@ -326,7 +330,7 @@ pub fn answer(
             let tag: [u8; 4] = u32::try_from(random(u64::from(u32::MAX)))
                 .unwrap_or(1)
                 .to_le_bytes();
-            let mut sent = vec![0x06, u8::from(to.path_len < 0)];
+            let mut sent = vec![0x06, u8::from(to.flood())];
             sent.extend(tag);
             sent.extend(3_000u32.to_le_bytes());
             let acl = to.ways.login;
@@ -436,7 +440,7 @@ pub fn answer(
                 && radio
                     .contacts
                     .iter()
-                    .any(|c| c.path_len == 0 && c.ways.answers && c.key[..size] == path[..]);
+                    .any(|c| c.hops() == Some(0) && c.ways.answers && c.key[..size] == path[..]);
             let back = pinged || hops >= 3 && hops % 2 == 1;
             meshctl_fakes::say!(
                 "trace along {path:02x?}, {}",
@@ -476,9 +480,20 @@ pub fn answer(
             }
             _ => error(6),
         },
-        // SEND_CHANNEL_TEXT: taken, and nothing ever said of it again.
+        // SEND_CHANNEL_TEXT: plain text only, on a slot there is, one
+        // empty among them; taken, and nothing ever said of it again.
         0x03 => {
+            if data.first().is_some_and(|&kind| kind != 0) {
+                return error(1);
+            }
             let slot = data.get(1).copied().unwrap_or(0);
+            if slot >= crate::radio::MAX_CHANNELS {
+                return error(2);
+            }
+            // Cut, as the firmware cuts it, to 160 bytes with the radio's
+            // name before it, `name: ` and all, a character cut or not.
+            let room = MAX_TEXT_LEN.saturating_sub(radio.name.len() + 2);
+            let data = &data[..data.len().min(6 + room)];
             meshctl_fakes::say!(
                 "channel text on slot {slot}, {}: {:?}",
                 radio.scope_words(),
@@ -530,34 +545,8 @@ pub fn answer(
             }
             vec![vec![0x00]]
         }
-        // GET_CONTACTS, those changed since a time if one is given.
-        0x04 => {
-            let since = data
-                .get(..4)
-                .and_then(|b| b.try_into().ok())
-                .map_or(0, u32::from_le_bytes);
-            let changed: Vec<&Contact> = radio
-                .contacts
-                .iter()
-                .filter(|c| c.last_modified > since)
-                .collect();
-            let mut frames = vec![{
-                let mut start = vec![0x02];
-                start.extend(u32::try_from(changed.len()).unwrap_or(0).to_le_bytes());
-                start
-            }];
-            frames.extend(changed.iter().map(|c| contact(0x03, c)));
-            let latest = radio
-                .contacts
-                .iter()
-                .map(|c| c.last_modified)
-                .max()
-                .unwrap_or(0);
-            let mut end = vec![0x04];
-            end.extend(latest.to_le_bytes());
-            frames.push(end);
-            frames
-        }
+        // GET_CONTACTS is its link's, which lists them one at a time.
+        0x04 => listing(&radio, data).start(),
         // SYNC_NEXT_MESSAGE, in the form the client understands.
         0x0a => {
             let version = radio.client_version;
@@ -881,7 +870,9 @@ pub fn answer(
                 key,
                 kind: data[32],
                 flags: data[33],
-                path_len: data[34].cast_signed(),
+                // Its path as given, verbatim, as the firmware copies it.
+                out_path_len: data[34],
+                out_path: data[35..99].try_into().unwrap_or([0; 64]),
                 name: String::from_utf8_lossy(&name_field[..end]).into_owned(),
                 last_advert: u32_in(data, 131).unwrap_or(at),
                 lat: i32_in(data, 135).unwrap_or(0),
@@ -915,7 +906,7 @@ pub fn answer(
         // RESET_PATH
         0x0d => match key_in(data).and_then(|k| radio.contacts.iter_mut().find(|c| c.key == k)) {
             Some(contact) => {
-                contact.path_len = -1;
+                contact.out_path_len = crate::radio::NO_PATH;
                 meshctl_fakes::say!("path to {:?} forgotten", contact.name);
                 ok()
             }
@@ -943,6 +934,51 @@ pub fn answer(
     }
 }
 
+/// A contact listing, GET_CONTACTS answered as the firmware answers it: its
+/// start, saying how many the radio has, all of them, not those it lists;
+/// then each contact changed since the time asked, one at a time, as its
+/// loop sends them; and its end, with the newest change among those sent.
+pub struct Listing {
+    total: u32,
+    pub contacts: std::collections::VecDeque<Vec<u8>>,
+    pub newest: u32,
+}
+
+impl Listing {
+    /// Its first frame.
+    pub fn start(&self) -> Vec<Vec<u8>> {
+        let mut start = vec![0x02];
+        start.extend(self.total.to_le_bytes());
+        vec![start]
+    }
+
+    /// Its last frame.
+    pub fn end(&self) -> Vec<u8> {
+        let mut end = vec![0x04];
+        end.extend(self.newest.to_le_bytes());
+        end
+    }
+}
+
+/// The contacts listed for a GET_CONTACTS, as it asks: those changed since
+/// a time, if it gives one.
+pub fn listing(radio: &Radio, data: &[u8]) -> Listing {
+    let since = data
+        .get(..4)
+        .and_then(|b| b.try_into().ok())
+        .map_or(0, u32::from_le_bytes);
+    let changed: Vec<&Contact> = radio
+        .contacts
+        .iter()
+        .filter(|c| c.last_modified > since)
+        .collect();
+    Listing {
+        total: u32::try_from(radio.contacts.len()).unwrap_or(u32::MAX),
+        contacts: changed.iter().map(|c| contact(0x03, c)).collect(),
+        newest: changed.iter().map(|c| c.last_modified).max().unwrap_or(0),
+    }
+}
+
 #[cfg(test)]
 mod older_clients {
     use super::for_version;
@@ -957,5 +993,111 @@ mod older_clients {
         assert_eq!(for_version(channel, 0), vec![0x08, 5, 2, 0]);
         // Anything else as it is.
         assert_eq!(for_version(vec![0x0a], 1), vec![0x0a]);
+    }
+}
+
+#[cfg(test)]
+mod as_the_firmware {
+    use super::*;
+
+    fn radio() -> (Mutex<Radio>, broadcast::Sender<Event>) {
+        (Mutex::new(Radio::new()), broadcast::channel(64).0)
+    }
+
+    /// An ADD_UPDATE_CONTACT, its path two 2-byte hashes, and every field.
+    fn add_contact(key: [u8; 32]) -> Vec<u8> {
+        let mut frame = vec![0x09];
+        frame.extend(key);
+        frame.extend([1, 0b1010_0001, (1 << 6) | 2]);
+        let mut path = [0u8; 64];
+        path[..4].copy_from_slice(&[0xaa, 0xbb, 0xcc, 0xdd]);
+        frame.extend(path);
+        let mut name = [0u8; 32];
+        name[..4].copy_from_slice(b"Kept");
+        frame.extend(name);
+        frame.extend(1_700_000_000u32.to_le_bytes());
+        frame.extend(43_000_000i32.to_le_bytes());
+        frame.extend((-8_000_000i32).to_le_bytes());
+        frame.extend(1_700_000_123u32.to_le_bytes());
+        frame
+    }
+
+    #[test]
+    fn a_contact_is_kept_and_listed_byte_for_byte() {
+        let (radio, events) = radio();
+        let key = [0x77; 32];
+        let added = add_contact(key);
+        assert_eq!(answer(&added, &radio, &events), vec![vec![0x00]]);
+        let radio = radio.lock().unwrap();
+        let kept = radio.contacts.iter().find(|c| c.key == key).unwrap();
+        assert_eq!(kept.out_path_len, (1 << 6) | 2);
+        assert_eq!(kept.hops(), Some(2));
+        // Listed as it came, but for its code: 0x03 for 0x09.
+        let listed = contact(0x03, kept);
+        assert_eq!(listed[1..], added[1..]);
+    }
+
+    #[test]
+    fn a_listing_says_how_many_it_has_and_its_newest_sent() {
+        let (radio, events) = radio();
+        let key = [0x77; 32];
+        answer(&add_contact(key), &radio, &events);
+        let mut radio = radio.lock().unwrap();
+        // Two: one changed long ago, the one added.
+        radio.contacts.retain(|c| c.key == key || c.key[0] == 0x41);
+        radio
+            .contacts
+            .iter_mut()
+            .find(|c| c.key[0] == 0x41)
+            .unwrap()
+            .last_modified = 1_600_000_000;
+        // Changed since a while before the one added: only it listed, but
+        // both counted, and its change the newest.
+        let listed = listing(&radio, &1_700_000_000u32.to_le_bytes());
+        assert_eq!(listed.contacts.len(), 1);
+        assert_eq!(listed.start(), vec![vec![0x02, 2, 0, 0, 0]]);
+        assert_eq!(
+            listed.end(),
+            [vec![0x04], 1_700_000_123u32.to_le_bytes().to_vec()].concat()
+        );
+        // None changed since: none listed, both counted, none the newest.
+        let none = listing(&radio, &1_700_000_123u32.to_le_bytes());
+        assert!(none.contacts.is_empty());
+        assert_eq!(none.start(), vec![vec![0x02, 2, 0, 0, 0]]);
+        assert_eq!(none.end(), vec![0x04, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_channel_text_is_plain_on_a_slot_there_is_and_cut() {
+        let (radio, events) = radio();
+        // Its echoes are a task's, and there is none to run them here.
+        radio.lock().unwrap().echoes = false;
+        let text = |kind: u8, slot: u8, text: &str| {
+            let mut frame = vec![0x03, kind, slot];
+            frame.extend(1_700_000_000u32.to_le_bytes());
+            frame.extend(text.as_bytes());
+            frame
+        };
+        assert_eq!(
+            answer(&text(1, 0, "signed"), &radio, &events),
+            vec![vec![0x01, 1]]
+        );
+        assert_eq!(
+            answer(&text(0, 40, "too far"), &radio, &events),
+            vec![vec![0x01, 2]]
+        );
+        // An empty slot, as the firmware has one: taken.
+        assert_eq!(
+            answer(&text(0, 39, "empty"), &radio, &events),
+            vec![vec![0x00]]
+        );
+        let long = "x".repeat(300);
+        assert_eq!(
+            answer(&text(0, 0, &long), &radio, &events),
+            vec![vec![0x00]]
+        );
+        let radio = radio.lock().unwrap();
+        let (name, said, _) = radio.said.get(&0).unwrap();
+        assert_eq!(name.len() + 2 + said.len(), MAX_TEXT_LEN);
     }
 }

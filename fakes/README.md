@@ -283,9 +283,17 @@ sent to it. What it does not
 know yet it refuses, as the firmware does a command it lacks.
 
 Its own settings change as the firmware's do, each checked as it checks
-them. Its contacts keep their flags, a favourite among them, as written
-back to it whole, and each can be read alone by its key. Its clock starts an hour behind, as a radio's does after a power cut,
-and goes only forward. Contacts are added, removed and their paths reset;
+them. Its contacts are kept as a client writes them, byte for byte: their
+flags, a favourite among them, their path's length byte (its hash size in
+the top two bits) and its bytes, when they changed, as given or now; and
+each can be read alone by its key. It lists them as the firmware's loop
+does, one at a time, answering first any command that comes meanwhile: its
+start says how many it has, all of them, its end the newest change among
+those listed, and a second listing asked for while one goes is refused
+(BAD_STATE). A channel text goes only plain, on a slot under 40, an empty
+one among them, cut to 160 bytes with the radio's name before it. Its clock
+starts an hour behind, as a radio's does after a power cut, and goes only
+forward. Contacts are added, removed and their paths reset;
 channels set and emptied, each with its secret, Galicia's #names at first;
 its adverts only printed. Its tuning, auto-add, path hash size and default
 flood scope are kept as the firmware keeps them. It has a GPS, off at first:
@@ -346,7 +354,11 @@ none, a radio sees its defaults; `node = []`, none at all.
     order, and back the other way round; none, the nearer nodes, as many
     as it is hops away.
 - **fake-meshcore**: each contact says who it is (`name`, `kind`), how it is
-  reached (`path_len`, where it is, `favorite`) and how it behaves, as its
+  reached (`path_len`, its hops, a path made up of them; or, as the
+  firmware keeps it, `out_path_len`, its length byte, and `out_path`, its
+  bytes in hex), where it is, `favorite` (or all its `flags`), when it
+  changed and advertised (`last_modified`, `last_advert`, now if not
+  given), and how it behaves, as its
   kind has it: a **companion** acknowledges direct messages and now and
   then answers; a **room** takes its `admin_password` and its
   `guest_password` (to write), lets in to read with any other unless

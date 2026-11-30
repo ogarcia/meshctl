@@ -8,6 +8,7 @@
 //! gone, as the firmware tells them one deleted.
 
 use crate::file::hex;
+use crate::radio::made_path;
 use crate::radio::{Contact, Event, MAX_CONTACTS, Radio, Ways};
 use meshctl_fakes::api::Refusal;
 use meshctl_fakes::now;
@@ -31,8 +32,22 @@ pub struct Given {
     pub name: Option<String>,
     /// `chat`, `repeater`, `room` or `sensor`.
     pub kind: Option<String>,
-    /// Hops on the path known to it; none, no path known.
+    /// Hops on the path known to it; none, no path known. A path of so
+    /// many hops is made up, a byte each, unless `out_path` gives it.
     pub path_len: Option<i8>,
+    /// Its path out's length byte, as the firmware keeps it, over
+    /// `path_len`: each hop's hash size less one in its top two bits, the
+    /// hops in the rest; 255, none known.
+    pub out_path_len: Option<u8>,
+    /// Its path out's bytes, in hex, 64 at most.
+    pub out_path: Option<String>,
+    /// Its flags, as the firmware keeps them, over which `favorite` says
+    /// its lowest bit.
+    pub flags: Option<u8>,
+    /// When it last changed, and when it last advertised, in seconds since
+    /// the epoch; now if not given.
+    pub last_modified: Option<u32>,
+    pub last_advert: Option<u32>,
     /// Where it is, in degrees; both, or none.
     pub lat: Option<f64>,
     pub lon: Option<f64>,
@@ -81,6 +96,11 @@ pub fn schema() -> Value {
         bulk(path),
         field("lat", "Latitude", "decimal", Value::Null),
         field("lon", "Longitude", "decimal", Value::Null),
+        field("out_path_len", "Path length byte, as kept (over hops; 255, none)", "integer", Value::Null),
+        field("out_path", "Path bytes, in hex (empty, made up of its hops)", "string", json!("")),
+        field("flags", "Flags byte, as kept", "integer", Value::Null),
+        field("last_modified", "Last changed, seconds since the epoch (empty, now)", "integer", Value::Null),
+        field("last_advert", "Last advertised, seconds since the epoch (empty, now)", "integer", Value::Null),
         bulk(field("favorite", "Favourite", "boolean", json!(false))),
         bulk(field("answers", "Answers: acknowledges, pings, requests, logins", "boolean", json!(true))),
         field("admin_password", "Admin's password (a repeater, a room, a sensor)", "string", json!("")),
@@ -161,19 +181,60 @@ impl Given {
         if ways.regions.is_empty() {
             ways.regions = fresh.regions;
         }
+        // Its path: as given, byte for byte, or made up of its hops.
+        let hops = self.path_len.and_then(|hops| u8::try_from(hops).ok());
+        let (made_len, made) = made_path(hops);
+        let out_path_len = self.out_path_len.unwrap_or(made_len);
+        let out_path = match self.out_path.as_deref().map(str::trim) {
+            None | Some("") => made,
+            Some(given) => {
+                let bytes = (0..given.len())
+                    .step_by(2)
+                    .map(|i| {
+                        given
+                            .get(i..i + 2)
+                            .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                    })
+                    .collect::<Option<Vec<u8>>>()
+                    .filter(|bytes| bytes.len() <= 64 && given.len() % 2 == 0)
+                    .ok_or("out_path: up to 64 bytes, in hex")?;
+                let mut path = [0u8; 64];
+                path[..bytes.len()].copy_from_slice(&bytes);
+                path
+            }
+        };
+        let mut flags = self.flags.unwrap_or(0);
+        if let Some(favorite) = self.favorite {
+            flags = (flags & !1) | u8::from(favorite);
+        }
         let at = now();
         Ok(Contact {
             key,
             kind,
-            flags: u8::from(self.favorite.unwrap_or(false)),
-            path_len: self.path_len.unwrap_or(-1),
+            flags,
+            out_path_len,
+            out_path,
             name,
-            last_advert: at,
+            last_advert: self.last_advert.unwrap_or(at),
             lat,
             lon,
-            last_modified: at,
+            last_modified: self.last_modified.unwrap_or(at),
             ways,
         })
+    }
+}
+
+/// How many of a contact's path bytes say something: as many as its length
+/// byte says, its hops by its hash size; with none known, up to the last
+/// that is not zero.
+fn path_bytes(contact: &Contact) -> usize {
+    match contact.hops() {
+        Some(hops) => (usize::from(hops) * (usize::from(contact.out_path_len >> 6) + 1)).min(64),
+        None => contact
+            .out_path
+            .iter()
+            .rposition(|&b| b != 0)
+            .map_or(0, |at| at + 1),
     }
 }
 
@@ -191,7 +252,13 @@ fn shown(contact: &Contact) -> Value {
         "origin": origin(&contact.key),
         "name": contact.name,
         "kind": KINDS.get(usize::from(contact.kind.max(1)) - 1).copied().unwrap_or("chat"),
-        "path_len": (contact.path_len >= 0).then_some(contact.path_len),
+        "path_len": contact.hops(),
+        "out_path_len": contact.out_path_len,
+        // As many bytes as its length byte says, but all of them when it
+        // says none and some were given.
+        "out_path": hex(&contact.out_path[..path_bytes(contact)]),
+        "flags": contact.flags,
+        "last_modified": contact.last_modified,
         "lat": placed.then(|| f64::from(contact.lat) / 1e6),
         "lon": placed.then(|| f64::from(contact.lon) / 1e6),
         "favorite": contact.flags & 1 != 0,
@@ -215,7 +282,6 @@ pub fn given(contact: &Contact) -> Value {
     let mut out = shown(contact);
     if let Some(fields) = out.as_object_mut() {
         fields.remove("origin");
-        fields.remove("last_advert");
         fields.retain(|_, value| !value.is_null());
     }
     out

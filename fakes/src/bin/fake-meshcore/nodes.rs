@@ -16,7 +16,7 @@ pub fn room_post(room: &Contact, author: [u8; 4], at: u32, text: &str) -> Vec<u8
     let snr = i8::try_from(20 + random(20)).unwrap_or(0);
     let mut frame = vec![0x10, snr.cast_unsigned(), 0, 0];
     frame.extend(&room.key[..6]);
-    frame.extend([room.path_len.cast_unsigned(), 2]);
+    frame.extend([room.out_path_len, 2]);
     frame.extend(at.to_le_bytes());
     frame.extend(author);
     frame.extend(text.as_bytes());
@@ -110,7 +110,7 @@ pub fn console(radio: &mut Radio, data: &[u8], events: &broadcast::Sender<Event>
     let snr = i8::try_from(20 + random(20)).unwrap_or(0);
     let mut frame = vec![0x10, snr.cast_unsigned(), 0, 0];
     frame.extend(&to.key[..6]);
-    frame.extend([to.path_len.cast_unsigned(), 1]);
+    frame.extend([to.out_path_len, 1]);
     frame.extend(now().to_le_bytes());
     frame.extend(answer.as_bytes());
     radio.queued.push_back(frame);

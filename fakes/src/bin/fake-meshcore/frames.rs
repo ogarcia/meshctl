@@ -4,7 +4,7 @@
 //! The frames the radio sends its clients, made, and what is read from
 //! theirs.
 
-use crate::radio::{Contact, MAX_CHANNELS, MAX_CONTACTS, ME, Radio, key};
+use crate::radio::{Contact, MAX_CHANNELS, MAX_CONTACTS, ME, Radio};
 use meshctl_core::meshcore::raw;
 use meshctl_fakes::{now, random};
 
@@ -81,22 +81,9 @@ pub fn i32_in(data: &[u8], at: usize) -> Option<i32> {
 pub fn contact(code: u8, contact: &Contact) -> Vec<u8> {
     let mut frame = vec![code];
     frame.extend(contact.key);
-    frame.extend([
-        contact.kind,
-        contact.flags,
-        contact.path_len.cast_unsigned(),
-    ]);
-    // Its path out, one byte a hop: through Tower last, Hill before it.
-    let mut path = [0u8; 64];
-    let hops = usize::try_from(contact.path_len).unwrap_or(0).min(64);
-    for (i, hop) in path.iter_mut().take(hops).enumerate() {
-        *hop = if i + 1 == hops {
-            key(0x55)[0]
-        } else {
-            key(0x52)[0]
-        };
-    }
-    frame.extend(path);
+    // Its path out as kept, as the firmware gives it back.
+    frame.extend([contact.kind, contact.flags, contact.out_path_len]);
+    frame.extend(contact.out_path);
     frame.extend(field(&contact.name, 32));
     frame.extend(contact.last_advert.to_le_bytes());
     frame.extend(contact.lat.to_le_bytes());
@@ -136,7 +123,7 @@ pub fn direct_message_at(from: &Contact, at: u32, text: &str) -> Vec<u8> {
     let snr = i8::try_from(20 + random(20)).unwrap_or(0);
     let mut frame = vec![0x10, snr.cast_unsigned(), 0, 0];
     frame.extend(&from.key[..6]);
-    frame.extend([from.path_len.cast_unsigned(), 0]);
+    frame.extend([from.out_path_len, 0]);
     frame.extend(at.to_le_bytes());
     frame.extend(text.as_bytes());
     frame

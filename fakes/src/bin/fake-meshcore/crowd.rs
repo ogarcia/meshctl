@@ -6,6 +6,7 @@
 //! full. Made the same for the same number, so that what is seen once is
 //! seen again.
 
+use crate::radio::made_path;
 use crate::radio::{Contact, Ways};
 use meshctl_fakes::names::{named, near};
 
@@ -91,12 +92,16 @@ pub fn crowd(count: u32, at: u32) -> Vec<Contact> {
             #[allow(clippy::cast_possible_truncation)]
             let (lat, lon) = ((lat * 1e6).round() as i32, (lon * 1e6).round() as i32);
             let heard = at.saturating_sub(age(i));
+            let hops = u8::try_from(mix(i, 7) % 5)
+                .ok()
+                .and_then(|n| n.checked_sub(1));
             Contact {
                 key: key_of(i),
                 kind,
                 flags: 0,
                 // No path known to one in five; up to three hops to the rest.
-                path_len: i8::try_from(mix(i, 7) % 5).unwrap_or(0) - 1,
+                out_path_len: made_path(hops).0,
+                out_path: made_path(hops).1,
                 name,
                 last_advert: heard,
                 lat,
