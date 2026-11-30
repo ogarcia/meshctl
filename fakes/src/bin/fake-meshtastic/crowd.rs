@@ -5,7 +5,7 @@
 //! nodes to show many. Made the same for the same number, so that what is
 //! seen once is seen again.
 
-use meshctl_fakes::names::{named, near};
+use meshctl_fakes::names::{named_but, near};
 use meshctl_fakes::now;
 use meshctl_proto::meshtastic::{self as pb, config};
 
@@ -76,8 +76,9 @@ fn age(index: u32) -> u32 {
 /// town; one in ten says nothing, and one in twelve is where the one before
 /// it is, for the map to have nodes on the same spot: one whose name says
 /// no town, not to be put far from the one it says. A landmark, where it
-/// really is.
-fn place(index: u32) -> Option<(i32, i32)> {
+/// really is. Named as the crowd names it, `own` the radio's own name.
+fn place(index: u32, own: &str) -> Option<(i32, i32)> {
+    let named = |index| named_but(index, own);
     let here = named(index);
     let (lat, lon) = if here.landmark {
         here.about
@@ -96,26 +97,29 @@ fn place(index: u32) -> Option<(i32, i32)> {
     Some(((lat * 1e7).round() as i32, (lon * 1e7).round() as i32))
 }
 
-/// The crowd's nodes, `count` of them, up to `MOST`.
-pub fn crowd(count: u32) -> Vec<pb::NodeInfo> {
+/// The crowd's nodes, `count` of them, up to `MOST`; none named as the
+/// radio itself, `own`.
+pub fn crowd(count: u32, own: &str) -> Vec<pb::NodeInfo> {
     let heard_now = now();
     (0..count.min(MOST))
         .map(|i| {
             // Spread over the three bytes its colour comes from: an odd
             // number times its place, one to one, never two alike.
             let num = FIRST | (i.wrapping_mul(0x009e_3779).wrapping_add(0x005a_c35a) & 0x00ff_ffff);
-            let named = named(i);
+            let named = named_but(i, own);
             let role = if named.landmark {
                 config::device_config::Role::Router
             } else {
                 ROLES[mix(i, 6) as usize % ROLES.len()]
             };
-            // A router says so, as people name theirs; a landmark is one.
-            let long_name = if role == config::device_config::Role::Router && !named.landmark {
-                format!("{} Relay", named.long)
-            } else {
-                named.long
-            };
+            // A router says so, as people name theirs; a landmark is one,
+            // and a ship is named as it is.
+            let long_name =
+                if role == config::device_config::Role::Router && !named.landmark && !named.ship {
+                    format!("{} Relay", named.long)
+                } else {
+                    named.long
+                };
             // Up to seven hops; one in ten not known, one in twenty by MQTT.
             let hops = match mix(i, 7) % 20 {
                 0 | 1 => None,
@@ -139,7 +143,7 @@ pub fn crowd(count: u32) -> Vec<pb::NodeInfo> {
                     public_key: (0..32u8).map(|b| b ^ (i as u8)).collect(),
                     ..Default::default()
                 }),
-                position: place(i).map(|(lat, lon)| pb::Position {
+                position: place(i, own).map(|(lat, lon)| pb::Position {
                     latitude_i: Some(lat),
                     longitude_i: Some(lon),
                     location_source: pb::position::LocSource::LocInternal as i32,

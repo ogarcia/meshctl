@@ -14,6 +14,9 @@ pub struct Named {
     pub about: (f64, f64),
     /// Whether it is a landmark of its own, a repeater where it really is.
     pub landmark: bool,
+    /// Whether it is a ship of the Culture: its name kept as it is, with
+    /// nothing after it.
+    pub ship: bool,
     /// Whether its name says its town: then it is about it, and nowhere
     /// else.
     pub town: bool,
@@ -106,6 +109,30 @@ const LANDMARKS: [(u32, &str, &str, f64, f64); 12] = [
     (47, "O Piornedo", "PIOR", 42.8336, -6.8811),
 ];
 
+/// Ships of the Culture, as Iain M. Banks named them, that fit a node's
+/// long name as firmware 2.8 keeps it (24 bytes): one here and there among
+/// a crowd, by its index, a node as any other, about anywhere.
+const SHIPS: [(u32, &str, &str); 11] = [
+    (13, "Problem Child", "PRCH"),
+    (29, "So Much For Subtlety", "SMFS"),
+    (61, "Just Testing", "JUST"),
+    (97, "Arbitrary", "ARBT"),
+    (131, "Sleeper Service", "SLPR"),
+    (173, "Killing Time", "KILL"),
+    (211, "Zero Gravitas", "ZERO"),
+    (263, "Honest Mistake", "OOPS"),
+    (307, "Warm, Considering", "WARM"),
+    (349, "You Call This Clean?", "CLEN"),
+    (401, "Little Rascal", "RSCL"),
+];
+
+/// A ship of the Culture's, its long name and its four letters, picked at
+/// random: what a radio is named as it starts, unless its file names it.
+pub fn a_ship() -> (&'static str, &'static str) {
+    let (_, long, short) = SHIPS[crate::random(SHIPS.len() as u64) as usize];
+    (long, short)
+}
+
 /// A step through each way of naming, and where it starts, one to one with
 /// its size (sharing no factor with it), about its golden section, for
 /// those one after the other not to look alike: by 299 through the 480
@@ -137,13 +164,32 @@ const fn min(a: usize, b: usize) -> usize {
 /// The name of a crowd's node, by its index; past [`MANY`], over again
 /// with its index after it.
 pub fn named(index: u32) -> Named {
+    named_but(index, "")
+}
+
+/// The name of a crowd's node, by its index, but one the radio itself has:
+/// a ship of that name is named as any other node in its place.
+pub fn named_but(index: u32, own: &str) -> Named {
     if let Some((_, long, short, lat, lon)) = LANDMARKS.iter().find(|l| l.0 == index) {
         return Named {
             long: (*long).into(),
             short: (*short).into(),
             about: (*lat, *lon),
             landmark: true,
+            ship: false,
             town: true,
+        };
+    }
+    if let Some((_, long, short)) = SHIPS.iter().find(|s| s.0 == index && s.1 != own) {
+        // About anywhere, as one with no town in its name.
+        let town = TOWNS[(index as usize * 7 + 5) % TOWNS.len()];
+        return Named {
+            long: (*long).into(),
+            short: (*short).into(),
+            about: (town.1, town.2),
+            landmark: false,
+            ship: true,
+            town: false,
         };
     }
     let i = index as usize;
@@ -179,6 +225,7 @@ pub fn named(index: u32) -> Named {
         short: format!("{}{}", letters(first), letters(last)),
         about: (town.1, town.2),
         landmark: false,
+        ship: false,
         town: way != 2,
     }
 }
@@ -233,6 +280,28 @@ mod tests {
             (0..50).filter(|i| named(*i).landmark).count(),
             LANDMARKS.len()
         );
+    }
+
+    #[test]
+    fn ships_go_among_the_crowd_but_the_radios_own() {
+        assert_eq!(named(13).long, "Problem Child");
+        assert_eq!(named(13).short, "PRCH");
+        assert!(named(13).ship && !named(13).landmark && !named(13).town);
+        // The radio's own name: not a ship of it, but a node as any other.
+        let own = named_but(13, "Problem Child");
+        assert_ne!(own.long, "Problem Child");
+        assert_eq!(named_but(29, "Problem Child").long, "So Much For Subtlety");
+        // As firmware 2.8 keeps a long name, whole.
+        assert!(SHIPS.iter().all(|s| s.1.len() <= 24 && s.2.len() == 4));
+        // Apart from the landmarks.
+        assert!(SHIPS.iter().all(|s| LANDMARKS.iter().all(|l| l.0 != s.0)));
+    }
+
+    #[test]
+    fn a_radio_is_named_after_any_ship() {
+        let picked: HashSet<&str> = (0..500).map(|_| a_ship().0).collect();
+        assert!(picked.len() > 5, "{picked:?}");
+        assert!(picked.iter().all(|long| SHIPS.iter().any(|s| s.1 == *long)));
     }
 
     #[test]

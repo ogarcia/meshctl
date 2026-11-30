@@ -8,7 +8,7 @@
 
 use crate::radio::made_path;
 use crate::radio::{Contact, Ways};
-use meshctl_fakes::names::{named, near};
+use meshctl_fakes::names::{named_but, near};
 
 /// How far from its town a contact is, at most, in kilometres: each is
 /// about the town it is named after, all over Galicia.
@@ -60,10 +60,11 @@ fn key_of(index: u32) -> [u8; 32] {
 /// `at`: six in ten companions, a quarter repeaters, the rest sensors and
 /// rooms; most where they say, one in ten nowhere, at any distance, a path
 /// known to most.
-pub fn crowd(count: u32, at: u32) -> Vec<Contact> {
+/// None is named as the radio itself, `own`.
+pub fn crowd(count: u32, at: u32, own: &str) -> Vec<Contact> {
     (0..count)
         .map(|i| {
-            let named = named(i);
+            let named = named_but(i, own);
             // A landmark is a repeater, where it really is.
             let kind = if named.landmark {
                 2
@@ -76,7 +77,7 @@ pub fn crowd(count: u32, at: u32) -> Vec<Contact> {
                 }
             };
             let name = match kind {
-                _ if named.landmark => named.long,
+                _ if named.landmark || named.ship => named.long,
                 2 => format!("{} Repeater", named.long),
                 3 => format!("{} Room", named.long),
                 4 => format!("{} Sensor", named.long),
