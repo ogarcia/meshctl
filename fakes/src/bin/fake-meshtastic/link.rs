@@ -2,7 +2,10 @@
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
 //! The radio's clients, each on a TCP link of its own: what they send it,
-//! and what it sends them.
+//! and what it sends them. Each packet a client sends is answered with a
+//! QueueStatus, as the firmware's MeshService does, and paced per client,
+//! as its PhoneAPI paces each connection (PhoneAPI.cpp,
+//! `handleToRadioPacket`).
 
 use crate::radio::{Event, ME, Radio};
 use meshctl_proto::frame::{self, FrameParser};
@@ -11,8 +14,9 @@ use meshctl_proto::meshtastic::{
     to_radio,
 };
 use prost::Message;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::broadcast;
@@ -29,6 +33,138 @@ pub async fn send(
     writer.write_all(&framed).await
 }
 
+/// As many packets as the firmware's queue to the air holds (MAX_TX_QUEUE):
+/// always all free, as the pretend radio sends nothing.
+const TX_QUEUE: u32 = 16;
+
+/// How many of a client's packet ids the firmware remembers, to drop one
+/// sent again (`wasSeenRecently`).
+const SEEN: usize = 20;
+
+/// What a client's link remembers of what it sent, as a PhoneAPI does of
+/// its connection: gone with it.
+#[derive(Default)]
+struct Pace {
+    /// Its latest packet ids.
+    seen: VecDeque<u32>,
+    /// When it last sent on each paced port.
+    last: HashMap<i32, Instant>,
+}
+
+/// What a packet from a client is refused as, and how the firmware says so.
+enum Refused {
+    /// Dropped without a word: one already sent.
+    Again,
+    /// Too soon after the last on its port: a QueueStatus that says queued,
+    /// then a RATE_LIMIT_EXCEEDED for it; a traceroute's with a
+    /// notification too.
+    TooSoon(Option<(&'static str, pb::client_notification::NotificationType)>),
+    /// A traceroute to everyone over more than one hop: a notification, and
+    /// a QueueStatus that says queued.
+    Broadcast,
+}
+
+impl Pace {
+    /// Whether a packet goes on, as the firmware's PhoneAPI checks it before
+    /// the mesh; if it does, it is remembered.
+    fn check(&mut self, packet: &MeshPacket, port: i32) -> Result<(), Refused> {
+        if packet.id > 0 {
+            if self.seen.contains(&packet.id) {
+                return Err(Refused::Again);
+            }
+            self.seen.push_back(packet.id);
+            if self.seen.len() > SEEN {
+                self.seen.pop_front();
+            }
+        }
+        let soon = |within: u64| {
+            self.last
+                .get(&port)
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(within))
+        };
+        match PortNum::try_from(port) {
+            Ok(PortNum::TracerouteApp) if soon(30) => {
+                return Err(Refused::TooSoon(Some((
+                    "TraceRoute can only be sent once every 30 seconds",
+                    pb::client_notification::NotificationType::TracerouteRateLimited,
+                ))));
+            }
+            Ok(PortNum::TracerouteApp) if packet.to == u32::MAX && packet.hop_limit > 0 => {
+                return Err(Refused::Broadcast);
+            }
+            Ok(
+                PortNum::PositionApp
+                | PortNum::WaypointApp
+                | PortNum::AlertApp
+                | PortNum::TelemetryApp,
+            ) if soon(10) => return Err(Refused::TooSoon(None)),
+            Ok(PortNum::TextMessageApp) if soon(2) => return Err(Refused::TooSoon(None)),
+            _ => {}
+        }
+        if matches!(
+            PortNum::try_from(port),
+            Ok(PortNum::TracerouteApp
+                | PortNum::PositionApp
+                | PortNum::WaypointApp
+                | PortNum::AlertApp
+                | PortNum::TelemetryApp
+                | PortNum::TextMessageApp)
+        ) {
+            self.last.insert(port, Instant::now());
+        }
+        Ok(())
+    }
+}
+
+/// What the firmware tells a client of a packet it sent: queued, its
+/// queue as it is.
+fn queued(packet: &MeshPacket) -> from_radio::PayloadVariant {
+    from_radio::PayloadVariant::QueueStatus(pb::QueueStatus {
+        res: 0,
+        free: TX_QUEUE,
+        maxlen: TX_QUEUE,
+        mesh_packet_id: packet.id,
+    })
+}
+
+/// A notification to the client about a packet it sent, as the firmware's
+/// `sendNotification`: a warning, naming the packet.
+fn warning(
+    packet: &MeshPacket,
+    message: &str,
+    kind: pb::client_notification::NotificationType,
+) -> from_radio::PayloadVariant {
+    from_radio::PayloadVariant::ClientNotification(pb::ClientNotification {
+        reply_id: Some(packet.id),
+        time: meshctl_fakes::now(),
+        level: pb::log_record::Level::Warning as i32,
+        message: message.to_owned(),
+        r#type: kind as i32,
+        ..Default::default()
+    })
+}
+
+/// The radio's own routing error for a packet a client sent, as the
+/// firmware's `sendRoutingErrorResponse`: from itself, to itself.
+fn refusal(packet: &MeshPacket, error: pb::routing::Error) -> MeshPacket {
+    MeshPacket {
+        from: ME,
+        to: ME,
+        channel: packet.channel,
+        payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
+            portnum: PortNum::RoutingApp as i32,
+            payload: pb::Routing {
+                variant: Some(pb::routing::Variant::ErrorReason(error as i32)),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+            request_id: packet.id,
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+}
+
 pub async fn serve(
     stream: TcpStream,
     radio: Arc<Mutex<Radio>>,
@@ -38,6 +174,7 @@ pub async fn serve(
     let (mut reader, mut writer) = stream.into_split();
     let mut parser = FrameParser::new();
     let mut buf = [0u8; 1024];
+    let mut pace = Pace::default();
     loop {
         let n = tokio::select! {
             n = reader.read(&mut buf) => n?,
@@ -61,7 +198,7 @@ pub async fn serve(
             };
             let replies: Vec<from_radio::PayloadVariant> = match message.payload_variant {
                 Some(to_radio::PayloadVariant::WantConfigId(nonce)) => {
-                    meshctl_fakes::say!("configuration asked for");
+                    meshctl_fakes::say!("configuration asked for, nonce {nonce}");
                     radio.lock().unwrap().configuration(nonce)
                 }
                 Some(to_radio::PayloadVariant::Packet(packet)) => {
@@ -70,6 +207,39 @@ pub async fn serve(
                     else {
                         continue;
                     };
+                    match pace.check(&packet, data.portnum) {
+                        Ok(()) => send(&mut writer, queued(&packet)).await?,
+                        Err(Refused::Again) => {
+                            meshctl_fakes::say!("packet {} sent again: dropped", packet.id);
+                            continue;
+                        }
+                        Err(Refused::Broadcast) => {
+                            meshctl_fakes::say!("traceroute to everyone: refused");
+                            send(
+                                &mut writer,
+                                warning(
+                                    &packet,
+                                    "Multi-hop traceroute to broadcast address is not allowed",
+                                    pb::client_notification::NotificationType::TracerouteBroadcastRejected,
+                                ),
+                            )
+                            .await?;
+                            send(&mut writer, queued(&packet)).await?;
+                            continue;
+                        }
+                        Err(Refused::TooSoon(told)) => {
+                            meshctl_fakes::say!("port {} sent too soon: refused", data.portnum);
+                            if let Some((message, kind)) = told {
+                                send(&mut writer, warning(&packet, message, kind)).await?;
+                            }
+                            send(&mut writer, queued(&packet)).await?;
+                            let _ = sender.send(Event::Heard(refusal(
+                                &packet,
+                                pb::routing::Error::RateLimitExceeded,
+                            )));
+                            continue;
+                        }
+                    }
                     // A position to its own node: where it is, from the
                     // client, as the firmware takes a phone's.
                     if data.portnum == PortNum::PositionApp as i32 && packet.to == ME {
@@ -185,5 +355,73 @@ pub async fn serve(
                 send(&mut writer, reply).await?;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn packet(id: u32, to: u32, hop_limit: u32) -> MeshPacket {
+        MeshPacket {
+            id,
+            to,
+            hop_limit,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_packet_sent_again_is_dropped() {
+        let mut pace = Pace::default();
+        let port = PortNum::PrivateApp as i32;
+        assert!(pace.check(&packet(7, 1, 3), port).is_ok());
+        assert!(matches!(
+            pace.check(&packet(7, 1, 3), port),
+            Err(Refused::Again)
+        ));
+        // No id, nothing to tell apart.
+        assert!(pace.check(&packet(0, 1, 3), port).is_ok());
+        assert!(pace.check(&packet(0, 1, 3), port).is_ok());
+    }
+
+    #[test]
+    fn each_port_is_paced_as_the_firmware_paces_it() {
+        let mut pace = Pace::default();
+        let text = PortNum::TextMessageApp as i32;
+        assert!(pace.check(&packet(1, 1, 3), text).is_ok());
+        assert!(matches!(
+            pace.check(&packet(2, 1, 3), text),
+            Err(Refused::TooSoon(None))
+        ));
+        let alert = PortNum::AlertApp as i32;
+        assert!(pace.check(&packet(3, 1, 3), alert).is_ok());
+        assert!(matches!(
+            pace.check(&packet(4, 1, 3), alert),
+            Err(Refused::TooSoon(None))
+        ));
+        let trace = PortNum::TracerouteApp as i32;
+        assert!(pace.check(&packet(5, 1, 3), trace).is_ok());
+        assert!(matches!(
+            pace.check(&packet(6, 1, 3), trace),
+            Err(Refused::TooSoon(Some(_)))
+        ));
+        // Another port, its own pace.
+        assert!(
+            pace.check(&packet(8, 1, 3), PortNum::PositionApp as i32)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_traceroute_to_everyone_over_hops_is_refused() {
+        let mut pace = Pace::default();
+        let trace = PortNum::TracerouteApp as i32;
+        assert!(matches!(
+            pace.check(&packet(1, u32::MAX, 3), trace),
+            Err(Refused::Broadcast)
+        ));
+        // To its neighbours alone, it goes.
+        assert!(pace.check(&packet(2, u32::MAX, 0), trace).is_ok());
     }
 }

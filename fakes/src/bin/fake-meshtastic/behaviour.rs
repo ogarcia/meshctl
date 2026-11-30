@@ -435,54 +435,11 @@ impl Radio {
         Some((delay, reply))
     }
 
-    /// Whether a client sent on a paced port too soon after the last time,
-    /// as the firmware counts it (PhoneAPI.cpp): it drops such a packet,
-    /// answering only a text, and a traceroute with a notification.
-    pub fn too_soon(&mut self, port: i32) -> bool {
-        let interval = match PortNum::try_from(port) {
-            Ok(PortNum::TracerouteApp) => Duration::from_secs(30),
-            Ok(PortNum::PositionApp | PortNum::TelemetryApp | PortNum::WaypointApp) => {
-                Duration::from_secs(10)
-            }
-            Ok(PortNum::TextMessageApp) => Duration::from_secs(2),
-            _ => return false,
-        };
-        if self
-            .paced
-            .get(&port)
-            .is_some_and(|at| at.elapsed() < interval)
-        {
-            return true;
-        }
-        self.paced.insert(port, Instant::now());
-        false
-    }
-
     /// What the neighbour answers a packet sent to it that wants one, and
     /// after how long; none when it keeps from answering, or the radio
     /// dropped it.
     pub fn ask(&mut self, packet: &MeshPacket, data: &pb::Data) -> Option<(Duration, MeshPacket)> {
         use pb::telemetry::Variant as T;
-        if self.too_soon(data.portnum) {
-            // A text, a reaction among them, is refused out loud, as the
-            // firmware does: a routing error for it, at once. A position,
-            // a waypoint or telemetry, without a word.
-            if data.portnum == PortNum::TextMessageApp as i32 {
-                meshctl_fakes::say!("text sent too soon: refused");
-                let routing = pb::Routing {
-                    variant: Some(pb::routing::Variant::ErrorReason(
-                        pb::routing::Error::RateLimitExceeded as i32,
-                    )),
-                    ..Default::default()
-                };
-                let mut refused =
-                    self.reply(packet, PortNum::RoutingApp, routing.encode_to_vec(), 0.0);
-                refused.from = ME;
-                return Some((Duration::from_millis(50), refused));
-            }
-            meshctl_fakes::say!("port {} sent too soon: dropped", data.portnum);
-            return None;
-        }
         // A text that wants an acknowledgement gets one, as the firmware
         // gives it: on a channel, from the radio itself once it hears a
         // neighbour pass it on; to the neighbour, from the neighbour once it

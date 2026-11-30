@@ -14,13 +14,18 @@ use prost::Message;
 use prost_reflect::{DynamicMessage, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Instant;
 
 pub const ME: u32 = 0x1234_abcd;
 pub const PASSKEY: [u8; 8] = [7; 8];
 /// What the neighbour gives out to change its settings.
 pub const NODE_PASSKEY: [u8; 8] = [9; 8];
 pub const BROADCAST: u32 = 0xffff_ffff;
+/// A want_config nonce asking only for the settings, its own node among
+/// them, as the firmware's SPECIAL_NONCE_ONLY_CONFIG.
+pub const ONLY_CONFIG: u32 = 69_420;
+/// A want_config nonce asking only for the nodes, as the firmware's
+/// SPECIAL_NONCE_ONLY_NODES.
+pub const ONLY_NODES: u32 = 69_421;
 /// The node of its mesh heard directly, who `hear` has speak.
 pub const NEIGHBOUR: u32 = 0x0bad_cafe;
 /// A repeater further away, which takes no messages.
@@ -41,9 +46,6 @@ pub struct Radio {
     pub configs: BTreeMap<String, pb::Config>,
     pub modules: BTreeMap<String, pb::ModuleConfig>,
     pub channels: BTreeMap<i32, pb::Channel>,
-    /// When a client last sent on a paced port, which the radio takes no
-    /// more often than the firmware does.
-    pub paced: BTreeMap<i32, Instant>,
     /// The nodes marked favourites.
     pub favorites: std::collections::BTreeSet<u32>,
     /// The nodes a client had it forget: left out of its node list.
@@ -226,7 +228,6 @@ impl Radio {
             configs,
             modules,
             channels,
-            paced: BTreeMap::new(),
             favorites: std::collections::BTreeSet::new(),
             removed: std::collections::BTreeSet::new(),
             fixed: None,
@@ -249,37 +250,40 @@ impl Radio {
     /// Everything a client asking for its configuration gets.
     pub fn configuration(&self, nonce: u32) -> Vec<from_radio::PayloadVariant> {
         use from_radio::PayloadVariant as V;
-        let mut out = vec![
-            V::MyInfo(pb::MyNodeInfo {
-                my_node_num: ME,
-                ..Default::default()
-            }),
-            // As a Heltec V3 says it: Wi-Fi and Bluetooth, no Ethernet.
-            V::Metadata(pb::DeviceMetadata {
-                firmware_version: self.firmware.clone(),
-                hw_model: self.owner.hw_model,
-                has_wifi: true,
-                has_bluetooth: true,
-                has_ethernet: false,
-                ..Default::default()
-            }),
-            V::NodeInfo(pb::NodeInfo {
-                num: ME,
-                user: Some(self.owner.clone()),
-                position: self.fixed.or(self.told),
-                device_metrics: Some(self.metrics.device(meshctl_fakes::uptime())),
-                ..Default::default()
-            }),
-        ];
-        // The nodes it sees, each as it keeps it.
-        out.extend(self.nodes.iter().map(|peer| {
-            V::NodeInfo(pb::NodeInfo {
-                is_favorite: self.favorites.contains(&peer.num()),
-                ..peer.info.clone()
+        let mine = V::MyInfo(pb::MyNodeInfo {
+            my_node_num: ME,
+            ..Default::default()
+        });
+        // As a Heltec V3 says it: Wi-Fi and Bluetooth, no Ethernet.
+        let metadata = V::Metadata(pb::DeviceMetadata {
+            firmware_version: self.firmware.clone(),
+            hw_model: self.owner.hw_model,
+            has_wifi: true,
+            has_bluetooth: true,
+            has_ethernet: false,
+            ..Default::default()
+        });
+        let own = V::NodeInfo(pb::NodeInfo {
+            num: ME,
+            user: Some(self.owner.clone()),
+            position: self.fixed.or(self.told),
+            device_metrics: Some(self.metrics.device(meshctl_fakes::uptime())),
+            ..Default::default()
+        });
+        // The nodes it sees, each as it keeps it; then the contacts added
+        // to it, as nodes not heard yet; but those it was told to forget,
+        // until it is restarted.
+        let mut others: Vec<_> = self
+            .nodes
+            .iter()
+            .map(|peer| {
+                V::NodeInfo(pb::NodeInfo {
+                    is_favorite: self.favorites.contains(&peer.num()),
+                    ..peer.info.clone()
+                })
             })
-        }));
-        // The contacts added to it, as nodes not heard yet.
-        out.extend(self.contacts.iter().map(|(num, user)| {
+            .collect();
+        others.extend(self.contacts.iter().map(|(num, user)| {
             V::NodeInfo(pb::NodeInfo {
                 num: *num,
                 user: Some(user.clone()),
@@ -287,11 +291,26 @@ impl Radio {
                 ..Default::default()
             })
         }));
-        // Those it was told to forget, out, until it is restarted.
-        out.retain(|v| !matches!(v, V::NodeInfo(n) if self.removed.contains(&n.num)));
-        out.extend(self.channels.values().cloned().map(V::Channel));
-        out.extend(self.configs.values().cloned().map(V::Config));
-        out.extend(self.modules.values().cloned().map(V::ModuleConfig));
+        others.retain(|v| !matches!(v, V::NodeInfo(n) if self.removed.contains(&n.num)));
+        // In the firmware's order (PhoneAPI's states): who it is, its own
+        // node, its metadata, channels, settings and modules, then the other
+        // nodes. Its special nonces ask for less: only the settings, or only
+        // the nodes.
+        let mut out = Vec::new();
+        if nonce == ONLY_NODES {
+            out.push(own);
+            out.extend(others);
+        } else {
+            out.push(mine);
+            out.push(own);
+            out.push(metadata);
+            out.extend(self.channels.values().cloned().map(V::Channel));
+            out.extend(self.configs.values().cloned().map(V::Config));
+            out.extend(self.modules.values().cloned().map(V::ModuleConfig));
+            if nonce != ONLY_CONFIG {
+                out.extend(others);
+            }
+        }
         out.push(V::ConfigCompleteId(nonce));
         out
     }
