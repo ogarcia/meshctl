@@ -613,7 +613,9 @@ mod tests {
     #[test]
     fn what_is_no_longer_kept_is_said_so_not_left_out() {
         let first = told(Kind::Note, serde_json::Value::Null, "first".into());
-        for i in 0..KEPT {
+        // As many more as are kept, and one: the first and the one after it
+        // gone, whether other tests say something meanwhile or not.
+        for i in 0..=KEPT {
             tell!(StateChanged, {"i": i}, "one more");
         }
         // After one evicted: not those kept, as if nothing were missed.
