@@ -376,7 +376,10 @@ few.
 - **fake-meshcore**: each contact says who it is (`name`, `kind`), how it is
   reached (`path_len`, its hops, a path made up of them; or, as the
   firmware keeps it, `out_path_len`, its length byte, and `out_path`, its
-  bytes in hex), where it is, `favorite` (or all its `flags`), when it
+  bytes in hex; or `out_path` as its hops, a list of the repeaters' keys, a
+  scenario's `{alias}` among them, of which it takes `path_hash_size`
+  bytes, 1, 2 or 3 as the firmware's path hash modes, its length byte made
+  of them), where it is, `favorite` (or all its `flags`), when it
   changed and advertised (`last_modified`, `last_advert`, now if not
   given), and how it behaves, as its
   kind has it: a **companion** acknowledges direct messages, and writes

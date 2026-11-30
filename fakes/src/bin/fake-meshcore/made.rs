@@ -8,8 +8,8 @@
 //! gone, as the firmware tells them one deleted.
 
 use crate::file::hex;
-use crate::radio::made_path;
 use crate::radio::{Contact, Event, MAX_CONTACTS, Radio, Ways};
+use crate::radio::{NO_PATH, made_path};
 use meshctl_fakes::api::Refusal;
 use meshctl_fakes::now;
 use serde::Deserialize;
@@ -39,8 +39,13 @@ pub struct Given {
     /// `path_len`: each hop's hash size less one in its top two bits, the
     /// hops in the rest; 255, none known.
     pub out_path_len: Option<u8>,
-    /// Its path out's bytes, in hex, 64 at most.
-    pub out_path: Option<String>,
+    /// Its path out: its bytes, in hex, 64 at most; or its hops, each a
+    /// repeater's key in hex (a scenario's `{alias}` among them), of which
+    /// it takes `path_hash_size` bytes, its length byte made of them.
+    pub out_path: Option<PathGiven>,
+    /// How many bytes of each hop's key a path given by its hops takes, as
+    /// the firmware's path hash mode does: 1, 2 or 3; 1 if not said.
+    pub path_hash_size: Option<u8>,
     /// Its flags, as the firmware keeps them, over which `favorite` says
     /// its lowest bit.
     pub flags: Option<u8>,
@@ -73,6 +78,57 @@ pub struct Given {
     pub clock_behind: Option<String>,
 }
 
+/// A contact's path out as given: its bytes, or its hops.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum PathGiven {
+    Bytes(String),
+    Hops(Vec<String>),
+}
+
+/// Bytes from their hex, as many as there are.
+fn bytes_of(hex: &str) -> Option<Vec<u8>> {
+    let hex = hex.trim();
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| {
+            hex.get(i..i + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+        })
+        .collect()
+}
+
+/// A path made of its hops, each so many bytes of a key, as the firmware
+/// lays it: its length byte, the hash size less one in its top two bits,
+/// the hops in the rest; and its bytes. Four bytes a hop is reserved, and
+/// a path takes 64 bytes at most, as the firmware checks it.
+fn path_of_hops(hops: &[String], size: u8) -> Result<(u8, [u8; 64]), String> {
+    if !(1..=3).contains(&size) {
+        return Err("path_hash_size: 1, 2 or 3".into());
+    }
+    let size = usize::from(size);
+    if hops.len() > 63 || hops.len() * size > 64 {
+        return Err(format!(
+            "out_path: {} bytes a hop, {} hops at most",
+            size,
+            64 / size
+        ));
+    }
+    let mut path = [0u8; 64];
+    for (i, hop) in hops.iter().enumerate() {
+        let key = bytes_of(hop)
+            .filter(|key| key.len() >= size)
+            .ok_or_else(|| format!("out_path: {hop}, a key in hex, {size} bytes at least"))?;
+        path[i * size..(i + 1) * size].copy_from_slice(&key[..size]);
+    }
+    let count = u8::try_from(hops.len()).unwrap_or(63);
+    let size = u8::try_from(size).unwrap_or(1);
+    Ok((((size - 1) << 6) | count, path))
+}
+
 /// What a contact is made of, field by field.
 pub fn schema() -> Value {
     let field = |key: &str, label: &str, kind: &str, default: Value| json!({"key": key, "label": label, "type": kind, "default": default, "secret": false, "repeated": false});
@@ -102,7 +158,8 @@ pub fn schema() -> Value {
         field("lat", "Latitude", "decimal", Value::Null),
         field("lon", "Longitude", "decimal", Value::Null),
         field("out_path_len", "Path length byte, as kept (over hops; 255, none)", "integer", Value::Null),
-        field("out_path", "Path bytes, in hex (empty, made up of its hops)", "string", json!("")),
+        field("out_path", "Path bytes, in hex, or its hops' keys, a list (empty, made up of its hops)", "string", json!("")),
+        field("path_hash_size", "Bytes of each hop's key a path of keys takes: 1, 2 or 3", "integer", Value::Null),
         field("flags", "Flags byte, as kept", "integer", Value::Null),
         field("last_modified", "Last changed, seconds since the epoch (empty, now)", "integer", Value::Null),
         field("last_advert", "Last advertised, seconds since the epoch (empty, now)", "integer", Value::Null),
@@ -202,25 +259,24 @@ impl Given {
         // Its path: as given, byte for byte, or made up of its hops.
         let hops = self.path_len.and_then(|hops| u8::try_from(hops).ok());
         let (made_len, made) = made_path(hops);
-        let out_path_len = self.out_path_len.unwrap_or(made_len);
-        let out_path = match self.out_path.as_deref().map(str::trim) {
-            None | Some("") => made,
-            Some(given) => {
-                let bytes = (0..given.len())
-                    .step_by(2)
-                    .map(|i| {
-                        given
-                            .get(i..i + 2)
-                            .and_then(|pair| u8::from_str_radix(pair, 16).ok())
-                    })
-                    .collect::<Option<Vec<u8>>>()
-                    .filter(|bytes| bytes.len() <= 64 && given.len().is_multiple_of(2))
+        let (out_path_len, out_path) = match &self.out_path {
+            // By its hops: its length byte made of them.
+            Some(PathGiven::Hops(hops)) => path_of_hops(hops, self.path_hash_size.unwrap_or(1))?,
+            Some(PathGiven::Bytes(given)) if !given.trim().is_empty() => {
+                let bytes = bytes_of(given)
+                    .filter(|bytes| bytes.len() <= 64)
                     .ok_or("out_path: up to 64 bytes, in hex")?;
                 let mut path = [0u8; 64];
                 path[..bytes.len()].copy_from_slice(&bytes);
-                path
+                (self.out_path_len.unwrap_or(made_len), path)
             }
+            _ => (self.out_path_len.unwrap_or(made_len), made),
         };
+        if out_path_len != NO_PATH && out_path_len >> 6 == 3 {
+            return Err(
+                "out_path_len: a hash of 4 bytes is reserved, as the firmware has it".into(),
+            );
+        }
         let mut flags = self.flags.unwrap_or(0);
         if let Some(favorite) = self.favorite {
             flags = (flags & !1) | u8::from(favorite);
@@ -432,6 +488,25 @@ pub fn remove(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_made_of_its_hops_as_the_firmware_lays_it() {
+        let hops = vec![
+            "555c636a71787f868d949ba2a9b0b7be".to_owned(),
+            "525960676e757c838a91989fa6adb4bb".to_owned(),
+        ];
+        let (len, path) = path_of_hops(&hops, 1).unwrap();
+        assert_eq!((len, &path[..3]), (2, &[0x55, 0x52, 0][..]));
+        let (len, path) = path_of_hops(&hops, 3).unwrap();
+        assert_eq!(len, (2 << 6) | 2);
+        assert_eq!(&path[..7], &[0x55, 0x5c, 0x63, 0x52, 0x59, 0x60, 0]);
+        // Four bytes a hop is reserved; 22 hops of three do not fit in 64.
+        assert!(path_of_hops(&hops, 4).is_err());
+        assert!(path_of_hops(&vec![hops[0].clone(); 22], 3).is_err());
+        assert!(path_of_hops(&vec![hops[0].clone(); 21], 3).is_ok());
+        // A key too short for its hash.
+        assert!(path_of_hops(&["55".to_owned()], 2).is_err());
+    }
 
     #[test]
     fn a_contact_is_made_changed_and_forgotten() {
