@@ -189,6 +189,7 @@
   "chat_position_send": "Send where the radio is",
   "chat_position_nowhere": "The radio does not know where it is",
   "chat_position_unshared": "This channel shares no position",
+  "chat_position_unshared_direct": "Direct messages go as precisely as the primary channel shares positions, and it does not",
   "chat_position_exact": "exactly",
   "chat_position_confirm": "Send where the radio is to this conversation? It goes {how}, as the channel shares positions.",
   "chat_position_mine": "Where the radio is",

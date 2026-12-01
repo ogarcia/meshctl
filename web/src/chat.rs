@@ -2598,7 +2598,11 @@ fn Composer(peer: Peer) -> impl IntoView {
         if !knows_where() {
             Some(t_string!(i18n, chat_position_nowhere))
         } else if shared_bits() == 0 {
-            Some(t_string!(i18n, chat_position_unshared))
+            // A direct message's goes as the primary channel shares it.
+            Some(match peer {
+                Peer::Channel { .. } => t_string!(i18n, chat_position_unshared),
+                Peer::Node { .. } => t_string!(i18n, chat_position_unshared_direct),
+            })
         } else {
             None
         }

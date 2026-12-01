@@ -569,7 +569,7 @@ pub fn ShareButton(
                 {item(Sharing::Contact, CONTACT, Signal::derive(move || t_string!(i18n, shared_send_contact).to_owned()))}
                 {item(Sharing::Channel, HASH, Signal::derive(move || t_string!(i18n, shared_send_channel).to_owned()))}
                 {match position {
-                    None => item(Sharing::Place, crate::position::PIN, Signal::derive(move || t_string!(i18n, shared_send_place).to_owned())).into_any(),
+                    None => item(Sharing::Place, PLACE, Signal::derive(move || t_string!(i18n, shared_send_place).to_owned())).into_any(),
                     Some(position) => view! {
                         <button
                             role="menuitem"
@@ -582,7 +582,10 @@ pub fn ShareButton(
                                 position.run(());
                             }
                         >
-                            <span class="icon" inner_html=crate::position::PIN></span>
+                            <span
+                                class="icon"
+                                inner_html=move || if unplaceable.get().is_some() { NO_PLACE } else { PLACE }
+                            ></span>
                             {move || t_string!(i18n, chat_position_send)}
                         </button>
                     }
@@ -886,6 +889,10 @@ const PLUS: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/plu
 const CLOSE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/x.svg");
 const CONTACT: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/user.svg");
 const HASH: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/hash.svg");
+/// A place, or where the radio is, sent: drawn as the menu's others are,
+/// not filled as on the maps; crossed out where it cannot be sent.
+const PLACE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/map-pin.svg");
+const NO_PLACE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/map-pin-off.svg");
 
 #[cfg(test)]
 mod tests {
