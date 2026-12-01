@@ -17,6 +17,12 @@
 //! before the first on each link, and again if it changes; never its nodes', nor its
 //! position or telemetry, nor anything on its own.
 //!
+//! With its module's `proxy_to_client_enabled` on, it never reaches the
+//! broker itself, as the firmware: what it would publish it hands its
+//! clients, as a `MqttClientProxyMessage`, and what one hands it back the
+//! same way it takes as if from the broker. Whether a client links it to
+//! the broker, and to which, and with TLS or not, is the client's.
+//!
 //! MQTT 3.1.1 as little as it takes, written here: CONNECT, SUBSCRIBE, a
 //! PUBLISH received at QoS 0 or 1, one sent at QoS 0, and PINGREQ.
 
@@ -77,6 +83,8 @@ struct Wanted {
     channels: Vec<Linked>,
     /// Why it does not publish, told to: named for another broker.
     refused: Option<String>,
+    /// Whether it goes through its clients, not to the broker itself.
+    through_client: bool,
 }
 
 impl Wanted {
@@ -155,7 +163,9 @@ fn wanted(radio: &Radio) -> Option<Wanted> {
         .get("mqtt")
         .and_then(|m| m.payload_variant.as_ref())
     {
-        Some(module_config::PayloadVariant::Mqtt(mqtt)) if mqtt.enabled && !mqtt.tls_enabled => {
+        Some(module_config::PayloadVariant::Mqtt(mqtt))
+            if mqtt.enabled && (mqtt.proxy_to_client_enabled || !mqtt.tls_enabled) =>
+        {
             mqtt
         }
         _ => return None,
@@ -238,6 +248,7 @@ fn wanted(radio: &Radio) -> Option<Wanted> {
         encrypted_only: mqtt.encryption_enabled,
         channels,
         refused,
+        through_client: mqtt.proxy_to_client_enabled,
     })
 }
 
@@ -527,11 +538,19 @@ fn state(radio: &Mutex<Radio>, said: impl Into<String>) {
 /// failure; what it is to publish meanwhile, not connected, is dropped.
 pub async fn run(radio: Arc<Mutex<Radio>>, events: broadcast::Sender<Event>) {
     let (sender, mut uplinks) = mpsc::unbounded_channel();
-    radio.lock().unwrap_or_else(|e| e.into_inner()).uplinks = Some(sender);
+    let (handed, mut proxied) = mpsc::unbounded_channel();
+    {
+        let mut radio = radio.lock().unwrap_or_else(|e| e.into_inner());
+        radio.uplinks = Some(sender);
+        radio.proxied = Some(handed);
+    }
     let mut wait = Duration::from_secs(5);
     loop {
         while let Ok(packet) = uplinks.try_recv() {
             meshctl_fakes::say!("mqtt: not connected, packet {} not published", packet.id);
+        }
+        while let Ok((topic, _)) = proxied.try_recv() {
+            meshctl_fakes::say!("mqtt: a client handed {topic}, not going through it, dropped");
         }
         let now = wanted(&radio.lock().unwrap_or_else(|e| e.into_inner()));
         let Some(now) = now else {
@@ -539,7 +558,29 @@ pub async fn run(radio: Arc<Mutex<Radio>>, events: broadcast::Sender<Event>) {
             tokio::time::sleep(LOOK).await;
             continue;
         };
-        match serve(&radio, &events, &now, &mut uplinks).await {
+        let wire = if now.through_client {
+            Wire::Client {
+                events: events.clone(),
+                handed: &mut proxied,
+            }
+        } else {
+            match direct(&now).await {
+                Ok(stream) => Wire::Direct(stream),
+                Err(error) => {
+                    meshctl_fakes::say!(
+                        "mqtt {}:{}: {error}; again in {} s",
+                        now.host,
+                        now.port,
+                        wait.as_secs()
+                    );
+                    state(&radio, format!("failed: {error}"));
+                    tokio::time::sleep(wait).await;
+                    wait = (wait * 2).min(Duration::from_secs(300));
+                    continue;
+                }
+            }
+        };
+        match serve(&radio, &events, &now, &mut uplinks, wire).await {
             // Set otherwise: at once, as it is now.
             Ok(()) => wait = Duration::from_secs(5),
             Err(error) => {
@@ -557,14 +598,84 @@ pub async fn run(radio: Arc<Mutex<Radio>>, events: broadcast::Sender<Event>) {
     }
 }
 
-/// Connected to its broker, reading it, until how it is set changes; an
-/// error if the link fails.
-async fn serve(
-    radio: &Mutex<Radio>,
-    events: &broadcast::Sender<Event>,
-    wanted: &Wanted,
-    uplinks: &mut mpsc::UnboundedReceiver<MeshPacket>,
-) -> std::io::Result<()> {
+/// Its way to the broker: its own link, or its clients.
+enum Wire<'a> {
+    Direct(TcpStream),
+    Client {
+        events: broadcast::Sender<Event>,
+        handed: &'a mut mpsc::UnboundedReceiver<(String, Vec<u8>)>,
+    },
+}
+
+impl Wire<'_> {
+    /// Publishes, at QoS 0: itself, or handed to its clients.
+    async fn publish(&mut self, topic: &str, payload: &[u8]) -> std::io::Result<()> {
+        match self {
+            Self::Direct(stream) => stream.write_all(&publish(topic, payload)).await,
+            Self::Client { events, .. } => {
+                let _ = events.send(Event::Proxied(pb::MqttClientProxyMessage {
+                    topic: topic.to_owned(),
+                    retained: false,
+                    payload_variant: Some(pb::mqtt_client_proxy_message::PayloadVariant::Data(
+                        payload.to_vec(),
+                    )),
+                }));
+                Ok(())
+            }
+        }
+    }
+
+    /// The next message published to it: its topic and payload, or none for
+    /// what is not one.
+    async fn next(&mut self) -> std::io::Result<Option<(String, Vec<u8>)>> {
+        match self {
+            Self::Direct(stream) => {
+                let (first, body) = read(stream).await?;
+                if first >> 4 != 3 {
+                    return Ok(None);
+                }
+                let Some((topic, id, payload)) = published(first, &body) else {
+                    return Ok(None);
+                };
+                if let Some(id) = id {
+                    let mut ack = vec![0x40, 2];
+                    ack.extend(id.to_be_bytes());
+                    stream.write_all(&ack).await?;
+                }
+                Ok(Some((topic, payload.to_vec())))
+            }
+            Self::Client { handed, .. } => match handed.recv().await {
+                Some(handed) => Ok(Some(handed)),
+                None => std::future::pending().await,
+            },
+        }
+    }
+
+    /// Tells the broker it is there; its clients do that for it.
+    async fn ping(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Direct(stream) => stream.write_all(&[0xc0, 0]).await,
+            Self::Client { .. } => Ok(()),
+        }
+    }
+
+    /// Leaves the broker, as it is set otherwise.
+    async fn leave(&mut self) {
+        if let Self::Direct(stream) = self {
+            let _ = stream.write_all(&[0xe0, 0]).await;
+        }
+    }
+
+    fn name(&self, wanted: &Wanted) -> String {
+        match self {
+            Self::Direct(_) => format!("{}:{}", wanted.host, wanted.port),
+            Self::Client { .. } => format!("{}:{} through its client", wanted.host, wanted.port),
+        }
+    }
+}
+
+/// Its own link to its broker, connected and subscribed.
+async fn direct(wanted: &Wanted) -> std::io::Result<TcpStream> {
     let timeout = |what: &str| std::io::Error::new(std::io::ErrorKind::TimedOut, what.to_owned());
     let mut stream = tokio::time::timeout(
         Duration::from_secs(10),
@@ -586,13 +697,27 @@ async fn serve(
             body.get(1).copied().unwrap_or(0xff)
         )));
     }
-    // Who it is, said again on each link, before its first text: set
-    // otherwise, as sealed now, or the broker's before.
-    radio.lock().unwrap_or_else(|e| e.into_inner()).uplinked_as = None;
     let topics = wanted.topics();
     if !topics.is_empty() {
         stream.write_all(&subscribe(&topics)).await?;
     }
+    Ok(stream)
+}
+
+/// Linked to its broker, reading it, until how it is set changes; an error
+/// if the link fails.
+async fn serve(
+    radio: &Mutex<Radio>,
+    events: &broadcast::Sender<Event>,
+    wanted: &Wanted,
+    uplinks: &mut mpsc::UnboundedReceiver<MeshPacket>,
+    mut wire: Wire<'_>,
+) -> std::io::Result<()> {
+    // Who it is, said again on each link, before its first text: set
+    // otherwise, as sealed now, or the broker's before.
+    radio.lock().unwrap_or_else(|e| e.into_inner()).uplinked_as = None;
+    let topics = wanted.topics();
+    let linked = wire.name(wanted);
     let up: Vec<&str> = wanted
         .channels
         .iter()
@@ -618,12 +743,7 @@ async fn serve(
         }
         goes.join("; ")
     };
-    meshctl_fakes::say!(
-        "mqtt {}:{}: connected, {}",
-        wanted.host,
-        wanted.port,
-        goes(0, 0, 0)
-    );
+    meshctl_fakes::say!("mqtt {linked}: connected, {}", goes(0, 0, 0));
     state(radio, goes(0, 0, 0));
     let mut seen: VecDeque<(u32, u32)> = VecDeque::with_capacity(SEEN);
     let mut ping = tokio::time::interval(Duration::from_secs(u64::from(KEEP_ALIVE / 2)));
@@ -642,7 +762,7 @@ async fn serve(
                 };
                 for (topic, port, sent, envelope) in out {
                     let payload = envelope.encode_to_vec();
-                    stream.write_all(&publish(&topic, &payload)).await?;
+                    wire.publish(&topic, &payload).await?;
                     sent_out += 1;
                     let port = pb::PortNum::try_from(port).map_or("UNKNOWN_APP", |p| p.as_str_name());
                     meshctl_fakes::tell!(
@@ -654,19 +774,10 @@ async fn serve(
                 }
                 state(radio, goes(taken_in, heard, sent_out));
             }
-            got = read(&mut stream) => {
-                let (first, body) = got?;
-                if first >> 4 != 3 {
-                    continue;
-                }
-                let Some((_, id, payload)) = published(first, &body) else { continue };
-                if let Some(id) = id {
-                    let mut ack = vec![0x40, 2];
-                    ack.extend(id.to_be_bytes());
-                    stream.write_all(&ack).await?;
-                }
+            got = wire.next() => {
+                let Some((_, payload)) = got? else { continue };
                 heard += 1;
-                let Ok(envelope) = pb::ServiceEnvelope::decode(payload) else { continue };
+                let Ok(envelope) = pb::ServiceEnvelope::decode(payload.as_slice()) else { continue };
                 let Some(packet) = taken(wanted, envelope) else { continue };
                 // What the radio is set to drop: a node ignored, or MQTT.
                 if radio.lock().unwrap_or_else(|e| e.into_inner()).drops_from_mqtt(packet.from) {
@@ -684,13 +795,13 @@ async fn serve(
                 taken_in += 1;
                 let _ = events.send(Event::Heard(packet));
             }
-            _ = ping.tick() => stream.write_all(&[0xc0, 0]).await?,
+            _ = ping.tick() => wire.ping().await?,
             _ = look.tick() => {
                 let now = wanted_now(radio);
                 state(radio, goes(taken_in, heard, sent_out));
                 if now.as_ref() != Some(wanted) {
-                    meshctl_fakes::say!("mqtt {}:{}: set otherwise, left", wanted.host, wanted.port);
-                    let _ = stream.write_all(&[0xe0, 0]).await;
+                    meshctl_fakes::say!("mqtt {linked}: set otherwise, left");
+                    wire.leave().await;
                     return Ok(());
                 }
             }
@@ -771,6 +882,7 @@ mod tests {
             encrypted_only: false,
             channels: vec![channel],
             refused: None,
+            through_client: false,
         };
         let data = pb::Data {
             portnum: pb::PortNum::TextMessageApp as i32,

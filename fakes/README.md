@@ -304,6 +304,13 @@ its position or telemetry, nor anything on its own. Its panel says so
 while it is on, `/radio`'s `mqtt` too, and each packet is an `uplinked`
 event.
 
+With its MQTT module's `proxy_to_client_enabled` on, it never reaches the
+broker itself, as the firmware: what it would publish, the same as above
+and only as above, it hands its clients as a `mqttClientProxyMessage`,
+and what a client hands it back the same way it takes as if from the
+broker, as above. Which broker, and over TLS or not, is the client's
+business then: meshctl links it to the one its module names.
+
 Its queue to the air can be held short: `radio tx_queue_free=2` (or
 `PATCH /radio`), the slots left of its 16. Each packet for the mesh then
 takes one, its QueueStatus saying how many are left, and none comes back

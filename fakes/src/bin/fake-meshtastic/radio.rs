@@ -72,6 +72,9 @@ pub enum Event {
     /// full: told to every client unasked, as the firmware's
     /// `MeshService::loop` tells it.
     Room(u32),
+    /// What it would publish to its MQTT broker, handed to its clients, as
+    /// it goes to MQTT through them.
+    Proxied(pb::MqttClientProxyMessage),
 }
 
 /// What the radio is set to, as it would keep it.
@@ -84,6 +87,9 @@ pub struct Radio {
     pub mqtt_uplink: Option<String>,
     /// Where what it publishes goes, to its MQTT link.
     pub uplinks: Option<tokio::sync::mpsc::UnboundedSender<MeshPacket>>,
+    /// Where what a client hands it from its MQTT broker goes, its topic
+    /// and payload, to its MQTT link.
+    pub proxied: Option<tokio::sync::mpsc::UnboundedSender<(String, Vec<u8>)>>,
     /// Who it last said it was on its broker, not to say it again.
     pub uplinked_as: Option<pb::User>,
     /// What it was at random as it started, as its file asked.
@@ -311,6 +317,7 @@ impl Radio {
             mqtt_state: None,
             mqtt_uplink: None,
             uplinks: None,
+            proxied: None,
             uplinked_as: None,
             at_random: meshctl_fakes::names::AtRandom::default(),
             max_nodes: None,

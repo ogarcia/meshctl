@@ -151,6 +151,9 @@ fn described_to(message: &ToRadio) -> String {
         Some(to_radio::PayloadVariant::WantConfigId(nonce)) => format!("want_config {nonce}"),
         Some(to_radio::PayloadVariant::Heartbeat(_)) => "heartbeat".into(),
         Some(to_radio::PayloadVariant::Disconnect(_)) => "disconnect".into(),
+        Some(to_radio::PayloadVariant::MqttClientProxyMessage(m)) => {
+            format!("MQTT from its client, {}", m.topic)
+        }
         Some(other) => format!("{other:?}").chars().take(60).collect(),
         None => "nothing".into(),
     }
@@ -345,6 +348,15 @@ pub async fn serve(
                         meshctl_fakes::tell!(QueueFreed, {"free": free}, "queue has room: {free} free");
                         write(&mut writer, queue_status(0, free, 0), meshctl_fakes::Kind::Note).await?;
                     }
+                    Ok(Event::Proxied(message)) => {
+                        meshctl_fakes::say!("mqtt: handed to the client, for {}", message.topic);
+                        write(
+                            &mut writer,
+                            from_radio::PayloadVariant::MqttClientProxyMessage(message),
+                            meshctl_fakes::Kind::Note,
+                        )
+                        .await?;
+                    }
                     Err(_) => {}
                 }
                 continue;
@@ -372,6 +384,22 @@ pub async fn serve(
                 format!("received {}", described_to(&message)),
             );
             let replies: Vec<from_radio::PayloadVariant> = match message.payload_variant {
+                // From its broker, through this client: to its MQTT link,
+                // which drops it unless it goes through its clients.
+                Some(to_radio::PayloadVariant::MqttClientProxyMessage(message)) => {
+                    let payload = match message.payload_variant {
+                        Some(pb::mqtt_client_proxy_message::PayloadVariant::Data(data)) => data,
+                        Some(pb::mqtt_client_proxy_message::PayloadVariant::Text(text)) => {
+                            text.into_bytes()
+                        }
+                        None => continue,
+                    };
+                    let proxied = radio.lock().unwrap().proxied.clone();
+                    if let Some(proxied) = proxied {
+                        let _ = proxied.send((message.topic, payload));
+                    }
+                    continue;
+                }
                 Some(to_radio::PayloadVariant::WantConfigId(nonce)) => {
                     meshctl_fakes::tell!(
                         ConfigAsked,
