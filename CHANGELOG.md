@@ -3,6 +3,83 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.13.0 (2026-12-01)
+
+A radio's MQTT through meshctl, nodes ignored and muted, a preview of the
+pages linked in messages, and fake radios that read a real broker.
+
+### MQTT through meshctl
+
+- A Meshtastic radio with its MQTT module set to go through its client
+  never reaches its broker itself, and meshctl did nothing with what it
+  handed over, so the setting did nothing. Now meshctl links the radio to
+  the broker its module names, subscribes as the firmware would, and
+  passes messages both ways: on Android, the desktop apps and meshctld
+  alike. The radio's page shows how that link goes, and why it failed.
+- The firmware takes any certificate from its broker over TLS; meshctl
+  checks it as a browser does, unless the radio's editor says otherwise,
+  for a broker of one's own with a certificate signed by itself. A broker
+  refused for its certificate says so on the radio's page, and where to
+  change it.
+
+### Nodes
+
+- A node can be ignored: a Meshtastic radio drops what it sends; on
+  MeshCore, whose radios know of no such thing, meshctl leaves its
+  messages out, direct or in a channel.
+- A node can be muted: a Meshtastic radio stays silent as it writes.
+- On Meshtastic one mark goes first, as the apps keep them: a favourite is
+  not ignored, nor one ignored a favourite or muted, until the mark it has
+  is taken off; the panel says why.
+- Beside a node's name, its marks: favourite, muted, ignored; what is done
+  with them, among the actions of its page. Neither a favourite nor one
+  ignored is swept or pruned as old.
+
+### Messages
+
+- Web addresses in a message open in a new tab, without the punctuation
+  that ends the sentence after them.
+- Under a message, a preview of the first page it links that says
+  something of itself: its title, description and image. The daemon asks
+  for it, never on a private or local address, and keeps it a week; the
+  browser speaks to no other site. On by default, off from the
+  preferences.
+- In the menu to share in a conversation, the radio's place is crossed out
+  where it cannot be sent, saying why.
+
+### Fixes
+
+- Switching radios on the desktop no longer flashes an unread count on the
+  radio left.
+
+### API
+
+- `GET /link-preview` gives a page's preview; `no_link_previews` in the
+  preferences turns them off.
+- A node's `ignored` and `muted`, set with
+  `PUT /radios/{radio}/nodes/{node}/ignored` and `…/muted`; a mark held
+  back by another answers `node_marked`.
+- A radio's `mqtt_verify`, set with `PUT /radios/{radio}/mqtt-verify`; its
+  status's `mqtt_proxy`, and the event stream's `mqtt_proxy`, tell how its
+  link to the broker goes.
+
+### Fake radios
+
+- They start empty; what they had before is the `lab` scenario, and
+  `reset` empties them again.
+- They are named and numbered after a ship of Iain M. Banks' Culture,
+  unless their file or `[fake] random` says otherwise; ships also go among
+  a crowd.
+- A MeshCore contact's path can be given by its hops.
+- A fake Meshtastic radio reads a real MQTT broker as the firmware's
+  downlink does, dropping what the firmware drops, and, only if told
+  through its API or panel and only to the broker named in
+  `[fake] mqtt_uplink`, publishes its clients' texts; with
+  `proxy_to_client_enabled`, it goes through its client instead.
+- Its node list holds as many nodes as its board's does in the firmware,
+  or as `[fake] max_nodes` says, making room as the firmware does.
+- Forms keep their boxes in line.
+
 ## 0.12.0 (2026-11-30)
 
 One line of messages for each radio, what the radio itself says shown, a
