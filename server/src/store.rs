@@ -24,6 +24,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod auto_replies;
 pub use auto_replies::Keeping;
+mod link_previews;
+pub use link_previews::Kept as KeptPreview;
 mod meshcore_packets;
 pub use meshcore_packets::NewMeshcoreCopy;
 mod notifications;

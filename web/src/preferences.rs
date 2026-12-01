@@ -197,6 +197,17 @@ pub fn PreferencesView() -> impl IntoView {
                 </div>
             </Row>
             <Row
+                title=t!(i18n, prefs_link_previews).into_any()
+                hint=t!(i18n, prefs_link_previews_hint).into_any()
+            >
+                <crate::radios::Switch
+                    on=Signal::derive(move || !current().no_link_previews)
+                    label=Signal::derive(move || t_string!(i18n, prefs_link_previews).to_owned())
+                    flip=move |_| choose(Box::new(|p| p.no_link_previews = !p.no_link_previews))()
+                />
+            </Row>
+            // The language, always the last.
+            <Row
                 title=t!(i18n, prefs_language).into_any()
                 hint=t!(i18n, prefs_language_hint).into_any()
             >

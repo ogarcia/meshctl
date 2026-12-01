@@ -4232,6 +4232,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unicode-segmentation",
+ "ureq",
  "utoipa",
  "utoipa-axum",
  "utoipa-scalar",

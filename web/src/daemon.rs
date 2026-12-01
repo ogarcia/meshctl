@@ -202,6 +202,15 @@ pub async fn read_link(
 
 /// Adds what a link holds to the radio, or for channels puts them in place
 /// of its own, as the link says.
+/// What a web page says of itself, for its address in a message.
+pub async fn link_preview(url: &str) -> Result<meshctl_api::LinkPreview, Failure> {
+    get(&format!(
+        "/link-preview?url={}",
+        String::from(js_sys::encode_uri_component(url))
+    ))
+    .await
+}
+
 pub async fn add_link(radio: RadioId, link: &meshctl_api::Link) -> Result<(), Failure> {
     let request = with_token(Request::post(&url(&format!("/radios/{radio}/links"))))
         .json(link)

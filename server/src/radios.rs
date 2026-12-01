@@ -4528,6 +4528,11 @@ impl Radios {
     }
 
     /// Keeps the interface's preferences, and tells every client.
+    /// What a web page says of itself, as kept or asked for now.
+    pub async fn link_preview(&self, url: &str) -> Option<crate::store::KeptPreview> {
+        crate::link_previews::preview(&self.store, url).await
+    }
+
     pub async fn set_preferences(&self, preferences: Preferences) -> Result<()> {
         self.store.set_preferences(&preferences).await?;
         let _ = self.changes.send(Change::Preferences(preferences));

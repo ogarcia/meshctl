@@ -578,6 +578,8 @@
   "map_colors_full": "In colour",
   "map_colors_gray": "Black and white",
   "prefs_language_hint": "The one meshctl speaks to you in.",
+  "prefs_link_previews": "Link previews",
+  "prefs_link_previews_hint": "The title and image of each web page linked in a message, under it: meshctl asks the page's site, and keeps them a week.",
   "prefs_accent": "Accent colour",
   "prefs_accent_hint": "The buttons', what is picked, and focus.",
   "accent_amber": "Amber",

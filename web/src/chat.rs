@@ -1463,7 +1463,27 @@ fn Bubble(message: Message, peer: Peer, first: bool) -> impl IntoView {
                 } else if let Some(shared) = shared {
                     view! { <crate::shared::SharedCard shared mine from=message.from /> }.into_any()
                 } else {
-                    view! { <p>{said(&message.text, message.reply_id.is_some())}</p> }.into_any()
+                    // Its web addresses, under it the preview of the first
+                    // whose page tells something of itself.
+                    let links: Vec<String> = pieces(&message.text)
+                        .into_iter()
+                        .filter_map(|piece| match piece {
+                            Piece::Link(link) => Some(crate::link_preview::opened(link)),
+                            _ => None,
+                        })
+                        .collect();
+                    let preview = (!links.is_empty()).then_some({
+                        move || {
+                            live.preferences
+                                .with(|p| !p.no_link_previews)
+                                .then(|| view! { <crate::link_preview::LinkCard urls=links.clone() /> })
+                        }
+                    });
+                    view! {
+                        <p>{said(&message.text, message.reply_id.is_some())}</p>
+                        {preview}
+                    }
+                    .into_any()
                 }}
                 // Its reactions on the line of its time, at the left.
                 <div class="foot">

@@ -35,6 +35,10 @@ form_urlencoded = "1"
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 # Fingerprints of channels, to tell where each went.
 sha2 = "0.11"
+# What a web page in a message says of itself, asked for its preview: a
+# small blocking client, with rustls and webpki's roots, which a container or
+# a phone without certificates of its own can use too.
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 # A reaction is one emoji: one grapheme, as the MeshCore apps tell it.
 unicode-segmentation = "1"
 # The interface trunk builds into web/dist. When it has not been built the

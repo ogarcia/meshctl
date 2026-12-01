@@ -834,6 +834,22 @@ pub struct ConversationRead {
     pub up_to: MessageId,
 }
 
+/// What a web page says of itself, to show a web address in a message by:
+/// its Open Graph tags, or failing those its title and description. Its
+/// image, if it has one small enough, comes within, as a `data:` URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LinkPreview {
+    /// The address asked for.
+    pub url: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    /// The site's name, as it gives it.
+    pub site_name: Option<String>,
+    /// Its image, as a `data:` URL.
+    pub image: Option<String>,
+}
+
 /// A link to add a node or channels from, as the apps share them: a
 /// Meshtastic contact (`https://meshtastic.org/v/#…`) or channels
 /// (`https://meshtastic.org/e/#…`).
@@ -2914,6 +2930,10 @@ pub struct Preferences {
     /// Which of the conversations' sections are folded away, in the sidebar
     /// and on a phone, a bit each: channels 1, rooms 2, direct 4.
     pub sections_folded: u8,
+    /// Whether web addresses in messages show nothing of their page: by
+    /// default they show a preview of it, which the daemon asks their site
+    /// for.
+    pub no_link_previews: bool,
 }
 
 /// A column of the nodes list to sort by, and which way.
@@ -3082,7 +3102,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&Preferences::default()).unwrap(),
-            r#"{"theme":"system","accent":"amber","map_engine":"png","map_theme":"page","map_colors":"full","map_legend_folded":false,"language":null,"nodes_sort":null,"telemetry_window":null,"telemetry_folded":0,"packets_with_own":false,"sections_folded":0}"#
+            r#"{"theme":"system","accent":"amber","map_engine":"png","map_theme":"page","map_colors":"full","map_legend_folded":false,"language":null,"nodes_sort":null,"telemetry_window":null,"telemetry_folded":0,"packets_with_own":false,"sections_folded":0,"no_link_previews":false}"#
         );
     }
 

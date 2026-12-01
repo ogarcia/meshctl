@@ -18,6 +18,7 @@ mod auto_replies;
 pub mod convert;
 mod devices;
 mod events;
+mod link_previews;
 mod links;
 mod meshcore;
 mod messages;
@@ -203,6 +204,7 @@ pub fn router(state: AppState) -> Router {
         .merge(devices::router())
         .merge(messages::router())
         .merge(links::router())
+        .merge(link_previews::router())
         .merge(meshcore::router())
         .merge(settings::router())
         .merge(node_settings::router())

@@ -578,6 +578,8 @@
   "map_colors_full": "En color",
   "map_colors_gray": "En blanco y negro",
   "prefs_language_hint": "En el que te habla meshctl.",
+  "prefs_link_previews": "Previsualizar enlaces",
+  "prefs_link_previews_hint": "El título y la imagen de cada página enlazada en un mensaje, bajo él: meshctl los pide a su web y los guarda una semana.",
   "prefs_accent": "Color del acento",
   "prefs_accent_hint": "El de los botones, lo elegido y el foco.",
   "accent_amber": "Ámbar",

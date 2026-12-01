@@ -9,6 +9,7 @@ mod auto_replies;
 mod channels;
 mod export;
 mod keys;
+mod link_previews;
 mod links;
 mod lora;
 mod meshcore;
