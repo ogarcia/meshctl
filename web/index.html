@@ -3798,6 +3798,8 @@
       .bubble .meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 11px; }
       /* A mention, as MeshCore's apps write them: @[Name]. */
       .bubble .mention { color: var(--mc-primary); font-weight: 600; }
+      /* A web address in a message, opened apart. */
+      .bubble a.link { color: var(--mc-primary); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
       /* How many repeaters carried one of ours: its double tick and how many. */
       .bubble .meta .repeated { display: inline-flex; align-items: center; gap: 1px; }
       .bubble .orphan-reaction { display: flex; align-items: baseline; gap: 8px; }

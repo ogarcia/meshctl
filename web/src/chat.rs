@@ -402,7 +402,45 @@ fn said(text: &str, quoted: bool) -> AnyView {
         let rest = &text[close + 1..];
         text = rest.strip_prefix(':').unwrap_or(rest).trim_start();
     }
-    let mut parts: Vec<AnyView> = Vec::new();
+    pieces(text)
+        .into_iter()
+        .map(|piece| match piece {
+            Piece::Text(text) => text.to_owned().into_any(),
+            Piece::Mention(name) => {
+                view! { <span class="mention">"@" {name.to_owned()}</span> }.into_any()
+            }
+            Piece::Link(link) => {
+                view! {
+                    <a
+                        class="link"
+                        href=crate::link_preview::opened(link)
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        // Opened, not the message's details or its menu.
+                        on:click=|ev| ev.stop_propagation()
+                    >
+                        {link.to_owned()}
+                    </a>
+                }
+                .into_any()
+            }
+        })
+        .collect_view()
+        .into_any()
+}
+
+/// A piece of a message's text: as written, a mention, or a link.
+#[derive(Debug, PartialEq, Eq)]
+enum Piece<'a> {
+    Text(&'a str),
+    Mention(&'a str),
+    Link(&'a str),
+}
+
+/// A message's text in pieces: each `@[Name]` a mention, each web address
+/// in what is left a link.
+fn pieces(text: &str) -> Vec<Piece<'_>> {
+    let mut pieces = Vec::new();
     let mut rest = text;
     while let Some(open) = rest.find("@[") {
         let Some(close) = rest[open..].find(']').map(|c| open + c) else {
@@ -412,12 +450,99 @@ fn said(text: &str, quoted: bool) -> AnyView {
         if name.is_empty() || name.contains('\n') {
             break;
         }
-        parts.push(rest[..open].to_owned().into_any());
-        parts.push(view! { <span class="mention">"@" {name.to_owned()}</span> }.into_any());
+        linked(&rest[..open], &mut pieces);
+        pieces.push(Piece::Mention(name));
         rest = &rest[close + 1..];
     }
-    parts.push(rest.to_owned().into_any());
-    parts.into_iter().collect_view().into_any()
+    linked(rest, &mut pieces);
+    pieces
+}
+
+/// Text with its web addresses as links: those starting `http://`,
+/// `https://` or `www.`, at the start of a word, up to the next space; not
+/// the punctuation that ends a sentence after one, nor a bracket closed
+/// that it did not open.
+fn linked<'a>(text: &'a str, pieces: &mut Vec<Piece<'a>>) {
+    let mut rest = text;
+    let mut from = 0;
+    while let Some(start) = link_start(rest, from) {
+        let end = rest[start..]
+            .find(char::is_whitespace)
+            .map_or(rest.len(), |e| start + e);
+        let link = trimmed(&rest[start..end]);
+        let bare = link
+            .split_once("://")
+            .map_or(link.strip_prefix("www.").unwrap_or(link), |(_, b)| b);
+        // Somewhere after its start: a host, with a dot past `www.`.
+        let host = bare.split(['/', '?', '#']).next().unwrap_or_default();
+        let is_link = if link.contains("://") {
+            !host.is_empty()
+        } else {
+            host.contains('.') && !host.ends_with('.')
+        };
+        if !is_link {
+            from = end;
+            continue;
+        }
+        if start > 0 {
+            pieces.push(Piece::Text(&rest[..start]));
+        }
+        pieces.push(Piece::Link(link));
+        rest = &rest[start + link.len()..];
+        from = 0;
+    }
+    if !rest.is_empty() {
+        pieces.push(Piece::Text(rest));
+    }
+}
+
+/// Where the next link may start in a text, from a byte on: a word
+/// starting `http://`, `https://` or `www.`, in any case.
+fn link_start(text: &str, from: usize) -> Option<usize> {
+    let lower = text.to_ascii_lowercase();
+    let mut at = from;
+    loop {
+        let found = ["https://", "http://", "www."]
+            .iter()
+            .filter_map(|p| lower[at..].find(p).map(|i| at + i))
+            .min()?;
+        let word_start = text[..found]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric() && !matches!(c, '/' | '.' | '@' | '-' | '_'));
+        if word_start {
+            return Some(found);
+        }
+        at = found + 1;
+    }
+}
+
+/// A link without what follows it in a sentence: its last stops, commas,
+/// quotes, and brackets it closed without opening them.
+fn trimmed(link: &str) -> &str {
+    let mut link = link;
+    loop {
+        let Some(last) = link.chars().next_back() else {
+            return link;
+        };
+        let closes = match last {
+            ')' => Some('('),
+            ']' => Some('['),
+            '}' => Some('{'),
+            _ => None,
+        };
+        let goes = match closes {
+            Some(open) => link.matches(last).count() > link.matches(open).count(),
+            None => matches!(
+                last,
+                '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | '»' | '”' | '’' | '>' | '…'
+            ),
+        };
+        if !goes {
+            return link;
+        }
+        link = &link[..link.len() - last.len_utf8()];
+    }
 }
 
 /// Sends a message, and puts it in the open conversation as sent.
@@ -2683,7 +2808,41 @@ fn Composer(peer: Peer) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_TEXT_BYTES, NEAR_TEXT_BYTES, past_limit, preset_name};
+    use super::{MAX_TEXT_BYTES, NEAR_TEXT_BYTES, Piece, past_limit, pieces, preset_name};
+
+    #[test]
+    fn web_addresses_are_links_without_the_sentence_around_them() {
+        use Piece::{Link, Mention, Text};
+        assert_eq!(
+            pieces("mira https://meshtastic.org/docs, y (www.ozulo.gal)."),
+            vec![
+                Text("mira "),
+                Link("https://meshtastic.org/docs"),
+                Text(", y ("),
+                Link("www.ozulo.gal"),
+                Text(").")
+            ]
+        );
+        assert_eq!(
+            pieces("https://es.wikipedia.org/wiki/Mesh_(red)?"),
+            vec![Link("https://es.wikipedia.org/wiki/Mesh_(red)"), Text("?")]
+        );
+        assert_eq!(
+            pieces("@[Ana]: HTTP://X.ORG/a\nb"),
+            vec![
+                Mention("Ana"),
+                Text(": "),
+                Link("HTTP://X.ORG/a"),
+                Text("\nb")
+            ]
+        );
+        // Not in the middle of a word, nor a bare www. or https://.
+        assert_eq!(
+            pieces("foo@www.x.org swww.x.org www. https:// fin"),
+            vec![Text("foo@www.x.org swww.x.org www. https:// fin")]
+        );
+        assert_eq!(pieces(""), vec![]);
+    }
 
     #[test]
     fn what_nears_and_goes_past_a_message_splits_at_a_character() {
