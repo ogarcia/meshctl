@@ -14,6 +14,7 @@
 pub mod link;
 pub mod mesh;
 pub mod meshcore;
+pub mod mqtt;
 pub mod mqtt_proxy;
 pub mod radio;
 pub mod waypoint;

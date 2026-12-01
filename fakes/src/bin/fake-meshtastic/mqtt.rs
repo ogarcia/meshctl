@@ -23,18 +23,18 @@
 //! same way it takes as if from the broker. Whether a client links it to
 //! the broker, and to which, and with TLS or not, is the client's.
 //!
-//! MQTT 3.1.1 as little as it takes, written here: CONNECT, SUBSCRIBE, a
-//! PUBLISH received at QoS 0 or 1, one sent at QoS 0, and PINGREQ.
+//! MQTT itself is meshctl's own, as little as it takes ([`mqtt`]).
 
 use crate::radio::{BROADCAST, Event, Radio, me};
 use aes::cipher::{Array, BlockCipherEncrypt, KeyInit};
 use aes::{Aes128, Aes256};
+use meshctl_core::mqtt;
 use meshctl_proto::meshtastic::{self as pb, MeshPacket, config, module_config};
 use prost::Message;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::sync::{broadcast, mpsc};
 
@@ -51,7 +51,7 @@ const DEFAULT_KEY: [u8; 16] = [
 const LOOK: Duration = Duration::from_secs(5);
 
 /// How often it tells the broker it is there, half its keep-alive.
-const KEEP_ALIVE: u16 = 60;
+const KEEP_ALIVE: Duration = Duration::from_secs(60);
 
 /// How many packets it remembers, not to take one twice through two
 /// gateways, as the firmware's router does with what it has seen.
@@ -425,109 +425,6 @@ fn uplinked(
     Ok(out)
 }
 
-/// PUBLISH at QoS 0, its topic and payload.
-fn publish(topic: &str, payload: &[u8]) -> Vec<u8> {
-    let mut body = string(topic);
-    body.extend(payload);
-    packet(0x30, &body)
-}
-
-/// An MQTT packet's remaining length, as it is written.
-fn length(mut n: usize) -> Vec<u8> {
-    let mut out = Vec::new();
-    loop {
-        let mut byte = u8::try_from(n % 128).unwrap_or(0);
-        n /= 128;
-        if n > 0 {
-            byte |= 0x80;
-        }
-        out.push(byte);
-        if n == 0 {
-            return out;
-        }
-    }
-}
-
-/// A string, as MQTT writes one: its length, then its bytes.
-fn string(text: &str) -> Vec<u8> {
-    let mut out = u16::try_from(text.len())
-        .unwrap_or(u16::MAX)
-        .to_be_bytes()
-        .to_vec();
-    out.extend(text.as_bytes());
-    out
-}
-
-/// An MQTT packet, its first byte and the rest.
-fn packet(first: u8, body: &[u8]) -> Vec<u8> {
-    let mut out = vec![first];
-    out.extend(length(body.len()));
-    out.extend(body);
-    out
-}
-
-/// CONNECT: a clean session, its client id, and the user and password
-/// given.
-fn connect(wanted: &Wanted, client: &str) -> Vec<u8> {
-    let mut flags = 0x02;
-    let mut payload = string(client);
-    if !wanted.username.is_empty() {
-        flags |= 0x80;
-        payload.extend(string(&wanted.username));
-        if !wanted.password.is_empty() {
-            flags |= 0x40;
-            payload.extend(string(&wanted.password));
-        }
-    }
-    let mut body = string("MQTT");
-    body.extend([4, flags]);
-    body.extend(KEEP_ALIVE.to_be_bytes());
-    body.extend(payload);
-    packet(0x10, &body)
-}
-
-/// SUBSCRIBE to every topic, at QoS 0.
-fn subscribe(topics: &[String]) -> Vec<u8> {
-    let mut body = 1u16.to_be_bytes().to_vec();
-    for topic in topics {
-        body.extend(string(topic));
-        body.push(0);
-    }
-    packet(0x82, &body)
-}
-
-/// Reads one MQTT packet: its first byte and the rest.
-async fn read(stream: &mut TcpStream) -> std::io::Result<(u8, Vec<u8>)> {
-    let first = stream.read_u8().await?;
-    let mut size = 0usize;
-    for shift in (0..4).map(|i| 7 * i) {
-        let byte = stream.read_u8().await?;
-        size |= usize::from(byte & 0x7f) << shift;
-        if byte & 0x80 == 0 {
-            break;
-        }
-    }
-    let mut body = vec![0; size];
-    stream.read_exact(&mut body).await?;
-    Ok((first, body))
-}
-
-/// A PUBLISH's topic and payload, and its packet id if it wants an answer.
-fn published(first: u8, body: &[u8]) -> Option<(String, Option<u16>, &[u8])> {
-    let qos = (first >> 1) & 3;
-    let len = usize::from(u16::from_be_bytes([*body.first()?, *body.get(1)?]));
-    let topic = String::from_utf8_lossy(body.get(2..2 + len)?).into_owned();
-    let mut at = 2 + len;
-    let id = if qos > 0 {
-        let id = u16::from_be_bytes([*body.get(at)?, *body.get(at + 1)?]);
-        at += 2;
-        Some(id)
-    } else {
-        None
-    };
-    Some((topic, id, body.get(at..)?))
-}
-
 /// Says how its MQTT is, for `/radio` to tell.
 fn state(radio: &Mutex<Radio>, said: impl Into<String>) {
     radio.lock().unwrap_or_else(|e| e.into_inner()).mqtt_state = Some(said.into());
@@ -611,7 +508,11 @@ impl Wire<'_> {
     /// Publishes, at QoS 0: itself, or handed to its clients.
     async fn publish(&mut self, topic: &str, payload: &[u8]) -> std::io::Result<()> {
         match self {
-            Self::Direct(stream) => stream.write_all(&publish(topic, payload)).await,
+            Self::Direct(stream) => {
+                stream
+                    .write_all(&mqtt::publish(topic, payload, false))
+                    .await
+            }
             Self::Client { events, .. } => {
                 let _ = events.send(Event::Proxied(pb::MqttClientProxyMessage {
                     topic: topic.to_owned(),
@@ -630,19 +531,14 @@ impl Wire<'_> {
     async fn next(&mut self) -> std::io::Result<Option<(String, Vec<u8>)>> {
         match self {
             Self::Direct(stream) => {
-                let (first, body) = read(stream).await?;
-                if first >> 4 != 3 {
-                    return Ok(None);
-                }
-                let Some((topic, id, payload)) = published(first, &body) else {
+                let (first, body) = mqtt::read(stream).await?;
+                let Some(publish) = mqtt::published(first, &body) else {
                     return Ok(None);
                 };
-                if let Some(id) = id {
-                    let mut ack = vec![0x40, 2];
-                    ack.extend(id.to_be_bytes());
-                    stream.write_all(&ack).await?;
+                if let Some(id) = publish.id {
+                    stream.write_all(&mqtt::puback(id)).await?;
                 }
-                Ok(Some((topic, payload.to_vec())))
+                Ok(Some((publish.topic, publish.payload.to_vec())))
             }
             Self::Client { handed, .. } => match handed.recv().await {
                 Some(handed) => Ok(Some(handed)),
@@ -654,7 +550,7 @@ impl Wire<'_> {
     /// Tells the broker it is there; its clients do that for it.
     async fn ping(&mut self) -> std::io::Result<()> {
         match self {
-            Self::Direct(stream) => stream.write_all(&[0xc0, 0]).await,
+            Self::Direct(stream) => stream.write_all(&mqtt::PINGREQ).await,
             Self::Client { .. } => Ok(()),
         }
     }
@@ -662,7 +558,7 @@ impl Wire<'_> {
     /// Leaves the broker, as it is set otherwise.
     async fn leave(&mut self) {
         if let Self::Direct(stream) = self {
-            let _ = stream.write_all(&[0xe0, 0]).await;
+            let _ = stream.write_all(&mqtt::DISCONNECT).await;
         }
     }
 
@@ -676,31 +572,19 @@ impl Wire<'_> {
 
 /// Its own link to its broker, connected and subscribed.
 async fn direct(wanted: &Wanted) -> std::io::Result<TcpStream> {
-    let timeout = |what: &str| std::io::Error::new(std::io::ErrorKind::TimedOut, what.to_owned());
+    let timeout = || std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer");
     let mut stream = tokio::time::timeout(
         Duration::from_secs(10),
         TcpStream::connect((wanted.host.as_str(), wanted.port)),
     )
     .await
-    .map_err(|_| timeout("no answer"))??;
+    .map_err(|_| timeout())??;
     let client = format!(
         "meshctl-fake-{:08x}",
         meshctl_fakes::random(u64::from(u32::MAX))
     );
-    stream.write_all(&connect(wanted, &client)).await?;
-    let (first, body) = tokio::time::timeout(Duration::from_secs(10), read(&mut stream))
-        .await
-        .map_err(|_| timeout("no CONNACK"))??;
-    if first >> 4 != 2 || body.get(1) != Some(&0) {
-        return Err(std::io::Error::other(format!(
-            "refused, code {}",
-            body.get(1).copied().unwrap_or(0xff)
-        )));
-    }
-    let topics = wanted.topics();
-    if !topics.is_empty() {
-        stream.write_all(&subscribe(&topics)).await?;
-    }
+    let login = mqtt::connect(&client, &wanted.username, &wanted.password, KEEP_ALIVE);
+    mqtt::open(&mut stream, &login, &wanted.topics()).await?;
     Ok(stream)
 }
 
@@ -746,7 +630,7 @@ async fn serve(
     meshctl_fakes::say!("mqtt {linked}: connected, {}", goes(0, 0, 0));
     state(radio, goes(0, 0, 0));
     let mut seen: VecDeque<(u32, u32)> = VecDeque::with_capacity(SEEN);
-    let mut ping = tokio::time::interval(Duration::from_secs(u64::from(KEEP_ALIVE / 2)));
+    let mut ping = tokio::time::interval(KEEP_ALIVE / 2);
     let mut look = tokio::time::interval(LOOK);
     let (mut heard, mut taken_in, mut sent_out) = (0u64, 0u64, 0u64);
     loop {
@@ -847,20 +731,6 @@ mod tests {
             opened(&DEFAULT_KEY, 0x1234_5679, 0x0bad_cafe, &sealed).unwrap(),
             data
         );
-    }
-
-    #[test]
-    fn an_mqtt_packet_is_written_and_read_as_the_protocol_has_it() {
-        assert_eq!(length(0), vec![0]);
-        assert_eq!(length(127), vec![127]);
-        assert_eq!(length(128), vec![0x80, 1]);
-        assert_eq!(length(16_383), vec![0xff, 0x7f]);
-        let mut body = string("msh/EU_868/2/e/LongFast/!abcd");
-        body.extend(7u16.to_be_bytes());
-        body.extend(b"payload");
-        let (topic, id, payload) = published(0x32, &body).unwrap();
-        assert_eq!(topic, "msh/EU_868/2/e/LongFast/!abcd");
-        assert_eq!((id, payload), (Some(7), &b"payload"[..]));
     }
 
     #[test]

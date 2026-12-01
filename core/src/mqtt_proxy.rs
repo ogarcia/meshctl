@@ -19,18 +19,20 @@
 //! changes, as it is read again; and again a while after a failure.
 
 use crate::mesh::{Event, LinkState, MeshState, MqttProxy, MqttProxyState};
+use crate::mqtt;
 use crate::radio::Mesh;
 use meshctl_proto::meshtastic::{
     self as pb, MqttClientProxyMessage, ToRadio, config, module_config, mqtt_client_proxy_message,
     to_radio,
 };
 use prost::Message;
-use rumqttc::{AsyncClient, EventLoop, Incoming, MqttOptions, QoS, TlsConfiguration, Transport};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 /// The broker the firmware uses unless told, its user and password, and
 /// its root.
@@ -43,8 +45,13 @@ const DEFAULT_ROOT: &str = "msh";
 const PORT: u16 = 1883;
 const PORT_TLS: u16 = 8883;
 
-/// How long the broker may go without hearing from meshctl.
+/// How long the broker may go without hearing from meshctl: it pings twice
+/// in that while, and takes the broker for gone after half as long again
+/// without a word from it.
 const KEEP_ALIVE: Duration = Duration::from_secs(60);
+
+/// How long reaching the broker may take, TLS and all.
+const CONNECT_WAIT: Duration = Duration::from_secs(15);
 
 /// How many messages from the radio may wait to be published, while the
 /// broker is being reached: those after are dropped, as the firmware drops
@@ -204,52 +211,199 @@ fn preset_name(lora: Option<&config::LoRaConfig>) -> &'static str {
     }
 }
 
-/// A link to the broker: what publishes and subscribes, and the loop that
-/// drives it, which meshctl polls.
+/// What a link's task tells: connected and subscribed, a message from the
+/// broker, or failed, and ended.
+#[derive(Debug)]
+enum Happened {
+    Connected,
+    Message {
+        topic: String,
+        retain: bool,
+        payload: Vec<u8>,
+    },
+    Failed {
+        error: String,
+        /// Refused for the broker's certificate.
+        untrusted: bool,
+    },
+}
+
+/// A link to the broker, made and kept by a task of its own: what to
+/// publish goes to it, already written, and what happens comes from it.
+/// Dropped, the task leaves the broker.
+struct Task {
+    out: mpsc::Sender<Vec<u8>>,
+    happened: mpsc::Receiver<Happened>,
+}
+
+impl Task {
+    fn start(broker: &Broker) -> Self {
+        // Within the 23 characters every broker takes.
+        let client = format!(
+            "{}-{:04x}",
+            broker.client_id,
+            crate::radio::nonce() & 0xffff
+        );
+        let (out, outgoing) = mpsc::channel(WAITING);
+        let (told, happened) = mpsc::channel(WAITING);
+        tokio::spawn(link(broker.clone(), client, outgoing, told));
+        Self { out, happened }
+    }
+}
+
+/// The link to a broker, wanted as the radio is set; its task while it
+/// runs, and when to start it again, after a failure.
 struct Linked {
     broker: Broker,
-    client: AsyncClient,
-    events: EventLoop,
-    /// When to try again, after a failure.
+    task: Option<Task>,
     retry_at: Option<Instant>,
     retry: Duration,
 }
 
 impl Linked {
     fn new(broker: Broker) -> Self {
-        // Within the 23 characters every broker takes.
-        let id = format!(
-            "{}-{:04x}",
-            broker.client_id,
-            crate::radio::nonce() & 0xffff
-        );
-        let mut options = MqttOptions::new(id, &broker.host, broker.port);
-        options
-            .set_keep_alive(KEEP_ALIVE)
-            .set_clean_session(true)
-            .set_credentials(&broker.username, &broker.password);
-        if broker.tls {
-            options.set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(
-                tls_config(broker.checked),
-            )));
-        }
-        let (client, events) = AsyncClient::new(options, WAITING);
         Self {
             broker,
-            client,
-            events,
+            task: None,
             retry_at: None,
             retry: RETRY_MIN,
         }
     }
 
-    /// What the broker does next; never, while waiting to try again.
-    async fn next(&mut self) -> Result<rumqttc::Event, String> {
+    /// What the link does next, started if it is not; nothing while
+    /// waiting to try again.
+    async fn next(&mut self) -> Happened {
         if let Some(at) = self.retry_at {
             tokio::time::sleep_until(at).await;
             self.retry_at = None;
         }
-        self.events.poll().await.map_err(|e| e.to_string())
+        let task = self.task.get_or_insert_with(|| Task::start(&self.broker));
+        task.happened.recv().await.unwrap_or(Happened::Failed {
+            error: "the link ended".into(),
+            untrusted: false,
+        })
+    }
+}
+
+/// A link's task: reaches the broker, over TLS if set, and talks to it
+/// until it fails, telling how; or until its [`Task`] is dropped.
+async fn link(
+    broker: Broker,
+    client: String,
+    mut outgoing: mpsc::Receiver<Vec<u8>>,
+    told: mpsc::Sender<Happened>,
+) {
+    let served = tokio::select! {
+        biased;
+        served = serve(&broker, &client, &mut outgoing, &told) => served,
+        () = told.closed() => return,
+    };
+    if let Err(error) = served {
+        let _ = told.send(failed(&error)).await;
+    }
+}
+
+/// How a link failed, telling a certificate not trusted apart.
+fn failed(error: &std::io::Error) -> Happened {
+    let untrusted = error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<rustls::Error>())
+        .is_some_and(|e| matches!(e, rustls::Error::InvalidCertificate(_)));
+    Happened::Failed {
+        error: error.to_string(),
+        untrusted,
+    }
+}
+
+/// Reaches the broker, over TLS if set, and talks to it.
+async fn serve(
+    broker: &Broker,
+    client: &str,
+    outgoing: &mut mpsc::Receiver<Vec<u8>>,
+    told: &mpsc::Sender<Happened>,
+) -> std::io::Result<()> {
+    let late = || std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer");
+    let tcp = timeout(
+        CONNECT_WAIT,
+        TcpStream::connect((broker.host.as_str(), broker.port)),
+    )
+    .await
+    .map_err(|_| late())??;
+    if !broker.tls {
+        return talk(tcp, broker, client, outgoing, told).await;
+    }
+    let name = rustls::pki_types::ServerName::try_from(broker.host.clone())
+        .map_err(std::io::Error::other)?;
+    let tls = tokio_rustls::TlsConnector::from(tls_config(broker.checked));
+    let stream = timeout(CONNECT_WAIT, tls.connect(name, tcp))
+        .await
+        .map_err(|_| late())??;
+    talk(stream, broker, client, outgoing, told).await
+}
+
+/// Connects and subscribes on a stream open to the broker, then publishes
+/// what comes to publish, tells what comes from the broker, and pings it;
+/// until either fails, the broker says nothing for too long, or there is
+/// nothing more to publish, as the link is dropped.
+async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: S,
+    broker: &Broker,
+    client: &str,
+    outgoing: &mut mpsc::Receiver<Vec<u8>>,
+    told: &mpsc::Sender<Happened>,
+) -> std::io::Result<()> {
+    let login = mqtt::connect(client, &broker.username, &broker.password, KEEP_ALIVE);
+    mqtt::open(&mut stream, &login, &broker.topics).await?;
+    if told.send(Happened::Connected).await.is_err() {
+        return Ok(());
+    }
+    let (mut reader, mut writer) = tokio::io::split(stream);
+    let (ack, mut acks) = mpsc::unbounded_channel();
+    let reading = async {
+        loop {
+            let (first, body) = timeout(KEEP_ALIVE * 3 / 2, mqtt::read(&mut reader))
+                .await
+                .map_err(|_| {
+                    std::io::Error::new(std::io::ErrorKind::TimedOut, "the broker said nothing")
+                })??;
+            let Some(publish) = mqtt::published(first, &body) else {
+                continue;
+            };
+            if let Some(id) = publish.id {
+                let _ = ack.send(id);
+            }
+            let message = Happened::Message {
+                topic: publish.topic,
+                retain: publish.retain,
+                payload: publish.payload.to_vec(),
+            };
+            if told.send(message).await.is_err() {
+                return Ok::<(), std::io::Error>(());
+            }
+        }
+    };
+    let writing = async {
+        let mut ping = tokio::time::interval_at(Instant::now() + KEEP_ALIVE / 2, KEEP_ALIVE / 2);
+        loop {
+            let packet = tokio::select! {
+                packet = outgoing.recv() => match packet {
+                    Some(packet) => packet,
+                    None => {
+                        let _ = writer.write_all(&mqtt::DISCONNECT).await;
+                        let _ = writer.flush().await;
+                        return Ok::<(), std::io::Error>(());
+                    }
+                },
+                Some(id) = acks.recv() => mqtt::puback(id).to_vec(),
+                _ = ping.tick() => mqtt::PINGREQ.to_vec(),
+            };
+            writer.write_all(&packet).await?;
+            writer.flush().await?;
+        }
+    };
+    tokio::select! {
+        read = reading => read,
+        written = writing => written,
     }
 }
 
@@ -364,14 +518,13 @@ pub(crate) async fn run(
             }
         }
     }
-    if let Some(linked) = linked {
-        let _ = linked.client.try_disconnect();
-    }
+    // Dropped, its task leaves the broker.
+    drop(linked);
     set_state(&mesh, None);
 }
 
 /// What the link, if any, does next.
-async fn next(linked: &mut Option<Linked>) -> Result<rumqttc::Event, String> {
+async fn next(linked: &mut Option<Linked>) -> Happened {
     match linked {
         Some(linked) => linked.next().await,
         None => std::future::pending().await,
@@ -392,7 +545,6 @@ fn reconsider(mesh: &Mesh, linked: &mut Option<Linked>) {
     }
     if let Some(old) = linked.take() {
         tracing::info!(broker = %old.broker.name(), "MQTT through meshctl: left");
-        let _ = old.client.try_disconnect();
     }
     let Some(broker) = wanted else {
         set_state(mesh, None);
@@ -409,41 +561,37 @@ fn reconsider(mesh: &Mesh, linked: &mut Option<Linked>) {
     *linked = Some(Linked::new(broker));
 }
 
-/// What the broker did: connected, then subscribed; a message, to the
-/// radio; or failed, to be tried again a while later.
-fn handle(mesh: &Mesh, linked: &mut Linked, done: Result<rumqttc::Event, String>) {
+/// What the link did: connected and subscribed; a message, to the radio;
+/// or failed, to be tried again a while later.
+fn handle(mesh: &Mesh, linked: &mut Linked, happened: Happened) {
     let state = |state| {
         Some(MqttProxy {
             broker: linked.broker.name(),
             state,
         })
     };
-    match done {
-        Ok(rumqttc::Event::Incoming(Incoming::ConnAck(_))) => {
+    match happened {
+        Happened::Connected => {
             tracing::info!(broker = %linked.broker.name(), "MQTT through meshctl: connected");
             linked.retry = RETRY_MIN;
-            for topic in &linked.broker.topics {
-                if let Err(error) = linked.client.try_subscribe(topic, QoS::AtLeastOnce) {
-                    tracing::warn!(%topic, %error, "MQTT through meshctl: not subscribed");
-                }
-            }
             set_state(mesh, state(MqttProxyState::Connected));
         }
-        Ok(rumqttc::Event::Incoming(Incoming::Publish(publish))) => {
-            to_radio(mesh, publish);
-        }
-        Ok(_) => {}
-        Err(error) => {
+        Happened::Message {
+            topic,
+            retain,
+            payload,
+        } => to_radio(mesh, topic, retain, payload),
+        Happened::Failed { error, untrusted } => {
             tracing::warn!(
                 broker = %linked.broker.name(),
                 %error,
                 retry_in = linked.retry.as_secs(),
                 "MQTT through meshctl: failed"
             );
+            linked.task = None;
             linked.retry_at = Some(Instant::now() + linked.retry);
             linked.retry = (linked.retry * 2).min(RETRY_MAX);
-            // rustls's own words for a certificate it does not trust.
-            let failed = if error.contains("invalid peer certificate") {
+            let failed = if untrusted {
                 MqttProxyState::Untrusted(error)
             } else {
                 MqttProxyState::Failed(error)
@@ -456,7 +604,7 @@ fn handle(mesh: &Mesh, linked: &mut Linked, done: Result<rumqttc::Event, String>
 /// What the radio publishes, to its broker: dropped if there is none, or
 /// too much waits already.
 fn publish(linked: Option<&Linked>, message: MqttClientProxyMessage) {
-    let Some(linked) = linked else {
+    let Some(task) = linked.and_then(|l| l.task.as_ref()) else {
         tracing::debug!(topic = %message.topic, "MQTT through meshctl: no broker, dropped");
         return;
     };
@@ -465,29 +613,24 @@ fn publish(linked: Option<&Linked>, message: MqttClientProxyMessage) {
         Some(mqtt_client_proxy_message::PayloadVariant::Text(text)) => text.into_bytes(),
         None => return,
     };
-    if let Err(error) =
-        linked
-            .client
-            .try_publish(&message.topic, QoS::AtMostOnce, message.retained, payload)
-    {
-        tracing::debug!(topic = %message.topic, %error, "MQTT through meshctl: dropped");
+    let packet = mqtt::publish(&message.topic, &payload, message.retained);
+    if task.out.try_send(packet).is_err() {
+        tracing::debug!(topic = %message.topic, "MQTT through meshctl: dropped");
     }
 }
 
 /// What came from the broker, to the radio, as it was; only once it is in
 /// sync, as it drops it while it is read.
-fn to_radio(mesh: &Mesh, publish: rumqttc::Publish) {
+fn to_radio(mesh: &Mesh, topic: String, retained: bool, payload: Vec<u8>) {
     if mesh.read(|state| state.link) != LinkState::Ready {
         return;
     }
     let message = ToRadio {
         payload_variant: Some(to_radio::PayloadVariant::MqttClientProxyMessage(
             MqttClientProxyMessage {
-                topic: publish.topic,
-                retained: publish.retain,
-                payload_variant: Some(mqtt_client_proxy_message::PayloadVariant::Data(
-                    publish.payload.to_vec(),
-                )),
+                topic,
+                retained,
+                payload_variant: Some(mqtt_client_proxy_message::PayloadVariant::Data(payload)),
             },
         )),
     };
