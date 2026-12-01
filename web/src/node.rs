@@ -19,8 +19,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_i18n::I18nContext;
 use meshctl_api::{
-    ErrorCode, LinkState, NodeCheck, NodeLatest, Pace, Packet, Peer, PositionSource, RadioKind,
-    Request, RequestKind, RequestStatus, SettingsSection,
+    ErrorCode, LinkState, MqttProxy, MqttProxyState, NodeCheck, NodeLatest, Pace, Packet, Peer,
+    PositionSource, RadioKind, Request, RequestKind, RequestStatus, SettingsSection,
 };
 use serde_json::{Map, Value};
 use std::time::Duration;
@@ -1222,6 +1222,7 @@ fn Link() -> impl IntoView {
             RadioKind::Meshtastic => "Meshtastic",
             RadioKind::Meshcore => "MeshCore",
         };
+        let mqtt = live.status.with(|s| s.as_ref()?.mqtt_proxy.clone());
         Some(view! {
             <dl class="facts">
                 {fact(
@@ -1235,6 +1236,7 @@ fn Link() -> impl IntoView {
                 )}
                 {fact(t!(i18n, own_kind), kind)}
                 {wide_fact(t!(i18n, own_address), view! { <span class="mono">{radio.address}</span> })}
+                {mqtt.map(|proxy| wide_fact(t!(i18n, own_mqtt), mqtt_proxy(i18n, proxy)))}
             </dl>
         })
     };
@@ -1242,6 +1244,22 @@ fn Link() -> impl IntoView {
         <Section title=t!(i18n, own_connection).into_any()>
             {body}
         </Section>
+    }
+}
+
+/// How meshctl links the radio to its MQTT broker, for it: how it is, to
+/// which broker, and why not, when it failed.
+fn mqtt_proxy(i18n: I18nContext<Locale>, proxy: MqttProxy) -> impl IntoView {
+    let (class, said) = match proxy.state {
+        MqttProxyState::Connected => ("ready", t_string!(i18n, own_mqtt_connected)),
+        MqttProxyState::Connecting => ("connecting", t_string!(i18n, own_mqtt_connecting)),
+        MqttProxyState::Failed => ("radio-down", t_string!(i18n, own_mqtt_failed)),
+    };
+    view! {
+        <span class=format!("badge {class}") title=t_string!(i18n, own_mqtt_through)>{said}</span>
+        " "
+        <span class="mono">{proxy.broker}</span>
+        {proxy.error.map(|error| view! { <div class="dim">{error}</div> })}
     }
 }
 

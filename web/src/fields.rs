@@ -558,7 +558,7 @@ const ES: &[(&str, &str, &str)] = &[
     (
         "module.mqtt.proxy_to_client_enabled",
         "MQTT a través del cliente",
-        "Usa la conexión de red de tu móvil para conectarse a MQTT.",
+        "Usa el móvil o el cliente conectado para llevar los mensajes a MQTT, en lugar de conectarse directamente.",
     ),
     (
         "module.mqtt.map_reporting_enabled",

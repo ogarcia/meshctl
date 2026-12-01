@@ -79,6 +79,12 @@ pub enum ServerMessage {
     Link { radio: RadioId, link: LinkState },
     /// A radio sent its whole configuration and node list again.
     Synced { radio: RadioId },
+    /// The link meshctl keeps to a radio's MQTT broker for it changed: none
+    /// when it keeps none now.
+    MqttProxy {
+        radio: RadioId,
+        proxy: Option<crate::MqttProxy>,
+    },
     /// A radio heard a node, or something about one changed.
     Node { radio: RadioId, node: Node },
     /// A radio forgot a node, as asked: out of its node list.

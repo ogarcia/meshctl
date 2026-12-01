@@ -19,6 +19,20 @@ pub fn link(state: mesh::LinkState) -> api::LinkState {
     }
 }
 
+/// The link meshctl keeps to a radio's MQTT broker, as clients see it.
+pub fn mqtt_proxy(proxy: &mesh::MqttProxy) -> api::MqttProxy {
+    let (state, error) = match &proxy.state {
+        mesh::MqttProxyState::Connecting => (api::MqttProxyState::Connecting, None),
+        mesh::MqttProxyState::Connected => (api::MqttProxyState::Connected, None),
+        mesh::MqttProxyState::Failed(why) => (api::MqttProxyState::Failed, Some(why.clone())),
+    };
+    api::MqttProxy {
+        broker: proxy.broker.clone(),
+        state,
+        error,
+    }
+}
+
 pub fn local(local: &mesh::LocalNode) -> api::LocalNode {
     api::LocalNode {
         num: local.num,
@@ -89,6 +103,10 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
             link: link(state),
         },
         Change::Mesh(radio, mesh::Event::Synced) => ServerMessage::Synced { radio },
+        Change::Mesh(radio, mesh::Event::MqttProxy(proxy)) => ServerMessage::MqttProxy {
+            radio,
+            proxy: proxy.as_ref().map(mqtt_proxy),
+        },
         Change::Waypoint(radio, waypoint) => ServerMessage::Waypoint { radio, waypoint },
         Change::WaypointGone(radio, id) => ServerMessage::WaypointGone { radio, id },
         Change::FenceCrossed {

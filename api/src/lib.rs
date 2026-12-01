@@ -822,6 +822,36 @@ pub struct Status {
     #[serde(default)]
     pub since: Option<i64>,
     pub local: Option<LocalNode>,
+    /// The link meshctl keeps to a Meshtastic radio's MQTT broker for it,
+    /// when the radio is set to reach MQTT through its client; none while
+    /// it keeps none.
+    #[serde(default)]
+    pub mqtt_proxy: Option<MqttProxy>,
+}
+
+/// The link meshctl keeps to a radio's MQTT broker, for it: what the radio
+/// publishes goes through meshctl, and what comes from the broker back to
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MqttProxy {
+    /// The broker, as `host:port`.
+    pub broker: String,
+    pub state: MqttProxyState,
+    /// Why it failed, when it did.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// How the link to the broker is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum MqttProxyState {
+    Connecting,
+    Connected,
+    /// Failed; tried again a while later.
+    Failed,
 }
 
 /// How far a conversation was read: up to a message, the newest seen. A

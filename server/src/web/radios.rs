@@ -421,6 +421,7 @@ async fn status(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Re
         link: LinkState::Disabled,
         since: None,
         local: None,
+        mqtt_proxy: None,
     });
     Json(status).into_response()
 }

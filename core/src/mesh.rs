@@ -236,6 +236,28 @@ pub enum Event {
     /// How a Meshtastic radio took a packet its client sent, or, unasked,
     /// that its queue to the air has room again after it was full.
     Queue(QueueState),
+    /// How meshctl links a Meshtastic radio to its MQTT broker, on its
+    /// behalf, changed: none when it does not.
+    MqttProxy(Option<MqttProxy>),
+}
+
+/// The link meshctl keeps to a Meshtastic radio's MQTT broker for it, when
+/// the radio is set to reach MQTT through its client: what it publishes goes
+/// through meshctl, and what comes from the broker back to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MqttProxy {
+    /// The broker, as `host:port`.
+    pub broker: String,
+    pub state: MqttProxyState,
+}
+
+/// How the link to the broker is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MqttProxyState {
+    Connecting,
+    Connected,
+    /// Failed, why, and tried again a while later.
+    Failed(String),
 }
 
 /// A Meshtastic radio's QueueStatus: how it took a packet sent, as its
@@ -650,6 +672,9 @@ pub struct MeshState {
     /// What battery a MeshCore radio has, as its user said, to tell how full
     /// it is from its voltage.
     pub chemistry: crate::meshcore::Chemistry,
+    /// The link meshctl keeps to a Meshtastic radio's MQTT broker for it;
+    /// none while it keeps none.
+    pub mqtt_proxy: Option<MqttProxy>,
 }
 
 /// The radio's settings, whole and as the protobufs carry them: what changing

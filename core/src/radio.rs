@@ -11,9 +11,9 @@ use crate::link::{self, Link, Transport};
 use crate::mesh::{Event, LinkState, MeshState, Node};
 use meshctl_proto::meshtastic::{
     AdminMessage, Channel, Config, Data, DeviceMetrics, EnvironmentMetrics, FromRadio, Heartbeat,
-    LocalStats, MeshPacket, ModuleConfig, NeighborInfo, PortNum, Position, PowerMetrics,
-    RouteDiscovery, SharedContact, Telemetry, ToRadio, User, admin_message, from_radio,
-    mesh_packet, telemetry, to_radio,
+    LocalStats, MeshPacket, ModuleConfig, MqttClientProxyMessage, NeighborInfo, PortNum, Position,
+    PowerMetrics, RouteDiscovery, SharedContact, Telemetry, ToRadio, User, admin_message,
+    from_radio, mesh_packet, telemetry, to_radio,
 };
 use prost::Message;
 use std::collections::HashMap;
@@ -1136,7 +1136,7 @@ impl Mesh {
     }
 
     /// Writes a ToRadio, already encoded, to the radio.
-    fn send_raw(&self, payload: Vec<u8>) -> Result<(), AdminError> {
+    pub(crate) fn send_raw(&self, payload: Vec<u8>) -> Result<(), AdminError> {
         let outbox = self
             .outbox
             .lock()
@@ -1201,6 +1201,10 @@ impl Mesh {
     }
 
     async fn run(self, transport: Transport) {
+        // Its MQTT, if it is set to go through its client: for as long as
+        // this runs, as what it hands closes with it.
+        let (proxy, from_radio) = mpsc::unbounded_channel();
+        tokio::spawn(crate::mqtt_proxy::run(self.clone(), from_radio));
         let mut delay = RECONNECT_MIN;
         loop {
             self.set_link(LinkState::Connecting);
@@ -1208,7 +1212,7 @@ impl Mesh {
                 Ok(link) => {
                     tracing::info!(radio = %transport, "connected");
                     let started = Instant::now();
-                    let why = self.session(link).await;
+                    let why = self.session(link, &proxy).await;
                     if started.elapsed() >= STABLE_SESSION {
                         delay = RECONNECT_MIN;
                     }
@@ -1235,14 +1239,14 @@ impl Mesh {
 
     /// One connection, from asking for the configuration until it drops.
     /// Returns why it ended.
-    async fn session(&self, link: Link) -> &'static str {
+    async fn session(&self, link: Link, proxy: &Proxy) -> &'static str {
         *self.outbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(link.tx.clone());
-        let why = self.exchange(link).await;
+        let why = self.exchange(link, proxy).await;
         *self.outbox.lock().unwrap_or_else(|e| e.into_inner()) = None;
         why
     }
 
-    async fn exchange(&self, mut link: Link) -> &'static str {
+    async fn exchange(&self, mut link: Link, proxy: &Proxy) -> &'static str {
         let nonce = nonce();
         self.nonce.store(nonce, Ordering::Relaxed);
         self.mark_sync_start();
@@ -1282,6 +1286,10 @@ impl Mesh {
                                 tracing::info!(nodes, "in sync with the radio");
                                 self.set_link(LinkState::Ready);
                             }
+                        }
+                        // To its broker, through meshctl.
+                        Some(from_radio::PayloadVariant::MqttClientProxyMessage(message)) => {
+                            let _ = proxy.send(message);
                         }
                         _ => self.update(|state| state.apply(message, now())),
                     }
@@ -1330,6 +1338,9 @@ impl Mesh {
     }
 }
 
+/// Where what a radio hands meshctl for its MQTT broker goes.
+type Proxy = mpsc::UnboundedSender<MqttClientProxyMessage>;
+
 fn send(link: &Link, variant: to_radio::PayloadVariant) -> Result<(), ()> {
     let message = ToRadio {
         payload_variant: Some(variant),
@@ -1339,7 +1350,7 @@ fn send(link: &Link, variant: to_radio::PayloadVariant) -> Result<(), ()> {
 
 /// A want_config nonce that changes on every connection, so that the answer
 /// to an earlier one is never taken for the answer to this one.
-fn nonce() -> u32 {
+pub(crate) fn nonce() -> u32 {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(1, |d| d.subsec_nanos());

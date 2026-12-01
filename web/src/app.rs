@@ -1388,6 +1388,16 @@ impl Live {
                         .update(|waypoints| waypoints.retain(|w| w.id != id));
                     Ok(())
                 }
+                ServerMessage::MqttProxy { radio, proxy } => {
+                    if self.is_selected(radio) {
+                        self.status.update(|status| {
+                            if let Some(status) = status {
+                                status.mqtt_proxy = proxy;
+                            }
+                        });
+                    }
+                    Ok(())
+                }
                 ServerMessage::Synced { radio } if self.is_selected(radio) => {
                     self.synced.update(|n| *n += 1);
                     self.refresh_selected().await
