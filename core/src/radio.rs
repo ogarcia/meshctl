@@ -150,6 +150,9 @@ pub struct Mesh {
     /// How many times nodes were asked to be read again: the node list read
     /// once for all of those asked for together.
     rereads: Arc<AtomicU32>,
+    /// Wakes the link to the radio's MQTT broker, to look at how it is to
+    /// be at once: as meshctl's own settings for it change.
+    pub(crate) proxy_wake: Arc<tokio::sync::Notify>,
 }
 
 /// A change to the radio's own settings, as the protobufs carry them, each
@@ -296,6 +299,7 @@ impl Mesh {
             waiting: Arc::default(),
             sync_started: Arc::new(Mutex::new(Instant::now())),
             rereads: Arc::default(),
+            proxy_wake: Arc::default(),
         }
     }
 

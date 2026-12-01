@@ -67,6 +67,8 @@ pub(crate) struct Broker {
     host: String,
     port: u16,
     tls: bool,
+    /// Whether the broker's certificate is checked, over TLS.
+    checked: bool,
     username: String,
     password: String,
     /// Who meshctl is to the broker: the radio's id, as the firmware's
@@ -152,6 +154,8 @@ pub(crate) fn wanted(state: &MeshState) -> Option<Broker> {
         host,
         port,
         tls: mqtt.tls_enabled,
+        // Only over TLS: a link without is not made again for it.
+        checked: !mqtt.tls_enabled || !state.mqtt_unchecked,
         username: username.to_owned(),
         password: password.to_owned(),
         client_id: format!("!{:08x}-meshctl", local.num),
@@ -226,7 +230,7 @@ impl Linked {
             .set_credentials(&broker.username, &broker.password);
         if broker.tls {
             options.set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(
-                tls_config(),
+                tls_config(broker.checked),
             )));
         }
         let (client, events) = AsyncClient::new(options, WAITING);
@@ -250,18 +254,83 @@ impl Linked {
 }
 
 /// TLS as a browser has it: the server's certificate checked against the
-/// roots everyone trusts, with ring, as the rest of meshctl.
-fn tls_config() -> Arc<rustls::ClientConfig> {
-    let roots = rustls::RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map(|builder| builder.with_root_certificates(roots).with_no_client_auth());
+/// roots everyone trusts, with ring, as the rest of meshctl; or, as asked,
+/// whatever certificate it is shown, as the firmware takes it linked
+/// itself. Encrypted all the same, but anyone in the way could pass for
+/// the broker then.
+fn tls_config(checked: bool) -> Arc<rustls::ClientConfig> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
+        .with_safe_default_protocol_versions()
+        .map(|builder| {
+            if checked {
+                let roots = rustls::RootCertStore {
+                    roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+                };
+                builder.with_root_certificates(roots).with_no_client_auth()
+            } else {
+                builder
+                    .dangerous()
+                    .with_custom_certificate_verifier(Arc::new(Unchecked(provider)))
+                    .with_no_client_auth()
+            }
+        });
     // The provider's defaults are always good ones.
     Arc::new(config.unwrap_or_else(|_| unreachable!("ring supports the safe defaults")))
+}
+
+/// Takes any certificate as the broker's, and its signatures with it, as
+/// the firmware does linked itself: a certificate not trusted proves
+/// nothing, signed or not, and some, of X.509's first version, rustls
+/// cannot even read to check one.
+#[derive(Debug)]
+struct Unchecked(Arc<rustls::crypto::CryptoProvider>);
+
+impl rustls::client::danger::ServerCertVerifier for Unchecked {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+impl Mesh {
+    /// Whether the link to the radio's MQTT broker, over TLS, takes the
+    /// broker's certificate unchecked: linked again at once, as it changes.
+    pub fn set_mqtt_unchecked(&self, unchecked: bool) {
+        self.update(|state| {
+            state.mqtt_unchecked = unchecked;
+            Vec::new()
+        });
+        self.proxy_wake.notify_one();
+    }
 }
 
 /// Links the radio to its broker as it is set to, for as long as the radio
@@ -287,6 +356,7 @@ pub(crate) async fn run(
                 Err(RecvError::Closed) => break,
             },
             _ = look.tick() => reconsider(&mesh, &mut linked),
+            () = mesh.proxy_wake.notified() => reconsider(&mesh, &mut linked),
             done = next(&mut linked) => {
                 if let Some(linked) = linked.as_mut() {
                     handle(&mesh, linked, done);
@@ -372,7 +442,13 @@ fn handle(mesh: &Mesh, linked: &mut Linked, done: Result<rumqttc::Event, String>
             );
             linked.retry_at = Some(Instant::now() + linked.retry);
             linked.retry = (linked.retry * 2).min(RETRY_MAX);
-            set_state(mesh, state(MqttProxyState::Failed(error)));
+            // rustls's own words for a certificate it does not trust.
+            let failed = if error.contains("invalid peer certificate") {
+                MqttProxyState::Untrusted(error)
+            } else {
+                MqttProxyState::Failed(error)
+            };
+            set_state(mesh, state(failed));
         }
     }
 }
@@ -549,6 +625,22 @@ mod tests {
     }
 
     #[test]
+    fn the_certificate_goes_unchecked_only_over_tls_and_as_asked() {
+        let tls = pb::module_config::MqttConfig {
+            tls_enabled: true,
+            ..through_client()
+        };
+        let mut state = set(tls, &[down("")]);
+        assert!(wanted(&state).unwrap().checked);
+        state.mqtt_unchecked = true;
+        assert!(!wanted(&state).unwrap().checked);
+        // Without TLS there is nothing to check, nor to link again for.
+        let mut plain = set(through_client(), &[down("")]);
+        plain.mqtt_unchecked = true;
+        assert!(wanted(&plain).unwrap().checked);
+    }
+
+    #[test]
     fn a_host_and_its_port_as_the_firmware_parses_them() {
         assert_eq!(host_and_port("broker", 1883), ("broker".into(), 1883));
         assert_eq!(host_and_port("broker:1999", 1883), ("broker".into(), 1999));
@@ -557,6 +649,7 @@ mod tests {
 
     #[test]
     fn tls_is_set_up() {
-        let _ = tls_config();
+        let _ = tls_config(true);
+        let _ = tls_config(false);
     }
 }

@@ -258,6 +258,9 @@ pub enum MqttProxyState {
     Connected,
     /// Failed, why, and tried again a while later.
     Failed(String),
+    /// Failed as the broker's certificate was not trusted, why, and tried
+    /// again a while later: it could be told not to check it.
+    Untrusted(String),
 }
 
 /// A Meshtastic radio's QueueStatus: how it took a packet sent, as its
@@ -675,6 +678,10 @@ pub struct MeshState {
     /// The link meshctl keeps to a Meshtastic radio's MQTT broker for it;
     /// none while it keeps none.
     pub mqtt_proxy: Option<MqttProxy>,
+    /// Whether that link takes the broker's certificate unchecked, over
+    /// TLS, as its user asked: a broker of their own, its certificate
+    /// signed by itself.
+    pub mqtt_unchecked: bool,
 }
 
 /// The radio's settings, whole and as the protobufs carry them: what changing

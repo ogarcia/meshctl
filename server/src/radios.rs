@@ -4177,6 +4177,19 @@ impl Radios {
         Ok(true)
     }
 
+    /// Keeps whether a radio's MQTT broker has its certificate checked, and
+    /// links it again so at once; `false` if there is no such radio.
+    pub async fn set_mqtt_verify(&self, id: RadioId, verify: bool) -> Result<bool> {
+        if !self.store.set_mqtt_verify(id, verify).await? {
+            return Ok(false);
+        }
+        if let Some(mesh) = self.mesh(id) {
+            mesh.set_mqtt_unchecked(!verify);
+        }
+        self.changed();
+        Ok(true)
+    }
+
     /// Removes a radio and disconnects from it; `false` if there was none.
     pub async fn remove(&self, id: RadioId) -> Result<bool> {
         if !self.store.remove_radio(id).await? {
@@ -4628,6 +4641,7 @@ impl Radios {
             unread: 0,
             battery: record.battery,
             share_location: record.share_location,
+            mqtt_verify: record.mqtt_verify,
         }
     }
 
@@ -4677,6 +4691,7 @@ impl Radios {
         let mesh = Mesh::new(MeshState {
             link: mesh::LinkState::Disconnected,
             chemistry: chemistry(record.battery.chemistry),
+            mqtt_unchecked: !record.mqtt_verify,
             ..state
         });
         let mut tasks = vec![self.forward(id, &mesh), self.persist(id, &mesh)];

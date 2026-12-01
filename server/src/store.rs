@@ -61,6 +61,8 @@ pub struct RadioRecord {
     pub battery: BatterySettings,
     /// Whether it is told where the device is.
     pub share_location: bool,
+    /// Whether its MQTT broker's certificate is checked, over TLS.
+    pub mqtt_verify: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -79,6 +81,7 @@ struct RadioRow {
     battery_shown: String,
     battery_chemistry: String,
     share_location: bool,
+    mqtt_verify: bool,
 }
 
 impl RadioRow {
@@ -109,6 +112,7 @@ impl RadioRow {
                 chemistry: from_name(&self.battery_chemistry).unwrap_or_default(),
             },
             share_location: self.share_location,
+            mqtt_verify: self.mqtt_verify,
         })
     }
 }
@@ -467,7 +471,8 @@ impl Store {
     pub async fn radios(&self) -> Result<Vec<RadioRecord>> {
         let rows: Vec<RadioRow> = sqlx::query_as(
             "SELECT id, name, kind, address, enabled, shown, badge, last_connected, map_max_age,
-                map_waypoints, power, battery_shown, battery_chemistry, share_location
+                map_waypoints, power, battery_shown, battery_chemistry, share_location,
+                mqtt_verify
             FROM radio ORDER BY position, id",
         )
         .fetch_all(&self.pool)
@@ -478,7 +483,8 @@ impl Store {
     pub async fn radio(&self, id: RadioId) -> Result<Option<RadioRecord>> {
         let row: Option<RadioRow> = sqlx::query_as(
             "SELECT id, name, kind, address, enabled, shown, badge, last_connected, map_max_age,
-                map_waypoints, power, battery_shown, battery_chemistry, share_location
+                map_waypoints, power, battery_shown, battery_chemistry, share_location,
+                mqtt_verify
             FROM radio WHERE id = ?",
         )
         .bind(id)
@@ -510,6 +516,7 @@ impl Store {
             map_waypoints: true,
             battery: BatterySettings::default(),
             share_location: false,
+            mqtt_verify: true,
         })
     }
 
@@ -572,6 +579,18 @@ impl Store {
     pub async fn set_share_location(&self, radio: RadioId, share: bool) -> Result<bool> {
         let changed = sqlx::query("UPDATE radio SET share_location = ? WHERE id = ?")
             .bind(share)
+            .bind(radio)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(changed > 0)
+    }
+
+    /// Keeps whether a radio's MQTT broker has its certificate checked;
+    /// `false` if there is no such radio.
+    pub async fn set_mqtt_verify(&self, radio: RadioId, verify: bool) -> Result<bool> {
+        let changed = sqlx::query("UPDATE radio SET mqtt_verify = ? WHERE id = ?")
+            .bind(verify)
             .bind(radio)
             .execute(&self.pool)
             .await?
@@ -2389,6 +2408,18 @@ mod tests {
         assert!(store.radio(one).await.unwrap().unwrap().share_location);
         assert!(!store.radio(other).await.unwrap().unwrap().share_location);
         assert!(!store.set_share_location(999, true).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn each_radio_keeps_whether_its_brokers_certificate_is_checked() {
+        let store = Store::in_memory().await;
+        let one = store.add_radio(&home()).await.unwrap().id;
+        let other = store.add_radio(&home()).await.unwrap().id;
+        assert!(store.radio(one).await.unwrap().unwrap().mqtt_verify);
+        assert!(store.set_mqtt_verify(one, false).await.unwrap());
+        assert!(!store.radio(one).await.unwrap().unwrap().mqtt_verify);
+        assert!(store.radio(other).await.unwrap().unwrap().mqtt_verify);
+        assert!(!store.set_mqtt_verify(999, false).await.unwrap());
     }
 
     #[tokio::test]

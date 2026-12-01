@@ -509,6 +509,21 @@ pub fn RadioEditor(
         .unwrap_or_default()
     };
     let share = RwSignal::new(kept_share());
+    // Whether its MQTT broker has its certificate checked, kept on its own
+    // as it is saved, with the rest.
+    let kept_verify = move || {
+        id.and_then(|id| {
+            live.radios.with_untracked(|radios| {
+                radios
+                    .iter()
+                    .flatten()
+                    .find(|r| r.id == id)
+                    .map(|r| r.mqtt_verify)
+            })
+        })
+        .unwrap_or(true)
+    };
+    let verify = RwSignal::new(kept_verify());
     let locates = RwSignal::new(false);
     if id.is_some() {
         spawn_local(async move {
@@ -569,6 +584,14 @@ pub fn RadioEditor(
                     let shared = share.get_untracked();
                     if shared != radio.share_location
                         && let Err(failure) = daemon::set_share_location(radio.id, shared).await
+                    {
+                        error.try_set(Some(failure));
+                        busy.try_set(false);
+                        return;
+                    }
+                    let verified = verify.get_untracked();
+                    if verified != radio.mqtt_verify
+                        && let Err(failure) = daemon::set_mqtt_verify(radio.id, verified).await
                     {
                         error.try_set(Some(failure));
                         busy.try_set(false);
@@ -784,6 +807,25 @@ pub fn RadioEditor(
                                                 t!(i18n, radio_share_location_meshtastic).into_any()
                                             }}
                                         </span>
+                                    </span>
+                                </div>
+                            }
+                        })
+                    }}
+                    // Its MQTT broker's certificate, as meshctl links a
+                    // Meshtastic radio there for it.
+                    {move || {
+                        (id.is_some() && draft.with(|d| d.kind) == RadioKind::Meshtastic).then(|| {
+                            view! {
+                                <div class="toggle">
+                                    <Switch
+                                        on=Signal::derive(move || verify.get())
+                                        label=Signal::derive(move || t_string!(i18n, radio_mqtt_verify).to_string())
+                                        flip=move |_| verify.update(|v| *v = !*v)
+                                    />
+                                    <span>
+                                        {t!(i18n, radio_mqtt_verify)}
+                                        <span class="dim">{t!(i18n, radio_mqtt_verify_hint)}</span>
                                     </span>
                                 </div>
                             }

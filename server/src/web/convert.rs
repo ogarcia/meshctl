@@ -21,15 +21,21 @@ pub fn link(state: mesh::LinkState) -> api::LinkState {
 
 /// The link meshctl keeps to a radio's MQTT broker, as clients see it.
 pub fn mqtt_proxy(proxy: &mesh::MqttProxy) -> api::MqttProxy {
-    let (state, error) = match &proxy.state {
-        mesh::MqttProxyState::Connecting => (api::MqttProxyState::Connecting, None),
-        mesh::MqttProxyState::Connected => (api::MqttProxyState::Connected, None),
-        mesh::MqttProxyState::Failed(why) => (api::MqttProxyState::Failed, Some(why.clone())),
+    let (state, error, untrusted) = match &proxy.state {
+        mesh::MqttProxyState::Connecting => (api::MqttProxyState::Connecting, None, false),
+        mesh::MqttProxyState::Connected => (api::MqttProxyState::Connected, None, false),
+        mesh::MqttProxyState::Failed(why) => {
+            (api::MqttProxyState::Failed, Some(why.clone()), false)
+        }
+        mesh::MqttProxyState::Untrusted(why) => {
+            (api::MqttProxyState::Failed, Some(why.clone()), true)
+        }
     };
     api::MqttProxy {
         broker: proxy.broker.clone(),
         state,
         error,
+        untrusted,
     }
 }
 

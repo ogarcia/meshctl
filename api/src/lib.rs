@@ -210,6 +210,22 @@ pub struct Radio {
     /// where the app it runs within can tell it: a phone's.
     #[serde(default)]
     pub share_location: bool,
+    /// Whether its MQTT broker, when meshctl links it there over TLS, has
+    /// its certificate checked: unless told not to, for a broker of one's
+    /// own whose certificate is signed by itself.
+    #[serde(default = "checked")]
+    pub mqtt_verify: bool,
+}
+
+fn checked() -> bool {
+    true
+}
+
+/// Whether a radio's MQTT broker has its certificate checked, to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RadioMqttVerify {
+    pub verify: bool,
 }
 
 /// Whether a radio is told where the device meshctl runs on is, to keep.
@@ -841,6 +857,10 @@ pub struct MqttProxy {
     /// Why it failed, when it did.
     #[serde(default)]
     pub error: Option<String>,
+    /// Whether it failed as the broker's certificate was not trusted, which
+    /// the radio's `mqtt_verify` can leave unchecked.
+    #[serde(default)]
+    pub untrusted: bool,
 }
 
 /// How the link to the broker is.

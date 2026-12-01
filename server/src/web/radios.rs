@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use meshctl_api::{
     BatterySettings, Channel, Contact, DevicePosition, Error, ErrorCode, LinkState, MapMaxAge,
     MapView, Node, NodeCheck, NodeFavorite, NodeIgnored, NodeLatest, NodeMuted, NodeTelemetry,
-    Radio, RadioId, RadioOrder, RadioSettings, RadioShareLocation, Status,
+    Radio, RadioId, RadioMqttVerify, RadioOrder, RadioSettings, RadioShareLocation, Status,
 };
 use meshctl_core::radio::{AdminError, Mesh};
 use serde::Deserialize;
@@ -29,6 +29,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(set_map_max_age))
         .routes(routes!(set_battery))
         .routes(routes!(set_share_location))
+        .routes(routes!(set_mqtt_verify))
         .routes(routes!(device_position))
         .routes(routes!(get, update, remove))
         .routes(routes!(status))
@@ -268,6 +269,39 @@ async fn set_share_location(
     Json(share): Json<RadioShareLocation>,
 ) -> Response {
     match state.radios.set_share_location(radio, share.share).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Checking a radio's MQTT broker's certificate
+///
+/// Whether the broker meshctl links a Meshtastic radio to, as it goes to
+/// MQTT through its client, has its certificate checked over TLS, as it is
+/// unless told otherwise. Not checked, a broker of one's own with a
+/// certificate signed by itself is reached, as the firmware reaches any
+/// linked itself; encrypted all the same, but anyone in the way could pass
+/// for it. The link is made again at once, and every client hears of it,
+/// as the radios changed.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/mqtt-verify",
+    tag = "radios",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    request_body = RadioMqttVerify,
+    responses(
+        (status = 204, description = "Kept"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+    )
+)]
+async fn set_mqtt_verify(
+    State(state): State<AppState>,
+    Path(radio): Path<RadioId>,
+    Json(verify): Json<RadioMqttVerify>,
+) -> Response {
+    match state.radios.set_mqtt_verify(radio, verify.verify).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => not_found(),
         Err(err) => failed(&err),

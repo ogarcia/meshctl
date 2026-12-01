@@ -1260,6 +1260,7 @@ fn mqtt_proxy(i18n: I18nContext<Locale>, proxy: MqttProxy) -> impl IntoView {
         " "
         <span class="mono">{proxy.broker}</span>
         {proxy.error.map(|error| view! { <div class="dim">{error}</div> })}
+        {proxy.untrusted.then(|| view! { <div class="dim mqtt-untrusted">{t!(i18n, own_mqtt_untrusted)}</div> })}
     }
 }
 

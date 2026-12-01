@@ -1013,6 +1013,14 @@ pub async fn set_share_location(radio: RadioId, share: bool) -> Result<(), Failu
     answer(request.send().await).await.map(|_| ())
 }
 
+/// Keeps whether a radio's MQTT broker has its certificate checked.
+pub async fn set_mqtt_verify(radio: RadioId, verify: bool) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!("/radios/{radio}/mqtt-verify"))))
+        .json(&meshctl_api::RadioMqttVerify { verify })
+        .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// Keeps a radio's battery settings.
 pub async fn set_battery(
     radio: RadioId,
