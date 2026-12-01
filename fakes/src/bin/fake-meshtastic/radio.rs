@@ -949,6 +949,14 @@ impl Radio {
                 }
                 None
             }
+            // A node muted, or no longer, as the firmware takes it: a toggle.
+            A::ToggleMutedNode(num) => {
+                meshctl_fakes::say!("muted toggled: !{num:08x}");
+                if let Some(peer) = self.peer_mut(num) {
+                    peer.info.is_muted = !peer.info.is_muted;
+                }
+                None
+            }
             other => {
                 meshctl_fakes::say!("admin, ignored: {other:?}");
                 None

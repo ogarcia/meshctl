@@ -287,6 +287,8 @@ pub(crate) mod tests {
                     advert_hops: None,
                     via_mqtt: false,
                     favorite: false,
+                    ignored: false,
+                    muted: false,
                     battery_level: None,
                     voltage: None,
                     channel_utilization: None,

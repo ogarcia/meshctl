@@ -8,7 +8,7 @@
 //! The timings are tasticsplitter's, which learned them from real radios.
 
 use crate::link::{self, Link, Transport};
-use crate::mesh::{Event, LinkState, MeshState};
+use crate::mesh::{Event, LinkState, MeshState, Node};
 use meshctl_proto::meshtastic::{
     AdminMessage, Channel, Config, Data, DeviceMetrics, EnvironmentMetrics, FromRadio, Heartbeat,
     LocalStats, MeshPacket, ModuleConfig, NeighborInfo, PortNum, Position, PowerMetrics,
@@ -240,6 +240,10 @@ pub enum AdminError {
     OwnNode,
     /// A node the radio knows no path to, for what goes to it only direct.
     NoPath,
+    /// A node marked so that it cannot be so as well: a favourite, to be
+    /// ignored; one ignored, to be a favourite or silent. The mark it has
+    /// goes first.
+    Marked,
     /// The radio would not do it, and said why, as the protobufs name it.
     Refused(String),
 }
@@ -739,23 +743,27 @@ impl Mesh {
     }
 
     /// Marks a node a favourite of the radio, or no longer: the radio keeps
-    /// it in its node list however long it goes unheard. Nothing goes on the
-    /// air; the node changes here at once, as the radio does not tell.
+    /// it in its node list however long it goes unheard. On Meshtastic one
+    /// ignored is no favourite until it is no longer ignored, which the
+    /// firmware does not see to, and the apps do. Nothing goes on the air;
+    /// the node changes here at once, as the radio does not tell.
     pub async fn set_favorite(&self, num: u32, favorite: bool) -> Result<(), AdminError> {
+        use admin_message::PayloadVariant as A;
         if self.is_meshcore() {
             return self.meshcore_favorite(num, favorite).await;
         }
-        if !self.read(|state| state.nodes.contains_key(&num)) {
+        let Some(known) = self.read(|state| state.nodes.get(&num).cloned()) else {
             return Err(AdminError::UnknownNode);
-        }
-        let (me, passkey) = self.passkey().await?;
-        let variant = if favorite {
-            admin_message::PayloadVariant::SetFavoriteNode(num)
-        } else {
-            admin_message::PayloadVariant::RemoveFavoriteNode(num)
         };
-        let (_, packet) = self.admin(me, variant, passkey)?;
-        self.send_raw(packet)?;
+        if favorite && known.ignored {
+            return Err(AdminError::Marked);
+        }
+        self.admin_mark(if favorite {
+            A::SetFavoriteNode(num)
+        } else {
+            A::RemoveFavoriteNode(num)
+        })
+        .await?;
         self.update(|state| {
             state.nodes.get_mut(&num).map_or_else(Vec::new, |node| {
                 node.favorite = favorite;
@@ -763,6 +771,87 @@ impl Mesh {
             })
         });
         Ok(())
+    }
+
+    /// Ignores a node, or no longer: a Meshtastic radio drops whatever it
+    /// sends, through the air or MQTT, and keeps it in its node list however
+    /// long it goes unheard, so the mark is not lost; it is silent for it
+    /// too, as nothing it sends is taken. A MeshCore radio knows of no such
+    /// thing, and meshctl leaves its messages out itself. On Meshtastic a
+    /// favourite is not ignored until it is no longer a favourite, which the
+    /// firmware does not see to, and the apps do. Nothing goes on the air;
+    /// the node changes here at once, as the radio does not tell.
+    pub async fn set_ignored(&self, num: u32, ignored: bool) -> Result<(), AdminError> {
+        use admin_message::PayloadVariant as A;
+        if self.is_meshcore() {
+            return self.meshcore_ignore(num, ignored);
+        }
+        if ignored && self.other_node(num)?.favorite {
+            return Err(AdminError::Marked);
+        }
+        self.admin_mark(if ignored {
+            A::SetIgnoredNode(num)
+        } else {
+            A::RemoveIgnoredNode(num)
+        })
+        .await?;
+        self.update(|state| {
+            state.nodes.get_mut(&num).map_or_else(Vec::new, |node| {
+                node.ignored = ignored;
+                vec![Event::Node(node.clone())]
+            })
+        });
+        Ok(())
+    }
+
+    /// Has the radio stay silent as a node writes to it, its own buzzer and
+    /// screen, or no longer: only Meshtastic radios do. Not one ignored,
+    /// which it is silent for already, until it is no longer. The firmware
+    /// takes a toggle, so it is sent only when the node is not so already.
+    /// Nothing goes on the air; the node changes here at once, as the radio
+    /// does not tell.
+    pub async fn set_muted(&self, num: u32, muted: bool) -> Result<(), AdminError> {
+        if self.is_meshcore() {
+            return Err(AdminError::Unsupported);
+        }
+        let known = self.other_node(num)?;
+        if known.ignored {
+            return Err(AdminError::Marked);
+        }
+        if known.muted == muted {
+            return Ok(());
+        }
+        self.admin_mark(admin_message::PayloadVariant::ToggleMutedNode(num))
+            .await?;
+        self.update(|state| {
+            state.nodes.get_mut(&num).map_or_else(Vec::new, |node| {
+                node.muted = muted;
+                vec![Event::Node(node.clone())]
+            })
+        });
+        Ok(())
+    }
+
+    /// Sends the radio an admin message that marks one of its nodes, which
+    /// it does not answer.
+    async fn admin_mark(&self, variant: admin_message::PayloadVariant) -> Result<(), AdminError> {
+        let (me, passkey) = self.passkey().await?;
+        let (_, packet) = self.admin(me, variant, passkey)?;
+        self.send_raw(packet)
+    }
+
+    /// A node the radio knows of, as it is now, but its own.
+    fn other_node(&self, num: u32) -> Result<Node, AdminError> {
+        self.read(|state| {
+            if state.local.as_ref().is_some_and(|l| l.num == num) {
+                return Err(AdminError::OwnNode);
+            }
+            state
+                .nodes
+                .get(&num)
+                .cloned()
+                .ok_or(AdminError::UnknownNode)
+        })
     }
 
     /// Reads a node again from the radio, as it has it now: whatever was

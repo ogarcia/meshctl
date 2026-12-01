@@ -145,6 +145,8 @@ struct NodeRow {
     advert_hops: Option<i64>,
     via_mqtt: bool,
     favorite: bool,
+    ignored: bool,
+    muted: bool,
     battery_level: Option<i64>,
     voltage: Option<f32>,
     channel_utilization: Option<f32>,
@@ -184,6 +186,8 @@ impl NodeRow {
             advert_hops: self.advert_hops.map(u32_from),
             via_mqtt: self.via_mqtt,
             favorite: self.favorite,
+            ignored: self.ignored,
+            muted: self.muted,
             battery_level: self.battery_level.map(u32_from),
             voltage: self.voltage,
             channel_utilization: self.channel_utilization,
@@ -221,9 +225,9 @@ const NODE_UPSERT: &str = "INSERT INTO node (radio_id, num, long_name, short_nam
         public_key, licensed, unmessagable,
         latitude, longitude, altitude, position_radius, position_source, last_heard, snr, rssi,
         hops_away, advert_hops,
-        via_mqtt, favorite,
+        via_mqtt, favorite, ignored, muted,
         battery_level, voltage, channel_utilization)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (radio_id, num) DO UPDATE SET
         long_name = excluded.long_name, short_name = excluded.short_name,
         hw_model = excluded.hw_model, role = excluded.role,
@@ -236,6 +240,7 @@ const NODE_UPSERT: &str = "INSERT INTO node (radio_id, num, long_name, short_nam
         snr = excluded.snr, rssi = excluded.rssi, hops_away = excluded.hops_away,
         advert_hops = excluded.advert_hops,
         via_mqtt = excluded.via_mqtt, favorite = excluded.favorite,
+        ignored = excluded.ignored, muted = excluded.muted,
         battery_level = excluded.battery_level, voltage = excluded.voltage,
         channel_utilization = excluded.channel_utilization";
 
@@ -266,6 +271,8 @@ where
         .bind(node.advert_hops.map(i64::from))
         .bind(node.via_mqtt)
         .bind(node.favorite)
+        .bind(node.ignored)
+        .bind(node.muted)
         .bind(node.battery_level.map(i64::from))
         .bind(node.voltage)
         .bind(node.channel_utilization)
@@ -640,8 +647,8 @@ impl Store {
         let rows: Vec<NodeRow> = sqlx::query_as(
             "SELECT num, long_name, short_name, hw_model, role, public_key, licensed, unmessagable,
                 latitude, longitude, altitude, position_radius, position_source,
-                last_heard, snr, rssi, hops_away, advert_hops, via_mqtt, favorite, battery_level,
-                voltage,
+                last_heard, snr, rssi, hops_away, advert_hops, via_mqtt, favorite, ignored, muted,
+                battery_level, voltage,
                 channel_utilization
             FROM node WHERE radio_id = ?",
         )
@@ -2248,6 +2255,8 @@ mod tests {
             advert_hops: None,
             via_mqtt: false,
             favorite: true,
+            ignored: true,
+            muted: true,
             battery_level: Some(101),
             voltage: Some(4.2),
             channel_utilization: Some(12.5),

@@ -128,6 +128,10 @@ pub enum ErrorCode {
     /// A waypoint locked to another node: only that node may change or
     /// delete it for everyone.
     WaypointLocked,
+    /// A node marked so that it cannot be so as well: a favourite, to be
+    /// ignored; one ignored, to be a favourite or silent. The mark it has
+    /// goes first.
+    NodeMarked,
 }
 
 /// The body of every error the API answers with.
@@ -1469,6 +1473,15 @@ pub struct Node {
     pub via_mqtt: bool,
     /// Whether it is a favorite on the radio.
     pub favorite: bool,
+    /// Whether nothing it sends is taken: a Meshtastic radio drops it; on
+    /// MeshCore, whose radios know of no such thing, meshctl leaves its
+    /// messages out, direct or in a channel.
+    #[serde(default)]
+    pub ignored: bool,
+    /// Whether a Meshtastic radio stays silent, its buzzer and screen, as it
+    /// writes to it.
+    #[serde(default)]
+    pub muted: bool,
     /// Battery level, in percent; over 100 means it is powered.
     pub battery_level: Option<u32>,
     /// Battery voltage, in volts.
@@ -1559,6 +1572,20 @@ pub struct Forgotten {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NodeFavorite {
     pub favorite: bool,
+}
+
+/// Whether a node is to be ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NodeIgnored {
+    pub ignored: bool,
+}
+
+/// Whether the radio is to stay silent as a node writes to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NodeMuted {
+    pub muted: bool,
 }
 
 /// Something amiss with a node, found in what it sent.

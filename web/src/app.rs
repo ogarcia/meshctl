@@ -16,7 +16,10 @@ use crate::daemon::{self, Events, Failure};
 use crate::empty::EmptyState;
 use crate::i18n::{I18nContextProvider, Locale, t, t_string, td_string, use_i18n};
 use crate::map::MapView;
-use crate::mesh::{MESSAGE_OFF, MeshView, STAR, ago, avatar_style, model, reach_words};
+use crate::mesh::{
+    IGNORED, MESSAGE_OFF, MeshView, RADIO_MUTED, STAR, ago, avatar_style, ignored_words, model,
+    reach_words,
+};
 use crate::node::NodeView;
 use crate::packets::{KEPT, PacketsView};
 use crate::preferences::PreferencesView;
@@ -26,6 +29,7 @@ use crate::traces::{Traceroute, TracerouteStatus};
 use gloo_timers::future::sleep;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_i18n::I18nContext;
 use meshctl_api::events::ServerMessage;
 use meshctl_api::{
     Accent, BatteryShown, Channel, Conversation, Language, LinkState, MapColors, MapEngine,
@@ -2630,6 +2634,118 @@ fn MuteButton(peer: Peer) -> impl IntoView {
     }
 }
 
+/// What a node can be marked, among the actions of its page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    /// A favourite of the radio.
+    Favorite,
+    /// Silent on the radio as it writes to it.
+    Muted,
+    /// Nothing it sends taken.
+    Ignored,
+}
+
+impl Mark {
+    fn icon(self) -> &'static str {
+        match self {
+            Mark::Favorite => STAR,
+            Mark::Muted => RADIO_MUTED,
+            Mark::Ignored => IGNORED,
+        }
+    }
+
+    /// Whether a node of the selected radio has it. One ignored is silent
+    /// by itself, whatever else the radio keeps of it.
+    fn on(self, live: Live, node: u32) -> bool {
+        live.nodes.with(|nodes| {
+            nodes.get(&node).is_some_and(|n| match self {
+                Mark::Favorite => n.favorite,
+                Mark::Muted => n.muted || n.ignored,
+                Mark::Ignored => n.ignored,
+            })
+        })
+    }
+
+    /// Whether another mark keeps it from changing, as on Meshtastic: a
+    /// favourite is not ignored, nor one ignored a favourite, nor silenced
+    /// or no longer; the mark it has goes first.
+    fn held(self, live: Live, node: u32) -> bool {
+        live.selected_kind() == Some(RadioKind::Meshtastic)
+            && live.nodes.with(|nodes| {
+                nodes.get(&node).is_some_and(|n| match self {
+                    Mark::Favorite | Mark::Muted => n.ignored,
+                    Mark::Ignored => n.favorite,
+                })
+            })
+    }
+
+    /// What is done with it, as it is now.
+    fn action(self, live: Live, i18n: I18nContext<Locale>, node: u32) -> &'static str {
+        match (self, self.on(live, node)) {
+            (Mark::Favorite, true) => t_string!(i18n, node_unfavorite),
+            (Mark::Favorite, false) => t_string!(i18n, node_favorite),
+            (Mark::Muted, true) => t_string!(i18n, node_unmute),
+            (Mark::Muted, false) => t_string!(i18n, node_mute),
+            (Mark::Ignored, true) => t_string!(i18n, node_unignore),
+            (Mark::Ignored, false) => t_string!(i18n, node_ignore),
+        }
+    }
+
+    /// Why nothing can be done with it, while another mark holds it.
+    fn held_why(self, live: Live, i18n: I18nContext<Locale>, node: u32) -> Option<&'static str> {
+        self.held(live, node).then(|| match self {
+            Mark::Favorite => t_string!(i18n, node_favorite_held),
+            Mark::Muted => t_string!(i18n, node_mute_held),
+            Mark::Ignored => t_string!(i18n, node_ignore_held),
+        })
+    }
+
+    /// What its button says: why nothing can be done, or what is.
+    fn label(self, live: Live, i18n: I18nContext<Locale>, node: u32) -> &'static str {
+        self.held_why(live, i18n, node)
+            .unwrap_or_else(|| self.action(live, i18n, node))
+    }
+
+    /// Marks a node of the selected radio, or no longer: every client hears
+    /// of it, this one too.
+    fn toggle(self, live: Live, node: u32) {
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        let now = untrack(|| self.on(live, node));
+        spawn_local(async move {
+            let _ = match self {
+                Mark::Favorite => daemon::set_favorite(radio, node, !now).await,
+                Mark::Muted => daemon::set_node_muted(radio, node, !now).await,
+                Mark::Ignored => daemon::set_ignored(radio, node, !now).await,
+            };
+        });
+    }
+}
+
+/// Marks the node of the page, or no longer: lit while it is, the star
+/// filled too; held, while another mark keeps it as it is.
+#[component]
+fn MarkButton(node: u32, mark: Mark) -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let on = move || mark.on(live, node);
+    let label = move || mark.label(live, i18n, node);
+    view! {
+        <button
+            class="icon-button spare"
+            class:favorite=mark == Mark::Favorite
+            class:on=on
+            aria-pressed=move || on().to_string()
+            disabled=move || mark.held(live, node)
+            title=label
+            aria-label=label
+            inner_html=mark.icon()
+            on:click=move |_| mark.toggle(live, node)
+        ></button>
+    }
+}
+
 /// How many unread, as a count shows it: past 99, 99+.
 pub fn unread_count(unread: u32) -> String {
     if unread > 99 {
@@ -3004,8 +3120,8 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
             let avatar_style = move || avatar_style(live, node, &node_name(live, node));
             let favorite = move || known().is_some_and(|n| n.favorite);
             let unmessagable = move || known().is_some_and(|n| n.unmessagable);
-            // A favourite of the radio's, or not: marked here, for any node
-            // but its own; on a MeshCore radio, a contact it has, as the
+            // A favourite of the radio's, or not: chosen on its page, for any
+            // node but its own; on a MeshCore radio, a contact it has, as the
             // mark is kept with the contact.
             let can_favor = move || {
                 !local()
@@ -3017,41 +3133,19 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                         _ => false,
                     }
             };
-            let toggle_favorite = move |_| {
-                let Some(radio) = live.selected.get_untracked() else {
-                    return;
-                };
-                let favorite = !favorite();
-                spawn_local(async move {
-                    let _ = daemon::set_favorite(radio, node, favorite).await;
-                });
-            };
+            // Beside the name, what it is, as the list shows it: marks, not
+            // buttons, which are with the rest of what is done with it.
             let star = move || {
-                if can_favor() {
-                    let label = move || {
-                        if favorite() {
-                            t_string!(i18n, node_unfavorite)
-                        } else {
-                            t_string!(i18n, node_favorite)
-                        }
-                    };
+                favorite().then(|| {
                     view! {
-                        <button
-                            class="favorite"
-                            class:on=favorite
-                            aria-pressed=move || favorite().to_string()
-                            title=label
-                            aria-label=label
+                        <span
+                            class="mark star"
+                            title=move || t_string!(i18n, node_favorite_mark)
+                            aria-label=move || t_string!(i18n, node_favorite_mark)
                             inner_html=STAR
-                            on:click=toggle_favorite
-                        ></button>
+                        ></span>
                     }
-                    .into_any()
-                } else {
-                    favorite()
-                        .then(|| view! { <span class="mark star" inner_html=STAR></span> })
-                        .into_any()
-                }
+                })
             };
             // Nobody reads what is sent to it, it tells: marked, and its chat
             // is not the first thing offered.
@@ -3066,6 +3160,36 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                         ></span>
                     }
                 })
+            };
+            // Silent on the radio, or ignored, which is silent by itself: marked,
+            // as the list does.
+            let marks = move || {
+                let (ignored, radio_muted) =
+                    known().map_or((false, false), |n| (n.ignored, n.muted && !n.ignored));
+                view! {
+                    {radio_muted
+                        .then(|| {
+                            view! {
+                                <span
+                                    class="mark"
+                                    title=move || t_string!(i18n, node_muted)
+                                    aria-label=move || t_string!(i18n, node_muted)
+                                    inner_html=RADIO_MUTED
+                                ></span>
+                            }
+                        })}
+                    {ignored
+                        .then(|| {
+                            view! {
+                                <span
+                                    class="mark ignored"
+                                    title=move || ignored_words(live, i18n)
+                                    aria-label=move || ignored_words(live, i18n)
+                                    inner_html=IGNORED
+                                ></span>
+                            }
+                        })}
+                }
             };
             // Where else there is to go with the node: from the chat, its page;
             // from its page, the chat. On the map its card has both already.
@@ -3084,10 +3208,11 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                     unmessagable(),
                     live.talks(node),
                     kind,
+                    can_favor(),
                 )
             });
             let action = move || {
-                let (page, local, unkept, unmessagable, talks, kind) = shape.get();
+                let (page, local, unkept, unmessagable, talks, kind, favorable) = shape.get();
                 // Its own node takes no messages from it: its settings instead.
                 let settings = (page == Page::Node && local).then(|| {
                     view! {
@@ -3186,6 +3311,15 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                         ></button>
                     }
                 });
+                // Ignoring it, on its page, of any radio; silencing the radio
+                // for it, of a Meshtastic one, the only that can.
+                let can_ignore = page == Page::Node && !local;
+                let can_favor = page == Page::Node && favorable;
+                let star = can_favor.then(|| view! { <MarkButton node mark=Mark::Favorite /> });
+                let ignore = can_ignore.then(|| view! { <MarkButton node mark=Mark::Ignored /> });
+                let can_mute_node = can_ignore && kind == Some(RadioKind::Meshtastic);
+                let mute_node =
+                    can_mute_node.then(|| view! { <MarkButton node mark=Mark::Muted /> });
                 // Silencing its conversation, from it; and forgetting it.
                 let mute = (page == Page::Chat).then(|| view! { <MuteButton peer /> });
                 let forget = (page == Page::Chat).then(|| {
@@ -3207,14 +3341,43 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                 let muting = (page == Page::Chat).then_some(peer);
                 let more = (can_remove || can_history || can_export.is_some() || muting.is_some())
                     .then(|| match muting {
-                        Some(mute) => view! { <HeadingMore can_history can_remove mute /> }.into_any(),
+                        Some(mute) => {
+                            view! { <HeadingMore can_history can_remove mute /> }.into_any()
+                        }
                         None => {
-                            view! { <HeadingMore can_history can_remove can_admin export=can_export /> }
-                                .into_any()
+                            let favor = can_favor.then_some(node);
+                            let ignore = can_ignore.then_some(node);
+                            let mute_node = can_mute_node.then_some(node);
+                            view! {
+                                <HeadingMore
+                                    can_history
+                                    can_remove
+                                    can_admin
+                                    export=can_export
+                                    favor
+                                    ignore
+                                    mute_node
+                                />
+                            }
+                            .into_any()
                         }
                     });
                 // The three dots last, against the edge, as menus go.
-                view! { {remove} {history} {export} {admin} {forget} {mute} {profile} {settings} {chat} {more} }
+                view! {
+                    {remove}
+                    {star}
+                    {mute_node}
+                    {ignore}
+                    {history}
+                    {export}
+                    {admin}
+                    {forget}
+                    {mute}
+                    {profile}
+                    {settings}
+                    {chat}
+                    {more}
+                }
             };
             // Back to where its page was opened from, on its page.
             let back = move || {
@@ -3254,6 +3417,7 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                     <h1>
                         <span class="title-text">{move || title(live, peer)}</span>
                         {star}
+                        {marks}
                         {muted}
                         {move || (live.page.get() == Page::Chat).then(|| view! { <SilencedMark peer /> })}
                     </h1>
@@ -3340,6 +3504,15 @@ fn HeadingMore(
     /// The node whose page to export from it, if any.
     #[prop(default = None)]
     export: Option<u32>,
+    /// The node to mark a favourite from it, or no longer, if any.
+    #[prop(default = None)]
+    favor: Option<u32>,
+    /// The node to ignore from it, or no longer, if any.
+    #[prop(default = None)]
+    ignore: Option<u32>,
+    /// The node to have the radio silent for from it, or no longer, if any.
+    #[prop(default = None)]
+    mute_node: Option<u32>,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
@@ -3406,6 +3579,32 @@ fn HeadingMore(
                                 </button>
                             }
                         })}
+                    {[(favor, Mark::Favorite), (mute_node, Mark::Muted), (ignore, Mark::Ignored)]
+                        .into_iter()
+                        .filter_map(|(node, mark)| node.map(|node| (node, mark)))
+                        .map(|(node, mark)| {
+                            view! {
+                                // Why it is held, in its tooltip: the menu
+                                // would grow too wide to show it.
+                                <button
+                                    role="menuitem"
+                                    disabled=move || mark.held(live, node)
+                                    title=move || mark.held_why(live, i18n, node)
+                                    on:click=move |_| {
+                                        open.set(false);
+                                        mark.toggle(live, node);
+                                    }
+                                >
+                                    <span
+                                        class="icon"
+                                        class:star-on=move || mark == Mark::Favorite && mark.on(live, node)
+                                        inner_html=mark.icon()
+                                    ></span>
+                                    {move || mark.action(live, i18n, node)}
+                                </button>
+                            }
+                        })
+                        .collect_view()}
                     {can_admin
                         .then(|| {
                             view! {

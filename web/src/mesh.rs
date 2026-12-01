@@ -508,12 +508,26 @@ const SORTED_BACK: &str =
     include_str!("../vendor/tabler-icons-3.51.0/icons/outline/chevron-up.svg");
 const MESSAGE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/message.svg");
 pub const STAR: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/star.svg");
+pub const IGNORED: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/ban.svg");
+pub const RADIO_MUTED: &str =
+    include_str!("../vendor/tabler-icons-3.51.0/icons/outline/volume-off.svg");
 pub const MESSAGE_OFF: &str =
     include_str!("../vendor/tabler-icons-3.51.0/icons/outline/message-off.svg");
 pub const PIN: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/map-pin.svg");
 const DATABASE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/database.svg");
 pub const PLUG: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/plug.svg");
 pub const BATTERY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/battery-2.svg");
+
+/// What a node being ignored means, as the selected radio does it: a
+/// Meshtastic radio drops what it sends; with any other, meshctl leaves its
+/// messages out.
+pub fn ignored_words(live: Live, i18n: I18nContext<Locale>) -> &'static str {
+    if is_meshtastic(live) {
+        t_string!(i18n, node_ignored)
+    } else {
+        t_string!(i18n, node_ignored_meshctl)
+    }
+}
 
 /// How many rows of nodes are drawn at a time.
 const PAGE: usize = 100;
@@ -638,6 +652,9 @@ fn NodeLine(node: Node, now: RwSignal<u32>) -> impl IntoView {
     });
     let role = node.role.clone();
     let favorite = node.favorite;
+    let ignored = node.ignored;
+    // One ignored is silent by itself: that mark says it.
+    let radio_muted = node.muted && !node.ignored;
     let placed = node.position.is_some();
     let unmessagable = node.unmessagable;
     // Not in the radio's list, as it said when last read in full: meshctl
@@ -667,7 +684,9 @@ fn NodeLine(node: Node, now: RwSignal<u32>) -> impl IntoView {
                     <span class="names">
                         <span class="name">
                             <span class="text">{name}</span>
-                            {favorite.then(|| view! { <span class="mark star" inner_html=STAR></span> })}
+                            {favorite.then(|| view! { <span class="mark star" title=move || t_string!(i18n, node_favorite_mark) aria-label=move || t_string!(i18n, node_favorite_mark) inner_html=STAR></span> })}
+                            {radio_muted.then(|| view! { <span class="mark" title=move || t_string!(i18n, node_muted) aria-label=move || t_string!(i18n, node_muted) inner_html=RADIO_MUTED></span> })}
+                            {ignored.then(|| view! { <span class="mark ignored" title=move || ignored_words(live, i18n) aria-label=move || ignored_words(live, i18n) inner_html=IGNORED></span> })}
                             {unmessagable.then(|| view! { <span class="mark" title=move || t_string!(i18n, node_unmessagable) inner_html=MESSAGE_OFF></span> })}
                             {kept.then(|| view! { <span class="mark kept" title=move || t_string!(i18n, node_kept) aria-label=move || t_string!(i18n, node_kept) inner_html=DATABASE></span> })}
                             // Where it is, always the last, to find it in the

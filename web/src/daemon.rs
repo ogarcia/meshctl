@@ -560,6 +560,26 @@ pub async fn set_favorite(radio: RadioId, node: u32, favorite: bool) -> Result<(
     answer(request.send().await).await.map(|_| ())
 }
 
+/// Ignores a node, or no longer.
+pub async fn set_ignored(radio: RadioId, node: u32, ignored: bool) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/nodes/{node}/ignored"
+    ))))
+    .json(&meshctl_api::NodeIgnored { ignored })
+    .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
+/// Has the radio stay silent as a node writes to it, or no longer.
+pub async fn set_node_muted(radio: RadioId, node: u32, muted: bool) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/nodes/{node}/muted"
+    ))))
+    .json(&meshctl_api::NodeMuted { muted })
+    .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// Has the radio forget a node, and with `everything`, meshctl all it kept
 /// of it besides; once the radio says it did.
 pub async fn remove_node(radio: RadioId, node: u32, how: Forget) -> Result<(), Failure> {

@@ -12,8 +12,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
     BatterySettings, Channel, Contact, DevicePosition, Error, ErrorCode, LinkState, MapMaxAge,
-    MapView, Node, NodeCheck, NodeFavorite, NodeLatest, NodeTelemetry, Radio, RadioId, RadioOrder,
-    RadioSettings, RadioShareLocation, Status,
+    MapView, Node, NodeCheck, NodeFavorite, NodeIgnored, NodeLatest, NodeMuted, NodeTelemetry,
+    Radio, RadioId, RadioOrder, RadioSettings, RadioShareLocation, Status,
 };
 use meshctl_core::radio::{AdminError, Mesh};
 use serde::Deserialize;
@@ -40,6 +40,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(checks))
         .routes(routes!(latest))
         .routes(routes!(favorite))
+        .routes(routes!(ignored))
+        .routes(routes!(muted))
         .routes(routes!(telemetry))
         .routes(routes!(export))
 }
@@ -640,7 +642,7 @@ async fn remove_node(
     match state.radios.remove_node(radio, num, how).await {
         Ok(Ok(Some(()))) => StatusCode::NO_CONTENT.into_response(),
         Ok(Ok(None) | Err(AdminError::UnknownNode)) => not_found(),
-        Ok(Err(AdminError::OwnNode | AdminError::NoPath)) => {
+        Ok(Err(AdminError::OwnNode | AdminError::NoPath | AdminError::Marked)) => {
             error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest)
         }
         Ok(Err(AdminError::NotConnected)) => {
@@ -827,7 +829,7 @@ async fn export(
         (status = 400, description = "That is neither a node id nor a number", body = Error),
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "There is no such radio, or it knows of no such node", body = Error),
-        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`; or, on Meshtastic, the node has a mark this one cannot go with: `node_marked`", body = Error),
         (status = 422, description = "A kind of radio that does not do this yet: `unsupported_kind`", body = Error),
         (status = 502, description = "The radio would not do it: `radio_refused`", body = Error),
         (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
@@ -841,9 +843,90 @@ async fn favorite(
     let Some(num) = node_num(&node) else {
         return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
     };
-    match state.radios.set_favorite(radio, num, change.favorite).await {
+    marked(state.radios.set_favorite(radio, num, change.favorite).await)
+}
+
+/// Ignored node
+///
+/// Ignores a node, or no longer. A Meshtastic radio drops whatever it sends,
+/// through the air or MQTT, and keeps it in its node list however long it
+/// goes unheard, so that the mark is not lost. A MeshCore radio knows of no
+/// such thing: meshctl keeps the mark and leaves its messages out, direct or
+/// in a channel, while the radio hears them and passes them on all the same.
+/// Nothing goes on the air. Every client hears of it as `node`.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/nodes/{node}/ignored",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = String, Path, description = "The node's id or number", example = "!90cda275"),
+    ),
+    request_body = NodeIgnored,
+    responses(
+        (status = 204, description = "Done"),
+        (status = 400, description = "That is neither a node id nor a number, or it is the radio's own", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or it knows of no such node", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`; or, on Meshtastic, the node has a mark this one cannot go with: `node_marked`", body = Error),
+        (status = 502, description = "The radio would not do it: `radio_refused`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn ignored(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, String)>,
+    Json(change): Json<NodeIgnored>,
+) -> Response {
+    let Some(num) = node_num(&node) else {
+        return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
+    };
+    marked(state.radios.set_ignored(radio, num, change.ignored).await)
+}
+
+/// Muted node
+///
+/// Has the radio stay silent as a node writes to it, its own buzzer and
+/// screen, or no longer: only Meshtastic radios do. What meshctl notifies of
+/// is silenced by conversation instead. Nothing goes on the air. Every
+/// client hears of it as `node`.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/nodes/{node}/muted",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = String, Path, description = "The node's id or number", example = "!90cda275"),
+    ),
+    request_body = NodeMuted,
+    responses(
+        (status = 204, description = "Done"),
+        (status = 400, description = "That is neither a node id nor a number, or it is the radio's own", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or it knows of no such node", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`; or, on Meshtastic, the node has a mark this one cannot go with: `node_marked`", body = Error),
+        (status = 422, description = "A MeshCore radio, which does not do this: `unsupported_kind`", body = Error),
+        (status = 502, description = "The radio would not do it: `radio_refused`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn muted(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, String)>,
+    Json(change): Json<NodeMuted>,
+) -> Response {
+    let Some(num) = node_num(&node) else {
+        return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
+    };
+    marked(state.radios.set_node_muted(radio, num, change.muted).await)
+}
+
+/// The answer to a node marked, or not, on the radio.
+fn marked(result: Result<Option<()>, AdminError>) -> Response {
+    match result {
         Ok(Some(())) => StatusCode::NO_CONTENT.into_response(),
         Ok(None) | Err(AdminError::UnknownNode) => not_found(),
+        Err(AdminError::Marked) => error(StatusCode::CONFLICT, ErrorCode::NodeMarked),
         Err(AdminError::OwnNode | AdminError::NoPath) => {
             error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest)
         }

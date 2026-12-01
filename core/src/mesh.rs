@@ -110,6 +110,13 @@ pub struct Node {
     pub advert_hops: Option<u32>,
     pub via_mqtt: bool,
     pub favorite: bool,
+    /// Whether nothing it sends is to be taken: on Meshtastic, the radio
+    /// drops it; on MeshCore, whose radios know of no such thing, meshctl
+    /// keeps the mark and leaves its messages out, direct or in a channel.
+    pub ignored: bool,
+    /// Whether the radio stays silent as it writes to it, its own buzzer or
+    /// screen: only on Meshtastic.
+    pub muted: bool,
     pub battery_level: Option<u32>,
     pub voltage: Option<f32>,
     /// How busy it hears the channel, as a percentage of the time.
@@ -139,6 +146,8 @@ impl Node {
             advert_hops: None,
             via_mqtt: false,
             favorite: false,
+            ignored: false,
+            muted: false,
             battery_level: None,
             voltage: None,
             channel_utilization: None,
@@ -982,6 +991,8 @@ impl MeshState {
         node.hops_away = info.hops_away;
         node.via_mqtt = info.via_mqtt;
         node.favorite = info.is_favorite;
+        node.ignored = info.is_ignored;
+        node.muted = info.is_muted;
         node.clone()
     }
 

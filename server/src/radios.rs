@@ -1352,7 +1352,8 @@ impl Radios {
                     state
                         .nodes
                         .values()
-                        .filter(|n| n.on_radio == Some(false) && !n.favorite)
+                        // Never one marked, which would lose the mark.
+                        .filter(|n| n.on_radio == Some(false) && !n.favorite && !n.ignored)
                         .filter(|n| n.last_heard.is_some_and(|at| i64::from(at) < before))
                         .map(|n| n.num)
                         .collect()
@@ -1865,7 +1866,9 @@ impl Radios {
         let failure = |error| match error {
             AdminError::NotConnected => LoginFailure::NotConnected,
             AdminError::NoAnswer => LoginFailure::NoAnswer,
-            AdminError::UnknownNode | AdminError::OwnNode => LoginFailure::NoLogin,
+            AdminError::UnknownNode | AdminError::OwnNode | AdminError::Marked => {
+                LoginFailure::NoLogin
+            }
             AdminError::Refused(why) if why == "WRONG_PASSWORD" => LoginFailure::WrongPassword,
             AdminError::Refused(why) if why == "NOT_FOUND" => LoginFailure::NotOnRadio,
             AdminError::Refused(why) => LoginFailure::Refused(why),
@@ -2016,7 +2019,9 @@ impl Radios {
             .await
             .map_err(|error| match error {
                 AdminError::NoAnswer | AdminError::NotConnected => LoginFailure::NotConnected,
-                AdminError::UnknownNode | AdminError::OwnNode => LoginFailure::NoLogin,
+                AdminError::UnknownNode | AdminError::OwnNode | AdminError::Marked => {
+                    LoginFailure::NoLogin
+                }
                 AdminError::Refused(why) if why == "NOT_FOUND" => LoginFailure::NotOnRadio,
                 AdminError::Refused(why) => LoginFailure::Refused(why),
                 AdminError::Unsupported | AdminError::NoPath => {
@@ -2337,7 +2342,9 @@ impl Radios {
             };
             let tag = asked.map_err(|error| match error {
                 AdminError::NoPath => AskFailure::NoPath,
-                AdminError::UnknownNode | AdminError::OwnNode => AskFailure::InvalidNode,
+                AdminError::UnknownNode | AdminError::OwnNode | AdminError::Marked => {
+                    AskFailure::InvalidNode
+                }
                 AdminError::Unsupported => AskFailure::Unsupported,
                 AdminError::NotConnected | AdminError::NoAnswer | AdminError::Refused(_) => {
                     AskFailure::NotConnected
@@ -2497,6 +2504,37 @@ impl Radios {
             return Ok(None);
         };
         mesh.set_favorite(num, favorite).await?;
+        Ok(Some(()))
+    }
+
+    /// Ignores a node of a radio, or no longer; `None` if there is no such
+    /// radio. Every client hears of it as the node changes.
+    pub async fn set_ignored(
+        &self,
+        id: RadioId,
+        num: u32,
+        ignored: bool,
+    ) -> Result<Option<()>, AdminError> {
+        let Some(mesh) = self.mesh(id) else {
+            return Ok(None);
+        };
+        mesh.set_ignored(num, ignored).await?;
+        Ok(Some(()))
+    }
+
+    /// Has a radio stay silent as a node writes to it, or no longer; `None`
+    /// if there is no such radio. Every client hears of it as the node
+    /// changes.
+    pub async fn set_node_muted(
+        &self,
+        id: RadioId,
+        num: u32,
+        muted: bool,
+    ) -> Result<Option<()>, AdminError> {
+        let Some(mesh) = self.mesh(id) else {
+            return Ok(None);
+        };
+        mesh.set_muted(num, muted).await?;
         Ok(Some(()))
     }
 
@@ -5075,7 +5113,9 @@ fn node_admin_failure(error: AdminError) -> SettingsFailure {
         AdminError::NotConnected => SettingsFailure::NotConnected,
         AdminError::Unsupported => SettingsFailure::Unsupported,
         AdminError::UnknownNode | AdminError::NoPath => SettingsFailure::UnknownNode,
-        AdminError::OwnNode => SettingsFailure::Invalid("the radio's own node".into()),
+        AdminError::OwnNode | AdminError::Marked => {
+            SettingsFailure::Invalid("the radio's own node".into())
+        }
         AdminError::NoAnswer => SettingsFailure::NoAnswer,
         AdminError::Refused(reason) => match reason.as_str() {
             "ADMIN_PUBLIC_KEY_UNAUTHORIZED" | "NOT_AUTHORIZED" => SettingsFailure::NotAdmin,
@@ -5092,7 +5132,7 @@ fn admin_failure(error: AdminError) -> SettingsFailure {
         AdminError::NoAnswer => SettingsFailure::NoAnswer,
         AdminError::Unsupported => SettingsFailure::Unsupported,
         // Settings name no node.
-        AdminError::UnknownNode | AdminError::OwnNode | AdminError::NoPath => {
+        AdminError::UnknownNode | AdminError::OwnNode | AdminError::NoPath | AdminError::Marked => {
             SettingsFailure::NotConnected
         }
         // Settings are not acknowledged, but read back.
@@ -5805,6 +5845,8 @@ mod tests {
                 advert_hops: None,
                 via_mqtt: false,
                 favorite: false,
+                ignored: false,
+                muted: false,
                 battery_level: None,
                 voltage: None,
                 channel_utilization: None,
@@ -5897,6 +5939,8 @@ mod tests {
             advert_hops: None,
             via_mqtt: false,
             favorite: false,
+            ignored: false,
+            muted: false,
             battery_level: None,
             voltage: None,
             channel_utilization: None,
@@ -5941,6 +5985,8 @@ mod tests {
             advert_hops: None,
             via_mqtt: false,
             favorite: false,
+            ignored: false,
+            muted: false,
             battery_level: None,
             voltage: None,
             channel_utilization: None,

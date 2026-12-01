@@ -46,8 +46,9 @@ pub fn Sweep(open: RwSignal<bool>, shown: Memo<Vec<u32>>) -> impl IntoView {
     let swept = RwSignal::new(None::<Swept>);
     // Closed as the list goes: not open again by itself when it is back.
     on_cleanup(move || open.set(false));
-    // Those the list shows and are old enough, never a favourite: by their
-    // numbers, and whether the radio has each.
+    // Those the list shows and are old enough, never a favourite nor one
+    // ignored, which would lose the mark: by their numbers, and whether the
+    // radio has each.
     let picked = Memo::new(move |_| {
         let since = live.now.get().saturating_sub(age.get());
         shown.with(|shown| {
@@ -55,7 +56,7 @@ pub fn Sweep(open: RwSignal<bool>, shown: Memo<Vec<u32>>) -> impl IntoView {
                 shown
                     .iter()
                     .filter_map(|num| nodes.get(num))
-                    .filter(|node| !node.favorite)
+                    .filter(|node| !node.favorite && !node.ignored)
                     .filter(|node| node.last_heard.is_none_or(|at| at < since))
                     .map(|node| (node.num, node.on_radio != Some(false)))
                     .collect::<Vec<_>>()

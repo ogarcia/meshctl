@@ -922,19 +922,10 @@
       .topbar h1 .mark svg { width: 15px; height: 15px; }
       .topbar h1 .mark.star { color: var(--mc-primary); }
       .topbar h1 .mark.star svg { fill: currentColor; }
-      /* The star as a button: an outline to mark it, filled once marked. */
-      .topbar h1 .favorite {
-        display: flex;
-        padding: 2px;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--mc-muted);
-      }
-      .topbar h1 .favorite svg { width: 16px; height: 16px; }
-      .topbar h1 .favorite:hover { color: var(--mc-primary); }
-      .topbar h1 .favorite.on { color: var(--mc-primary); }
-      .topbar h1 .favorite.on svg { fill: currentColor; }
+      .topbar h1 .mark.ignored { color: var(--mc-danger); }
+      /* The star among the actions: an outline to mark it, filled once marked. */
+      .topbar .actions .favorite.on { color: var(--mc-primary); }
+      .topbar .actions .favorite.on svg { fill: currentColor; }
       .topbar .actions .with-icon { display: inline-flex; align-items: center; gap: 6px; }
       .topbar .actions .with-icon .icon { display: flex; color: var(--mc-muted); }
       .topbar .actions .primary.with-icon .icon { color: inherit; }
@@ -1652,6 +1643,7 @@
       .nodes-table .mark svg { width: 14px; height: 14px; }
       .nodes-table .mark.star { color: var(--mc-primary); }
       .nodes-table .mark.star svg { fill: currentColor; }
+      .nodes-table .mark.ignored { color: var(--mc-danger); }
       .power { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
       .power .icon { display: flex; color: var(--mc-muted); }
       .power svg { width: 16px; height: 16px; }
@@ -5277,6 +5269,8 @@
       .actions .heading-menu { min-width: 0; }
       .heading-menu button:disabled { opacity: 0.5; cursor: default; }
       .heading-menu .icon { display: flex; color: var(--mc-muted); }
+      /* A favourite's star, filled as it is beside its name. */
+      .heading-menu .icon.star-on svg { color: var(--mc-primary); fill: currentColor; }
       .heading-menu svg { width: 18px; height: 18px; }
       .heading-menu .danger-item, .heading-menu .danger-item .icon { color: var(--mc-danger); }
       /*

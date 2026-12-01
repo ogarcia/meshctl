@@ -67,6 +67,8 @@ pub fn node(node: &mesh::Node) -> api::Node {
         advert_hops: node.advert_hops,
         via_mqtt: node.via_mqtt,
         favorite: node.favorite,
+        ignored: node.ignored,
+        muted: node.muted,
         battery_level: node.battery_level,
         voltage: node.voltage,
         channel_utilization: node.channel_utilization,

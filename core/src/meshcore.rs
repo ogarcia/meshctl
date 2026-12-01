@@ -684,10 +684,12 @@ fn last_heard(contact: &Contact) -> Option<u32> {
 }
 
 /// A contact taken for its node, in place of what was known of it, but for
-/// what meshctl alone knows: how far its adverts are heard from. As kept.
+/// what meshctl alone knows: how far its adverts are heard from, and whether
+/// it is ignored. As kept.
 fn put_contact(state: &mut MeshState, mut node: Node) -> Node {
     if let Some(known) = state.nodes.get(&node.num) {
         node.advert_hops = node.advert_hops.or(known.advert_hops);
+        node.ignored = known.ignored;
     }
     state.nodes.insert(node.num, node.clone());
     node
@@ -735,6 +737,9 @@ fn node_from(contact: &Contact) -> Node {
         advert_hops: None,
         via_mqtt: false,
         favorite: contact.flags & 1 != 0,
+        // Kept by meshctl alone, see `put_contact`.
+        ignored: false,
+        muted: false,
         battery_level: None,
         voltage: None,
         channel_utilization: None,
@@ -1656,6 +1661,27 @@ impl Mesh {
         self.update(|state| match state.nodes.get_mut(&num) {
             Some(node) => {
                 node.favorite = favorite;
+                vec![Event::Node(node.clone())]
+            }
+            None => Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// Ignores a node, or no longer, which a MeshCore radio does not know
+    /// how to: meshctl keeps the mark, whether the radio has the contact or
+    /// not, and leaves out what it says, direct or in a channel. The radio
+    /// hears it and passes it on all the same.
+    pub(crate) fn meshcore_ignore(&self, num: u32, ignored: bool) -> Result<(), AdminError> {
+        if self.read(|state| state.local.as_ref().map(|l| l.num)) == Some(num) {
+            return Err(AdminError::OwnNode);
+        }
+        if !self.read(|state| state.nodes.contains_key(&num)) {
+            return Err(AdminError::UnknownNode);
+        }
+        self.update(|state| match state.nodes.get_mut(&num) {
+            Some(node) => {
+                node.ignored = ignored;
                 vec![Event::Node(node.clone())]
             }
             None => Vec::new(),
@@ -2708,6 +2734,10 @@ fn direct(state: &mut MeshState, message: &ContactMessage) -> Vec<Event> {
             node.snr = message.snr;
         }
         events.push(Event::Node(node.clone()));
+        // Heard, but what it says is not wanted.
+        if node.ignored {
+            return events;
+        }
     }
     events.push(Event::Message(TextMessage {
         packet_id: message_id(&message.prefix, message.timestamp, &message.text),
@@ -2750,6 +2780,10 @@ fn channel(state: &mut MeshState, message: &ChannelMessage) -> Vec<Event> {
             }
         })
         .unwrap_or(0);
+    // From one ignored, as far as its name tells: left out.
+    if state.nodes.get(&from).is_some_and(|n| n.ignored) {
+        return Vec::new();
+    }
     vec![Event::Message(TextMessage {
         packet_id: message_id(&[message.channel], message.timestamp, &message.text),
         from,
@@ -2993,6 +3027,29 @@ mod tests {
         assert_eq!(message.to, BROADCAST);
         assert_eq!(message.channel, 1);
         assert_eq!(message.hops_away, Some(3));
+    }
+
+    #[test]
+    fn one_ignored_says_nothing_but_is_heard_and_stays_so() {
+        let mut state = MeshState::default();
+        let mut faro = node_from(&contact(0x50, "Faro", 1));
+        faro.ignored = true;
+        state.nodes.insert(faro.num, faro);
+        assert!(channel(&mut state, &channel_message("Faro: buenas")).is_empty());
+        let message = ContactMessage {
+            prefix: [0x50, 0, 0, 0, 0, 0],
+            path_len: NO_PATH,
+            text_type: 0,
+            timestamp: 42,
+            text: "hola".into(),
+            snr: Some(6.0),
+            author: None,
+        };
+        let events = direct(&mut state, &message);
+        assert!(matches!(events.as_slice(), [Event::Node(_)]));
+        // Read again from the radio, which knows nothing of it: still so.
+        let again = put_contact(&mut state, node_from(&contact(0x50, "Faro", 1)));
+        assert!(again.ignored);
     }
 
     #[test]
