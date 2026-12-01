@@ -668,6 +668,19 @@ impl Live {
 
     pub fn select(self, radio: RadioId) {
         daemon::set_last_radio(radio);
+        // The one left keeps its unread as its conversations had them, not
+        // as the daemon said last, before they were read or came: what its
+        // button shows until the radios are read again.
+        if let Some(left) = self.selected.get_untracked().filter(|&id| id != radio) {
+            let unread = self
+                .conversations
+                .with_untracked(|c| c.iter().filter(|c| !c.muted).map(|c| c.unread).sum());
+            self.radios.update(|radios| {
+                if let Some(r) = radios.iter_mut().flatten().find(|r| r.id == left) {
+                    r.unread = unread;
+                }
+            });
+        }
         self.back.set(Vec::new());
         // What there is of the last one goes: nothing of it is shown as the
         // new one's while that is read.
@@ -715,9 +728,10 @@ impl Live {
     }
 
     /// How many messages a radio has unread: the selected one's as its
-    /// conversations say now, any other's as the daemon said last.
+    /// conversations say now, once they are its own, read; any other's, and
+    /// it until then, as the daemon said last.
     pub fn unread(self, id: RadioId) -> u32 {
-        if self.selected.get() == Some(id) {
+        if self.selected.get() == Some(id) && self.loaded.get() == Some(id) {
             self.conversations
                 .with(|c| c.iter().filter(|c| !c.muted).map(|c| c.unread).sum())
         } else {
