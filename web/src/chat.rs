@@ -39,7 +39,7 @@ const UNHEARD: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/
 /// heard passing it on before it is taken as gone nowhere.
 const UNHEARD_AFTER: u32 = 30;
 
-/// The longest text the daemon takes, in bytes.
+/// The longest text the daemon takes, in bytes: a Meshtastic radio's.
 const MAX_TEXT_BYTES: usize = 200;
 
 /// How many emojis a reaction offers at once, before the rest.
@@ -52,20 +52,20 @@ const REACTIONS_SHOWN: usize = 4;
 /// eight.
 const FREQUENT_SHOWN: usize = 32;
 
-/// From how many bytes a message is near what it takes, and its field says
-/// so.
-const NEAR_TEXT_BYTES: usize = MAX_TEXT_BYTES - 20;
+/// How many bytes before the end of what a message takes it is near it,
+/// and its field says so.
+const NEAR_TEXT_BYTES: usize = 20;
 
-/// A text split where it nears what a message takes and where it goes
-/// past, in bytes, each at a character: what is well within, what is near
-/// the end, and what does not fit.
-fn past_limit(text: &str) -> (String, String, String) {
+/// A text split where it nears what a message takes, `most` bytes, and
+/// where it goes past, each at a character: what is well within, what is
+/// near the end, and what does not fit.
+fn past_limit(text: &str, most: usize) -> (String, String, String) {
     let at = |limit: usize| {
         text.char_indices()
             .find(|(at, c)| at + c.len_utf8() > limit)
             .map_or(text.len(), |(at, _)| at)
     };
-    let (near, over) = (at(NEAR_TEXT_BYTES), at(MAX_TEXT_BYTES));
+    let (near, over) = (at(most.saturating_sub(NEAR_TEXT_BYTES)), at(most));
     (
         text[..near].to_owned(),
         text[near..over].to_owned(),
@@ -2333,6 +2333,19 @@ fn ReactionPicker(pick: Callback<String>) -> impl IntoView {
     }
 }
 
+/// The radio's own name, as a MeshCore one writes it in front of what it
+/// says on a channel.
+fn own_name(live: Live) -> String {
+    let me = live
+        .status
+        .with(|s| s.as_ref().and_then(|s| s.local.as_ref()).map(|l| l.num));
+    me.and_then(|me| {
+        live.nodes
+            .with(|nodes| nodes.get(&me).and_then(|n| n.long_name.clone()))
+    })
+    .unwrap_or_default()
+}
+
 #[component]
 fn Composer(peer: Peer) -> impl IntoView {
     let i18n = use_i18n();
@@ -2342,7 +2355,35 @@ fn Composer(peer: Peer) -> impl IntoView {
     let error = RwSignal::new(None::<Failure>);
     let busy = RwSignal::new(false);
     let bytes = move || text.with(String::len);
-    let over = move || bytes() > MAX_TEXT_BYTES;
+    // As long as the radio sends whole: a MeshCore one's shorter, and on a
+    // channel shorter by its name, which it writes in front; a reply in a
+    // group, a channel or a room, shorter by whom it answers, `@[name]: `.
+    let most = Memo::new(move |_| {
+        if live.selected_kind() != Some(RadioKind::Meshcore) {
+            return MAX_TEXT_BYTES;
+        }
+        let on_channel = matches!(peer, Peer::Channel { .. });
+        let name = on_channel.then(|| own_name(live));
+        let to_room = match peer {
+            Peer::Node { node } => live.nodes.with(|nodes| {
+                nodes
+                    .get(&node)
+                    .is_some_and(|n| n.role.as_deref() == Some("ROOM"))
+            }),
+            Peer::Channel { .. } => false,
+        };
+        let named = thread
+            .replying
+            .get()
+            .filter(|_| on_channel || to_room)
+            .and_then(|to| {
+                live.thread
+                    .with(|t| t.iter().find(|m| m.packet_id == to).cloned())
+            })
+            .map_or(0, |answered| author_of(live, &answered).len() + 5);
+        meshctl_api::meshcore_text_bytes(name.as_deref()).saturating_sub(named)
+    });
+    let over = move || bytes() > most.get();
     let connected = move || {
         live.status
             .with(|s| s.as_ref().is_some_and(|s| s.link == LinkState::Ready))
@@ -2371,10 +2412,7 @@ fn Composer(peer: Peer) -> impl IntoView {
         });
     };
     let can_send = move || {
-        writable()
-            && !busy.get()
-            && !text.with(|t| t.trim().is_empty())
-            && bytes() <= MAX_TEXT_BYTES
+        writable() && !busy.get() && !text.with(|t| t.trim().is_empty()) && bytes() <= most.get()
     };
 
     // As tall as what is written, wrapped even where it has no spaces, up to
@@ -2713,7 +2751,7 @@ fn Composer(peer: Peer) -> impl IntoView {
             >
                 <div class="backdrop" node_ref=backdrop aria-hidden="true">
                     {move || {
-                        let (fits, near, over) = text.with(|t| past_limit(t));
+                        let (fits, near, over) = text.with(|t| past_limit(t, most.get()));
                         view! {
                             {fits}
                             <mark class="near">{near}</mark>
@@ -2791,8 +2829,8 @@ fn Composer(peer: Peer) -> impl IntoView {
                 </div>
             </Show>
             <span class=move || {
-                if bytes() > MAX_TEXT_BYTES { "count over" } else { "count dim" }
-            }>{move || format!("{}/{MAX_TEXT_BYTES}", bytes())}</span>
+                if over() { "count over" } else { "count dim" }
+            }>{move || format!("{}/{}", bytes(), most.get())}</span>
             // Its icon, and its word where there is room: sending anyway, to a
             // node that takes no messages, plain and not in the accent.
             <button
@@ -2851,29 +2889,24 @@ mod tests {
 
     #[test]
     fn what_nears_and_goes_past_a_message_splits_at_a_character() {
-        let fits = "a".repeat(NEAR_TEXT_BYTES);
-        assert_eq!(
-            past_limit(&fits),
-            (fits.clone(), String::new(), String::new())
-        );
-        let near = "a".repeat(MAX_TEXT_BYTES);
-        assert_eq!(
-            past_limit(&near),
-            (
-                fits.clone(),
-                "a".repeat(MAX_TEXT_BYTES - NEAR_TEXT_BYTES),
-                String::new()
-            )
-        );
-        let over = format!("{}ñb", "a".repeat(MAX_TEXT_BYTES - 1));
-        // The ñ takes two bytes, one past: it goes, whole.
-        assert_eq!(
-            past_limit(&over),
-            (
-                fits,
-                "a".repeat(MAX_TEXT_BYTES - NEAR_TEXT_BYTES - 1),
-                "ñb".to_owned()
-            )
-        );
+        // As long as a Meshtastic radio sends, and a MeshCore one, shorter.
+        for most in [MAX_TEXT_BYTES, meshctl_api::MESHCORE_TEXT_BYTES] {
+            let fits = "a".repeat(most - NEAR_TEXT_BYTES);
+            assert_eq!(
+                past_limit(&fits, most),
+                (fits.clone(), String::new(), String::new())
+            );
+            let near = "a".repeat(most);
+            assert_eq!(
+                past_limit(&near, most),
+                (fits.clone(), "a".repeat(NEAR_TEXT_BYTES), String::new())
+            );
+            let over = format!("{}ñb", "a".repeat(most - 1));
+            // The ñ takes two bytes, one past: it goes, whole.
+            assert_eq!(
+                past_limit(&over, most),
+                (fits, "a".repeat(NEAR_TEXT_BYTES - 1), "ñb".to_owned())
+            );
+        }
     }
 }

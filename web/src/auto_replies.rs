@@ -871,13 +871,32 @@ fn ReplyEditor(id: Option<AutoReplyId>, ping: bool) -> impl IntoView {
         );
         let bytes = shown.len();
         let blank = shown.is_empty();
-        let over = bytes > MAX_TEXT_BYTES;
+        // On a MeshCore radio, shorter: what is past it is cut as it goes.
+        let meshcore = draft.with(|d| {
+            d.places.iter().any(|p| {
+                let (AutoReplyPlace::Directs { radio }
+                | AutoReplyPlace::Node { radio, .. }
+                | AutoReplyPlace::Channel { radio, .. }) = p;
+                live.radios.with(|radios| {
+                    radios
+                        .iter()
+                        .flatten()
+                        .any(|r| r.id == *radio && r.kind == RadioKind::Meshcore)
+                })
+            })
+        });
+        let most = if meshcore {
+            meshctl_api::MESHCORE_TEXT_BYTES
+        } else {
+            MAX_TEXT_BYTES
+        };
+        let over = bytes > most;
         view! {
             <span class="reply-preview" class:gone=blank>
                 <span class="dim">{t!(i18n, reply_preview)}</span>
                 <span class="bubble">{shown}</span>
                 <span class="count mono" class:over=over>
-                    {format!("{bytes}/{MAX_TEXT_BYTES}")}
+                    {format!("{bytes}/{most}")}
                 </span>
             </span>
             <span class="error" class:gone=!over>{t!(i18n, reply_over)}</span>

@@ -102,9 +102,9 @@ pub fn signed(text: String, sign: bool) -> String {
     }
 }
 
-/// A text cut to what a message takes, on a character.
-pub fn fit(mut text: String) -> String {
-    let mut end = text.len().min(MAX_TEXT_BYTES);
+/// A text cut to so many bytes, what a message takes, on a character.
+pub fn fit(mut text: String, most: usize) -> String {
+    let mut end = text.len().min(most);
     while !text.is_char_boundary(end) {
         end -= 1;
     }
@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(render("{NOPE} {HOPS", &told), "{NOPE} {HOPS");
         assert_eq!(render("hops: {HOPS}", &Told::default()), "hops:");
         // Cut to what a message takes, on a character.
-        let long = fit("ñ".repeat(150));
+        let long = fit("ñ".repeat(150), MAX_TEXT_BYTES);
         assert!(long.len() <= MAX_TEXT_BYTES && long.chars().all(|c| c == 'ñ'));
     }
 

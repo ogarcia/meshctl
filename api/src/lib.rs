@@ -8,6 +8,20 @@
 //! Nothing here is text for people. Errors, states, roles and models travel as
 //! codes, and each client puts them in its own words and language.
 
+/// The longest text a MeshCore radio sends, in bytes: ten of its cipher's
+/// blocks, as its firmware has it (`MAX_TEXT_LEN`). Shorter than Meshtastic's.
+pub const MESHCORE_TEXT_BYTES: usize = 160;
+
+/// The longest text a MeshCore radio sends where it goes: to a node, all of
+/// [`MESHCORE_TEXT_BYTES`]; on a channel, what its name and a `": "` before
+/// it leave, as the radio writes them in front, cutting what does not fit.
+pub fn meshcore_text_bytes(channel_sender: Option<&str>) -> usize {
+    match channel_sender {
+        Some(name) => MESHCORE_TEXT_BYTES.saturating_sub(name.len() + 2),
+        None => MESHCORE_TEXT_BYTES,
+    }
+}
+
 pub mod auto_replies;
 pub mod events;
 pub mod mark;
@@ -61,8 +75,10 @@ pub enum ErrorCode {
     UnsupportedKind,
     /// The radio is not connected, so nothing can be sent through it now.
     RadioNotConnected,
-    /// A message needs some text, of up to 200 bytes, and either a channel the
-    /// radio has or a node, not both.
+    /// A message needs some text, no longer than the radio sends whole (200
+    /// bytes on Meshtastic, 160 on MeshCore, and on a MeshCore channel less
+    /// its name and a `": "`), and either a channel the radio has or a node,
+    /// not both.
     InvalidMessage,
     /// Not a node that can be traced or asked: everyone, or the radio itself.
     InvalidNode,
@@ -1910,7 +1926,10 @@ pub struct RouteHop {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NewMessage {
-    /// Up to 200 bytes of it.
+    /// As long as the radio sends whole: up to 200 bytes on Meshtastic; on
+    /// MeshCore up to 160, and on a channel 160 less the radio's name and a
+    /// `": "`, which it writes in front; a reply in a group, less `@[name]: `
+    /// too, whom it answers.
     #[cfg_attr(feature = "openapi", schema(example = "hola"))]
     pub text: String,
     /// The channel's slot, for a channel message.

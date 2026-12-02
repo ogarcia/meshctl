@@ -1419,6 +1419,26 @@ impl Radios {
         self.lock().get(&id).map(|running| running.protocol)
     }
 
+    /// The longest text a radio sends whole, in bytes, to a node or on a
+    /// channel: a MeshCore one's shorter, and on a channel shorter still by
+    /// its name and a `": "`, which it writes in front.
+    pub fn text_bytes(&self, id: RadioId, on_channel: bool) -> usize {
+        if self.protocol(id) != Some(Protocol::Meshcore) {
+            return meshctl_core::radio::MAX_TEXT_BYTES;
+        }
+        let name = on_channel.then(|| {
+            self.mesh(id)
+                .and_then(|mesh| {
+                    mesh.read(|state| {
+                        let me = state.local.as_ref()?.num;
+                        Some(state.nodes.get(&me)?.user.as_ref()?.long_name.clone())
+                    })
+                })
+                .unwrap_or_default()
+        });
+        meshctl_api::meshcore_text_bytes(name.as_deref())
+    }
+
     /// How a radio's link is doing; [`LinkState::Disabled`] for one that is
     /// not meant to be connected, or not running at all.
     pub fn link(&self, id: RadioId) -> LinkState {
@@ -1610,6 +1630,11 @@ impl Radios {
                 wire = format!("@[{sender}]: {}", message.text);
             }
             region_of_reply = target.scope.filter(|s| s != "?");
+        }
+        // No longer than the radio sends whole: a MeshCore one's, on a
+        // channel, after its name, which it writes in front.
+        if wire.len() > self.text_bytes(id, to == mesh::BROADCAST) {
+            return Err(SendFailure::Invalid);
         }
         let message = NewMessage {
             scope: message.scope.clone().or(region_of_reply),

@@ -72,6 +72,20 @@ const CONTACTS_SETTLE: Duration = Duration::from_secs(2);
 /// What the radio's path length says for a path it does not know.
 const NO_PATH: u8 = 0xff;
 
+/// The longest text a MeshCore radio sends, in bytes: ten of its cipher's
+/// blocks, as its firmware has it (`MAX_TEXT_LEN`). Shorter than Meshtastic's.
+pub const MAX_TEXT_BYTES: usize = 160;
+
+/// The longest text a MeshCore radio sends where it goes: to a node, all of
+/// [`MAX_TEXT_BYTES`]; on a channel, what its name and a `": "` before
+/// it leave, as the radio writes them in front, cutting what does not fit.
+pub fn text_bytes(channel_sender: Option<&str>) -> usize {
+    match channel_sender {
+        Some(name) => MAX_TEXT_BYTES.saturating_sub(name.len() + 2),
+        None => MAX_TEXT_BYTES,
+    }
+}
+
 /// How far behind its clock may be before it is set: a little drift is
 /// not worth writing to the radio for.
 const CLOCK_SLACK: u32 = 60;
@@ -781,6 +795,15 @@ fn hops(path_len: u8) -> Option<u32> {
     (path_len != NO_PATH).then_some(u32::from(path_len & 0x3f))
 }
 
+/// The radio's own name, as it writes it before what it says on a channel.
+fn own_name(mesh: &Mesh) -> String {
+    mesh.read(|state| {
+        let me = state.local.as_ref()?.num;
+        Some(state.nodes.get(&me)?.user.as_ref()?.long_name.clone())
+    })
+    .unwrap_or_default()
+}
+
 /// A contact's path out: its length byte, and its hashes.
 type Path = (u8, Vec<u8>);
 
@@ -1292,6 +1315,11 @@ impl Session {
     }
 
     async fn send_now(&self, mesh: &Mesh, outgoing: &OutgoingText) -> Result<Sent, SendError> {
+        // No longer than the radio sends whole: on a channel, after its name.
+        let name = (outgoing.to == BROADCAST).then(|| own_name(mesh));
+        if outgoing.text.len() > text_bytes(name.as_deref()) {
+            return Err(SendError::BadText);
+        }
         let stamp = outgoing.sent_at.unwrap_or_else(now);
         if outgoing.to == BROADCAST {
             let channel = u8::try_from(outgoing.channel).map_err(|_| SendError::Refused)?;
@@ -3057,6 +3085,15 @@ mod tests {
         let mut far = contact(1, "Lejos", 1);
         far.path_len = 0xc3u8.cast_signed();
         assert_eq!(node_from(&far).hops_away, Some(3));
+    }
+
+    #[test]
+    fn a_text_is_as_long_as_the_firmware_sends_it() {
+        assert_eq!(text_bytes(None), 160);
+        // On a channel, after the radio's name and ": ", in bytes.
+        assert_eq!(text_bytes(Some("Arbitrary")), 149);
+        assert_eq!(text_bytes(Some("Óscar")), 152);
+        assert_eq!(text_bytes(Some(&"x".repeat(200))), 0);
     }
 
     #[test]

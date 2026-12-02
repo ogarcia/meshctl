@@ -21,6 +21,7 @@ use meshctl_api::{
     RadioId,
 };
 use meshctl_core::mesh::{self, LinkState};
+use meshctl_core::radio::Protocol;
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
@@ -406,10 +407,21 @@ async fn answer(radios: &Radios, radio: RadioId, reply: &AutoReply, message: &Me
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
         return;
     };
-    let text = fit(signed(
-        render(text, &told(radios, radio, message)),
-        settings.sign,
-    ));
+    // As long as the radio sends whole; on a MeshCore channel, after whom
+    // it answers too, `@[name]: `, as a reply there goes.
+    let named = match (&message.sender_name, channel) {
+        (Some(name), Some(_)) if radios.protocol(radio) == Some(Protocol::Meshcore) => {
+            name.len() + 5
+        }
+        _ => 0,
+    };
+    let most = radios
+        .text_bytes(radio, channel.is_some())
+        .saturating_sub(named);
+    let text = fit(
+        signed(render(text, &told(radios, radio, message)), settings.sign),
+        most,
+    );
     if text.is_empty() {
         return;
     }
