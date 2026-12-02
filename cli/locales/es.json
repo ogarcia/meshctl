@@ -91,7 +91,7 @@
   "error.unauthorized": "falta el token de acceso o no es el bueno (--token, o MESHCTL_TOKEN)",
   "error.not_found": "no existe",
   "error.radio_not_connected": "la radio no está conectada",
-  "error.invalid_message": "un mensaje necesita algo de texto, de hasta 200 bytes",
+  "error.invalid_message": "un mensaje necesita algo de texto, no más largo de lo que envía la radio: 200 bytes en Meshtastic, 160 en MeshCore, menos su nombre en un canal",
   "error.invalid_node": "no es un nodo al que se pueda preguntar: todos, o la propia radio",
   "error.invalid_channel": "la radio no tiene ese canal, o está desactivado",
   "error.unsupported_kind": "esta radio no puede hacer eso",
