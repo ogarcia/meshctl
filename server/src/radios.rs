@@ -1205,6 +1205,9 @@ pub enum Forgetting {
     Meshctl,
 }
 
+/// A turn to change something, one change after another.
+type Turn = Arc<tokio::sync::Mutex<()>>;
+
 #[derive(Clone)]
 pub struct Radios {
     pub(crate) store: Store,
@@ -1228,6 +1231,10 @@ pub struct Radios {
     /// What other nodes answered each radio of their settings, asked as
     /// their admin. In memory only, secrets and all, as the radio's own.
     remote: Arc<Mutex<HashMap<(RadioId, u32), meshctl_core::mesh::Settings>>>,
+    /// Held while a radio's channels, or another node's, are moved or one is
+    /// taken off, from reading them to sending them: another move, read from
+    /// before this one is sent, would put back what it moved.
+    channel_moves: Arc<Mutex<HashMap<(RadioId, Whose), Turn>>>,
     /// The nodes asked for their status message that said nothing of it:
     /// not asked again, which takes a minute over the mesh each time.
     statusless: Arc<Mutex<std::collections::HashSet<(RadioId, u32)>>>,
@@ -1261,6 +1268,7 @@ impl Radios {
             login_failed: Arc::default(),
             busy: Arc::default(),
             remote: Arc::default(),
+            channel_moves: Arc::default(),
             statusless: Arc::default(),
             host: Arc::default(),
             viewing: Arc::default(),
@@ -2951,6 +2959,19 @@ impl Radios {
         Ok(SettingsApplied { reboots: false })
     }
 
+    /// The turn to move the channels of a radio, or of another node: one
+    /// move after another, each from the slots as the last left them.
+    async fn channel_turn(&self, id: RadioId, whose: Whose) -> tokio::sync::OwnedMutexGuard<()> {
+        let turn = Arc::clone(
+            self.channel_moves
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .entry((id, whose))
+                .or_default(),
+        );
+        turn.lock_owned().await
+    }
+
     /// Puts a radio's channels in another order: every one it has, by its
     /// slot now.
     pub async fn reorder_channels(
@@ -2959,6 +2980,7 @@ impl Radios {
         whose: Whose,
         order: &[u32],
     ) -> Result<SettingsApplied, SettingsFailure> {
+        let _turn = self.channel_turn(id, whose).await;
         let have = self
             .with_settings(id, whose, &CHANNEL_PARTS, false, |settings| {
                 crate::channels::slots(settings).len()
@@ -2979,6 +3001,7 @@ impl Radios {
         index: u32,
         forget: bool,
     ) -> Result<SettingsApplied, SettingsFailure> {
+        let _turn = self.channel_turn(id, whose).await;
         let have: Vec<u32> = self
             .with_settings(id, whose, &CHANNEL_PARTS, false, |settings| {
                 crate::channels::slots(settings)
@@ -5108,7 +5131,7 @@ fn meshcore_failure(error: AdminError) -> SettingsFailure {
 
 /// Whose settings: the radio's own, or another node's, read and changed
 /// over the mesh as its admin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Whose {
     Radio,
     Node(u32),

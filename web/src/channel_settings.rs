@@ -113,9 +113,15 @@ pub fn ChannelsTab(loaded: RwSignal<Option<NodeSettings>>, notice: Notice) -> im
     };
     // The rows as one is dragged to another place.
     let sortable = crate::sortable::Sortable::new();
+    // While a move is sent: another, taken from the slots as shown and not
+    // yet as the radio has them, waits.
+    let moving = RwSignal::new(false);
     // Moves the channel at one place of the list to another: shown so at
     // once, sent to the radio, and read back from it.
     let reorder = move |from: usize, to: usize| {
+        if moving.get_untracked() {
+            return;
+        }
         let (Some(radio), Some(settings)) = (live.selected.get_untracked(), loaded.get_untracked())
         else {
             return;
@@ -176,10 +182,12 @@ pub fn ChannelsTab(loaded: RwSignal<Option<NodeSettings>>, notice: Notice) -> im
             return;
         }
         sending.set(node.is_some());
+        moving.set(true);
         spawn_local(async move {
             let applied = daemon::reorder_channels(radio, node, &order).await;
             let _ = notice.try_set(Some(applied.map(|a| a.reboots)));
             let _ = sending.try_set(false);
+            let _ = moving.try_set(false);
             crate::settings::Refresh::run(refresh);
         });
     };
@@ -206,7 +214,7 @@ pub fn ChannelsTab(loaded: RwSignal<Option<NodeSettings>>, notice: Notice) -> im
                 key=|(at, count, name, c)| format!("{at} {count} {name} {c:?}")
                 let:((at, count, name, channel))
             >
-                <ChannelRow name channel at count sortable editing reorder />
+                <ChannelRow name channel at count sortable editing reorder moving />
             </For>
             <p class="dim admin-waiting" class:gone=move || !sending.get()>
                 <span class="spinner" aria-hidden="true"></span>
@@ -283,6 +291,7 @@ fn ChannelRow(
     sortable: crate::sortable::Sortable,
     editing: RwSignal<Editing>,
     reorder: impl Fn(usize, usize) + Copy + Send + Sync + 'static,
+    moving: RwSignal<bool>,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let slot = channel.index;
@@ -292,7 +301,7 @@ fn ChannelRow(
             class="radio-row channel-row"
             class:dragging=move || sortable.dragged(at)
             style=move || sortable.style(at)
-            draggable="true"
+            draggable=move || (!moving.get()).to_string()
             on:dragstart=move |ev| sortable.start(&ev, at)
             on:dragend=move |_| sortable.end()
         >
@@ -300,7 +309,7 @@ fn ChannelRow(
             <span class="moves">
                 <button
                     type="button"
-                    disabled={at == 0}
+                    disabled=move || at == 0 || moving.get()
                     title=move || t_string!(i18n, radio_up)
                     aria-label=move || t_string!(i18n, radio_up)
                     on:click=move |_| reorder(at, at.saturating_sub(1))
@@ -308,14 +317,19 @@ fn ChannelRow(
                 ></button>
                 <button
                     type="button"
-                    disabled={at + 1 >= count}
+                    disabled={move || at + 1 >= count || moving.get()}
                     title=move || t_string!(i18n, radio_down)
                     aria-label=move || t_string!(i18n, radio_down)
                     on:click=move |_| reorder(at, at + 1)
                     inner_html=DOWN
                 ></button>
             </span>
-            <button type="button" class="pick" on:click=move |_| editing.set(Editing::Slot(slot))>
+            <button
+                type="button"
+                class="pick"
+                disabled=move || moving.get()
+                on:click=move |_| editing.set(Editing::Slot(slot))
+            >
             <span class="channel-mark" inner_html=HASH></span>
             <span class="who">
                 <span class="name">

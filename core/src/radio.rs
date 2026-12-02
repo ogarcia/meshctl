@@ -630,10 +630,30 @@ impl Mesh {
             return Err(AdminError::Unsupported);
         }
         let (me, passkey) = self.passkey().await?;
+        let sent = change.clone();
         for step in steps(change) {
             let (_, packet) = self.admin(me, step, passkey.clone())?;
             self.send_raw(packet)?;
         }
+        // Kept as sent until the radio is read again, a while later: a change
+        // made from them meanwhile, as a second move of the channels, starts
+        // from these and not from what they were before.
+        self.update(|state| {
+            let settings = &mut state.settings;
+            if let Some(owner) = sent.owner {
+                settings.owner = Some(owner);
+            }
+            for config in &sent.configs {
+                settings.keep(config);
+            }
+            for module in &sent.module_configs {
+                settings.keep_module(module);
+            }
+            for channel in sent.channels {
+                settings.channels.insert(channel.index as u32, channel);
+            }
+            Vec::new()
+        });
 
         let mesh = self.clone();
         tokio::spawn(async move {
