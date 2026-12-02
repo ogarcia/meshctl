@@ -3,6 +3,72 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.14.0 (2026-12-02)
+
+A command line for the daemon, meshctl in Galician, a MeshCore node's route
+given by hand, pings to any repeater, room or sensor, and texts as long as a
+MeshCore radio sends.
+
+### Galician
+
+- meshctl speaks Galician beside English and Spanish: the panel, its
+  settings, the export of a node, the notifications on the desktop and on
+  Android, and the command line's help. Chosen in the preferences, or
+  taken from a browser or system in Galician.
+- It is a first draft: corrections from those who speak it are welcome.
+
+### The command line
+
+- `meshctl`, beside the daemon in the releases and in the image, asks it
+  what the panel shows, through the same API: the radios, their
+  conversations and nodes, a chat's last messages, a message sent and
+  waited for, every message as it comes, and a route traced.
+- A radio by its number in `radios` or a part of its name; a channel by its
+  slot or name, a node by its id or name. What only reads, with no radio
+  said, looks in every one.
+- The daemon found by `--url`, `MESHCTL_URL` or `~/.config/meshctl/cli.toml`,
+  its token the daemon's own `MESHCTL_TOKEN`. In colour on a terminal,
+  `--json` for programs, its help in English or Spanish.
+
+### MeshCore
+
+- A node's route can be given by hand: direct, or hop by hop, each picked
+  from the repeaters and rooms heard or written as its hash, of 1, 2 or 3
+  bytes, and dragged into order. Its page says through which it goes.
+- A ping goes to any repeater, room or sensor, whatever its route, with
+  the whole of its key's hash where the radio takes it; a room or a sensor
+  answers only if set to forward packets, and its page says so.
+- A message is as long as the radio sends it: 160 bytes, less the sender's
+  name on a channel, where the firmware puts it before the text and cuts
+  the rest without a word. The composer counts to it, the daemon refuses
+  what goes past it, and automatic replies are cut to it.
+
+### Meshtastic
+
+- The firmware's newest protobufs: the display's radar view, which a
+  section saved from meshctl set back to off, three boards more by name,
+  and the LoRa front end's automatic mode.
+
+### Fixes
+
+- Moving a channel while the last move was still on its way to the radio,
+  as two quick moves do, could leave a channel twice and lose another, on
+  MeshCore and on Meshtastic alike. Moves now go one after another, each
+  from the slots as the last one left them, and the panel waits for one
+  before taking the next.
+- On a phone, holding a message no longer starts a selection that "select
+  all" takes to the whole panel; messages are copied from their menu.
+
+### API
+
+- `PUT /radios/{radio}/nodes/{node}/route` sets a MeshCore node's route; a
+  node's `route` tells it, its hash size and hops.
+- A message's text past what the radio sends answers `invalid_message`.
+- The preferences' `language` takes `gl`, and a node's export `lang=gl`.
+- Reordering a MeshCore radio's channels reads its slots first: an order
+  that is not of every channel it has, each once, answers
+  `invalid_settings`.
+
 ## 0.13.0 (2026-12-01)
 
 A radio's MQTT through meshctl, nodes ignored and muted, a preview of the
