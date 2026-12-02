@@ -81,6 +81,7 @@
           <li><a href="#admin">Administering a node</a></li>
           <li><a href="#data">What meshctl keeps</a></li>
           <li><a href="#appearance">Appearance</a></li>
+          <li><a href="#cli">The command line</a></li>
         </ol>
       </nav>
 
@@ -212,6 +213,15 @@
               shows the route on the big map, and the ones before can be picked
               from the list. On MeshCore, repeaters with a dashed border are
               guessed by how near they are, not known for sure.
+            </p>
+            <p>
+              On MeshCore, the route the radio keeps to a contact can be given by
+              hand: <em>Edit route</em>, on its page, makes it direct, or takes its
+              hops one by one, picked from the repeaters and rooms heard or written
+              as their hash, of 1, 2 or 3 bytes, and dragged into order. The reset
+              beside it has the radio find it again. A ping can go to any
+              repeater, room or sensor; rooms and sensors answer only if set to
+              forward packets.
             </p>
             <p>
               The arrow in its heading, <em>Export what is shown</em>, saves its page
@@ -587,6 +597,38 @@
               <li><strong>Vector maps</strong> come detailed, vivid, or plain (in greys); each has its own dark version.</li>
               <li><strong>A browser that cannot draw vector maps</strong>, with no WebGL 2, shows OpenStreetMap's tiles instead, and says so: the setting stays for the others, unless you make the change permanent.</li>
             </ul>
+          </div>
+        </section>
+
+        <section id="cli">
+          <div class="mc-heading"><h2><span class="ti ti-terminal-2" aria-hidden="true"></span> The command line</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              <code>meshctl</code>, beside the daemon in the releases and in the
+              image, asks it what the panel shows, through the same API: over SSH
+              to a Raspberry Pi, say, or from a script. It shares the daemon's
+              link to the radios, never takes it, and finds what was heard while
+              it was away.
+            </p>
+            <pre><code>meshctl radios                    the radios, numbered, and how each is
+meshctl chats                     the conversations, of every radio
+meshctl nodes tower               the nodes, those named so
+meshctl messages 0                a channel's last messages, by slot…
+meshctl messages Óscar            …or a node's, by name or !id
+meshctl -r 2 send -w 0 hello all  send, from radio 2, and wait
+meshctl follow                    messages as they come, every radio
+meshctl -r home trace !0badcafe   the route to a node and back</code></pre>
+            <p>
+              A radio is said with <code>-r</code> by its number in
+              <code>radios</code>, or by a part of its name. What only reads, with
+              no radio said, looks in every one; what sends or asks needs it said,
+              unless there is only one. It reaches the daemon at
+              <code>http://127.0.0.1:7434</code> unless <code>--url</code> or
+              <code>MESHCTL_URL</code> say otherwise, with the token in
+              <code>MESHCTL_TOKEN</code>, as the daemon's; both, and the radio,
+              may go in <code>~/.config/meshctl/cli.toml</code>. With
+              <code>--json</code> it prints what the API answered, for programs.
+            </p>
           </div>
         </section>
       </div>

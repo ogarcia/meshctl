@@ -80,6 +80,7 @@
           <li><a href="#admin">Administrar un nodo</a></li>
           <li><a href="#data">Lo que guarda meshctl</a></li>
           <li><a href="#appearance">Apariencia</a></li>
+          <li><a href="#cli">La línea de órdenes</a></li>
         </ol>
       </nav>
 
@@ -216,6 +217,15 @@
               eligen de la lista. En MeshCore, los repetidores con el borde
               discontinuo se deducen por lo cerca que están, no se saben con
               certeza.
+            </p>
+            <p>
+              En MeshCore, la ruta que la radio guarda hasta un contacto se puede
+              dar a mano: <em>Editar ruta</em>, en su página, la hace directa, o
+              toma sus saltos uno a uno, elegidos entre los repetidores y salas
+              oídos o escritos como su hash, de 1, 2 o 3 bytes, y arrastrados a su
+              orden. El reinicio a su lado hace que la radio la busque de nuevo. Un
+              ping puede ir a cualquier repetidor, sala o sensor; salas y sensores
+              solo responden si están configurados para reenviar paquetes.
             </p>
             <p>
               La flecha de su cabecera, <em>Exportar lo que se ve</em>, guarda su
@@ -600,6 +610,38 @@
               <li><strong>Los mapas vectoriales</strong> van detallados, vivos o sobrios (en grises); cada uno con su versión oscura.</li>
               <li><strong>Un navegador que no puede mostrar mapas vectoriales</strong>, sin WebGL 2, enseña en su lugar las teselas de OpenStreetMap, y lo avisa: el ajuste se mantiene para los demás, salvo que hagas el cambio permanente.</li>
             </ul>
+          </div>
+        </section>
+
+        <section id="cli">
+          <div class="mc-heading"><h2><span class="ti ti-terminal-2" aria-hidden="true"></span> La línea de órdenes</h2></div>
+          <div class="mc-card mc-prose">
+            <p>
+              <code>meshctl</code>, junto al demonio en las versiones y en la
+              imagen, le pregunta lo que muestra el panel, por la misma API: por
+              SSH a una Raspberry Pi, por ejemplo, o desde un script. Comparte el
+              enlace del demonio con las radios, nunca se lo quita, y encuentra lo
+              que se oyó mientras no estaba.
+            </p>
+            <pre><code>meshctl radios                    las radios, numeradas, y cómo está cada una
+meshctl chats                     las conversaciones, de todas las radios
+meshctl nodes torre               los nodos, los que se llaman así
+meshctl messages 0                los últimos mensajes de un canal, por su hueco…
+meshctl messages Óscar            …o de un nodo, por nombre o !id
+meshctl -r 2 send -w 0 hola       enviar, desde la radio 2, y esperar
+meshctl follow                    los mensajes según llegan, de todas
+meshctl -r casa trace !0badcafe   la ruta hasta un nodo y de vuelta</code></pre>
+            <p>
+              Una radio se indica con <code>-r</code> por su número en
+              <code>radios</code>, o por una parte de su nombre. Lo que solo lee,
+              sin radio, mira en todas; lo que envía o pregunta la necesita, salvo
+              que solo haya una. Llega al demonio en
+              <code>http://127.0.0.1:7434</code> salvo que <code>--url</code> o
+              <code>MESHCTL_URL</code> digan otra cosa, con el token en
+              <code>MESHCTL_TOKEN</code>, como el del demonio; ambos, y la radio,
+              pueden ir en <code>~/.config/meshctl/cli.toml</code>. Con
+              <code>--json</code> imprime lo que respondió la API, para programas.
+            </p>
           </div>
         </section>
       </div>
