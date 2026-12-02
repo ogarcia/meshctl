@@ -3368,29 +3368,15 @@ impl Radios {
     }
 
     /// Puts a MeshCore radio's channels in another order: every one it has,
-    /// by its slot now, to the first slots.
+    /// by its slot now, to the first slots. The slots are as the radio has
+    /// them when it is its turn, one change of channels after another.
     pub async fn reorder_meshcore_channels(
         &self,
         id: RadioId,
         order: &[u32],
     ) -> Result<(), SettingsFailure> {
         let mesh = self.meshcore(id)?;
-        let channels = mesh
-            .read(|state| {
-                let meshcore = state.meshcore_channels.as_ref()?;
-                let mut seen = std::collections::BTreeSet::new();
-                let picked: Option<Vec<_>> = order
-                    .iter()
-                    .map(|index| {
-                        let channel = state.channels.get(index)?;
-                        seen.insert(*index).then_some(())?;
-                        Some((channel.name.clone(), *meshcore.secrets.get(index)?))
-                    })
-                    .collect();
-                picked.filter(|p| p.len() == state.channels.len())
-            })
-            .ok_or_else(|| SettingsFailure::Invalid("order".into()))?;
-        mesh.meshcore_reorder_channels(&channels)
+        mesh.meshcore_reorder_channels(order)
             .await
             .map_err(meshcore_failure)?;
         tracing::info!(radio = id, ?order, "MeshCore channels reordered");

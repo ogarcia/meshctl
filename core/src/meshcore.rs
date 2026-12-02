@@ -570,6 +570,33 @@ impl Client {
         channels
     }
 
+    /// Each of the first `slots` slots as the radio has it now, set or
+    /// empty, to the last it has: every one, or nothing if one goes
+    /// unanswered, as what is changed by them must not miss any.
+    pub async fn channel_slots(&self, slots: u8) -> Result<Vec<Option<SlotChannel>>, AdminError> {
+        let mut read = Vec::with_capacity(usize::from(slots));
+        for index in 0..slots {
+            match self
+                .ask_one(command::get_channel(index), |r| {
+                    matches!(r, Response::ChannelInfo { .. })
+                })
+                .await
+            {
+                Ok(Response::ChannelInfo {
+                    index: told,
+                    name,
+                    secret,
+                }) if told == index => read.push((!name.is_empty()).then_some((name, secret))),
+                // Past the last slot the radio has.
+                Ok(Response::Error(_)) => break,
+                Ok(_) => return Err(AdminError::Refused("UNEXPECTED".to_owned())),
+                Err("the radio did not answer") => return Err(AdminError::NoAnswer),
+                Err(_) => return Err(AdminError::NotConnected),
+            }
+        }
+        Ok(read)
+    }
+
     /// The next message queued, if any.
     pub async fn next_message(&self) -> Result<Option<Response>, &'static str> {
         let answer = self
@@ -879,6 +906,10 @@ pub(crate) struct Session {
     /// Held while a message is sent with a region of its own, set before it
     /// and back after: another is not sent in between.
     sending: Arc<tokio::sync::Mutex<()>>,
+    /// Held while the channels are changed, from reading them to reading
+    /// them back: another change, read from before this one is written,
+    /// would put back what it moved and leave a channel in two slots.
+    channels: Arc<tokio::sync::Mutex<()>>,
     /// The packets heard lately, to tell which message each copy is.
     heard: Arc<Mutex<Heard>>,
     /// Each node's latest advert heard, by the time in it, and the fewest
@@ -2245,39 +2276,26 @@ impl Mesh {
         session.client.done(command::send_advert(flood)).await
     }
 
-    /// Puts the channels in the first slots in the order given, each its
-    /// name and secret, and empties the slots left; only those that change
-    /// are written. Then reads them back, told as on syncing.
-    pub async fn meshcore_reorder_channels(
-        &self,
-        order: &[(String, [u8; 16])],
-    ) -> Result<(), AdminError> {
+    /// Puts the channels in the first slots in the order given, every one
+    /// the radio has by its slot now, and empties the slots left; only
+    /// those that change are written. The slots are read from the radio
+    /// first, not taken as last read: an order that is not of every one it
+    /// has, each once, is refused. Then reads them back, told as on
+    /// syncing.
+    pub async fn meshcore_reorder_channels(&self, order: &[u32]) -> Result<(), AdminError> {
         let session = self.meshcore_session()?;
-        let (slots, now) = self
-            .read(|state| {
-                let meshcore = state.meshcore_channels.as_ref()?;
-                let now: std::collections::BTreeMap<u32, (String, [u8; 16])> = state
-                    .channels
-                    .values()
-                    .filter_map(|c| {
-                        Some((c.index, (c.name.clone(), *meshcore.secrets.get(&c.index)?)))
-                    })
-                    .collect();
-                Some((meshcore.slots, now))
-            })
+        let slots = self
+            .read(|state| state.meshcore_channels.as_ref().map(|c| c.slots))
             .ok_or(AdminError::NotConnected)?;
-        let mut wanted: Vec<Option<&(String, [u8; 16])>> = order.iter().map(Some).collect();
-        wanted.resize(usize::from(slots), None);
+        let _changing = session.channels.lock().await;
+        let now = session.client.channel_slots(slots).await?;
+        let wanted = reordered(&now, order).ok_or_else(|| AdminError::Refused("order".into()))?;
         let mut result = Ok(());
-        for (index, channel) in (0..slots).zip(wanted) {
-            let had = now.get(&u32::from(index));
-            if had == channel {
+        for (index, (had, channel)) in (0u8..).zip(now.iter().zip(wanted)) {
+            if had.as_ref() == channel {
                 continue;
             }
             let (name, secret) = channel.map_or(("", &[0; 16]), |(n, s)| (n.as_str(), s));
-            if had.is_none() && name.is_empty() {
-                continue;
-            }
             result = session
                 .client
                 .done(command::set_channel(index, name, secret))
@@ -2307,6 +2325,7 @@ impl Mesh {
         let slots = self
             .read(|state| state.meshcore_channels.as_ref().map(|c| c.slots))
             .ok_or(AdminError::NotConnected)?;
+        let _changing = session.channels.lock().await;
         session
             .client
             .done(command::set_channel(index, name, secret))
@@ -2395,6 +2414,7 @@ async fn session(
         waiting: Arc::default(),
         pinged: Arc::default(),
         sending: Arc::default(),
+        channels: Arc::default(),
         heard: Arc::default(),
         adverts: Arc::default(),
         logins: Arc::default(),
@@ -2550,6 +2570,31 @@ async fn session(
 
 /// A MeshCore radio's channels, as read: their names where every radio's
 /// are, their secrets apart.
+/// A channel in a slot: its name and its secret.
+type SlotChannel = (String, [u8; 16]);
+
+/// What each slot is to hold for the channels the radio has, `now`, to go
+/// in `order`, each by its slot now, from the first slot on: none past
+/// them. None if the order is not of every one it has, each once.
+fn reordered<'a>(
+    now: &'a [Option<SlotChannel>],
+    order: &[u32],
+) -> Option<Vec<Option<&'a SlotChannel>>> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut wanted = order
+        .iter()
+        .map(|slot| {
+            seen.insert(*slot).then_some(())?;
+            now.get(usize::try_from(*slot).ok()?)?.as_ref().map(Some)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if wanted.len() != now.iter().flatten().count() {
+        return None;
+    }
+    wanted.resize(now.len(), None);
+    Some(wanted)
+}
+
 fn put_channels(state: &mut MeshState, slots: u8, channels: Vec<(u8, String, [u8; 16])>) {
     let mut secrets = std::collections::BTreeMap::new();
     state.channels = channels
@@ -3094,6 +3139,37 @@ mod tests {
         assert_eq!(text_bytes(Some("Arbitrary")), 149);
         assert_eq!(text_bytes(Some("Óscar")), 152);
         assert_eq!(text_bytes(Some(&"x".repeat(200))), 0);
+    }
+
+    #[test]
+    fn channels_are_reordered_from_the_slots_the_radio_has() {
+        let channel = |name: &str, key: u8| Some((name.to_owned(), [key; 16]));
+        // Public in 0, #test in 1, a slot empty, #galicia in 3, of five.
+        let now = vec![
+            channel("Public", 1),
+            channel("#test", 2),
+            None,
+            channel("#galicia", 3),
+            None,
+        ];
+        fn names(wanted: Vec<Option<&SlotChannel>>) -> Vec<&str> {
+            wanted
+                .into_iter()
+                .map(|c| c.map_or("", |(name, _)| name.as_str()))
+                .collect()
+        }
+        // #galicia up, to the second place: the gap closed, the rest empty.
+        assert_eq!(
+            names(reordered(&now, &[0, 3, 1]).unwrap()),
+            ["Public", "#galicia", "#test", "", ""],
+        );
+        // An order told from slots the radio no longer has, as one taken
+        // from a list shown before the last move was written, is refused,
+        // as is one twice, or short of one.
+        assert!(reordered(&now, &[0, 2, 1]).is_none());
+        assert!(reordered(&now, &[0, 3, 3]).is_none());
+        assert!(reordered(&now, &[0, 3]).is_none());
+        assert!(reordered(&now, &[0, 3, 1, 9]).is_none());
     }
 
     #[test]
