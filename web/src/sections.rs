@@ -6,7 +6,7 @@
 
 use crate::app::Live;
 use crate::daemon::{self, Failure};
-use crate::i18n::{Locale, t, t_string, use_i18n};
+use crate::i18n::{t, t_string, use_i18n};
 use crate::names;
 use crate::radios::Switch;
 
@@ -944,7 +944,7 @@ fn FieldInput(
                 .chain(
                     own_steps
                         .and_then(|(_, special)| special)
-                        .map(|(secs, _, _)| secs),
+                        .map(|(secs, _)| secs),
                 )
                 .collect();
             let special = own_steps.and_then(|(_, special)| special);
@@ -982,11 +982,9 @@ fn FieldInput(
                 .map(|&secs| {
                     let field_id = field_id.clone();
                     let label = move || match special {
-                        Some((value, es, en)) if value == secs => match i18n.get_locale() {
-                            Locale::es => es.to_owned(),
-                            Locale::en => en.to_owned(),
-                            Locale::gl => crate::fields::special_in_galician(en).to_owned(),
-                        },
+                        Some((value, key)) if value == secs => {
+                            crate::fields::interval_words(i18n.get_locale(), key)
+                        }
                         _ if secs == 0 => crate::fields::zero(i18n.get_locale(), &field_id),
                         _ => interval_label(secs),
                     };
