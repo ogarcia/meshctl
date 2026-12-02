@@ -336,18 +336,14 @@ cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [api 
 | `core`    | The link to a radio over TCP or serial, and the domain model   |
 | `api`     | The types the daemon and its clients share; compiles to WASM   |
 | `server`  | The daemon, `meshctld`: a library and its binary               |
-| `web`     | The Leptos interface (client-side rendered), with translations |
+| `locales` | Every text in every language, and how each language writes     |
+| `web`     | The Leptos interface (client-side rendered)                    |
 | `desktop` | The desktop app, with Tauri: the daemon in a window of its own |
 | `fakes`   | Pretend Meshtastic and MeshCore radios, to work without one    |
 
-Translations are in `web/locales/`, one JSON file per language, English being
-the reference: Spanish and Galician beside it, Galician a first draft that
-those who speak it are welcome to put right. Using a key English does not declare is a compile error; one
-another language lacks is a build warning, and shows in English meanwhile.
-
-The names of the radios' codes (regions, roles, settings, why a packet was
-not delivered…) are not there: they are in tables in the code, beside their
-codes, in `web/src/names.rs`, `fields.rs` and `sections.rs`, as `names.rs`
-explains. A new language also needs its words in them, and its way of writing
-numbers and dates where the code matches on the language; the compiler points
-at each of those once the language is added.
+Translations are in `locales/`, one JSON file per language in each of its
+catalogs: the interface's, the radios' codes and the settings, what the
+daemon and the desktop app say, and the command line's. English is the
+reference, with Spanish and Galician beside it, Galician a first draft that
+those who speak it are welcome to put right. `locales/README.md` says how to
+correct a text or add a language.
