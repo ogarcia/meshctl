@@ -1387,6 +1387,35 @@ pub struct Contact {
     pub url: String,
 }
 
+/// A modem preset's name as the firmware gives it to an unnamed channel, in
+/// any slot: `LONG_FAST` is LongFast. Every client names such a channel so.
+pub fn preset_name(preset: &str) -> String {
+    match preset {
+        "LONG_MODERATE" => return "LongMod".to_owned(),
+        // One the firmware has no name for.
+        "VERY_LONG_SLOW" => return "Invalid".to_owned(),
+        _ => {}
+    }
+    preset
+        .split('_')
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first
+                    .to_uppercase()
+                    .chain(chars.flat_map(char::to_lowercase))
+                    .collect()
+            })
+        })
+        .collect()
+}
+
+/// What an unnamed channel goes by on a radio with this modem preset, or
+/// with none, on custom LoRa settings: `Custom`.
+pub fn unnamed_channel(modem_preset: Option<&str>) -> String {
+    modem_preset.map_or_else(|| "Custom".to_owned(), preset_name)
+}
+
 /// The radio meshctl is connected to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -3115,6 +3144,14 @@ pub enum Language {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presets_read_as_people_write_them() {
+        assert_eq!(preset_name("LONG_FAST"), "LongFast");
+        assert_eq!(preset_name("NARROW_FAST"), "NarrowFast");
+        assert_eq!(preset_name("LONG_MODERATE"), "LongMod");
+        assert_eq!(unnamed_channel(None), "Custom");
+    }
 
     #[test]
     fn a_map_view_is_an_area_on_the_map() {

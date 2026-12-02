@@ -86,28 +86,9 @@ pub fn peer_of(message: &Message) -> Peer {
     }
 }
 
-/// A modem preset's name as the firmware gives it to an unnamed channel, in
-/// any slot: `LONG_FAST` is LongFast.
-pub fn preset_name(preset: &str) -> String {
-    match preset {
-        "LONG_MODERATE" => return "LongMod".to_owned(),
-        // One the firmware has no name for.
-        "VERY_LONG_SLOW" => return "Invalid".to_owned(),
-        _ => {}
-    }
-    preset
-        .split('_')
-        .map(|word| {
-            let mut chars = word.chars();
-            chars.next().map_or_else(String::new, |first| {
-                first
-                    .to_uppercase()
-                    .chain(chars.flat_map(char::to_lowercase))
-                    .collect()
-            })
-        })
-        .collect()
-}
+/// A modem preset's name as the firmware gives it to an unnamed channel,
+/// shared with every client.
+pub use meshctl_api::preset_name;
 
 /// What a conversation is called.
 pub fn title(live: Live, peer: Peer) -> String {
@@ -2832,7 +2813,7 @@ fn Composer(peer: Peer) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_TEXT_BYTES, NEAR_TEXT_BYTES, Piece, past_limit, pieces, preset_name};
+    use super::{MAX_TEXT_BYTES, NEAR_TEXT_BYTES, Piece, past_limit, pieces};
 
     #[test]
     fn web_addresses_are_links_without_the_sentence_around_them() {
@@ -2894,12 +2875,5 @@ mod tests {
                 "ñb".to_owned()
             )
         );
-    }
-
-    #[test]
-    fn presets_read_as_people_write_them() {
-        assert_eq!(preset_name("LONG_FAST"), "LongFast");
-        assert_eq!(preset_name("NARROW_FAST"), "NarrowFast");
-        assert_eq!(preset_name("LONG_MODERATE"), "LongMod");
     }
 }
