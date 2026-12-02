@@ -454,6 +454,13 @@
           -webkit-user-select: none;
           user-select: none;
         }
+        /* Nor the messages: held, a phone would select from there to the
+           whole panel; a message is copied from its menu. */
+        .messages {
+          -webkit-user-select: none;
+          user-select: none;
+          -webkit-touch-callout: none;
+        }
         button:not(:disabled):active,
         a[href]:active,
         summary:active,
