@@ -274,40 +274,26 @@ pub fn pills(options: Vec<Choice>) -> impl IntoView {
     }
 }
 
-/// The languages meshctl speaks, each in its own words, by their names:
-/// a list and not pills, for there will be more than fit side by side.
-pub const LANGUAGES: [(Language, &str, &str); 3] = [
-    (Language::En, "en", "English"),
-    (Language::Es, "es", "Español"),
-    (Language::Gl, "gl", "Galego"),
-];
-
 /// A language's value in a list of them; none, the browser's.
 pub fn language_code(language: Option<Language>) -> &'static str {
-    language.map_or("", |language| {
-        LANGUAGES
-            .iter()
-            .find(|(l, _, _)| *l == language)
-            .map_or("", |(_, code, _)| code)
-    })
+    language.map_or("", |language| meshctl_locales::info(language).code)
 }
 
 /// The language of a value in a list of them.
 pub fn language_of(code: &str) -> Option<Language> {
-    LANGUAGES
-        .iter()
-        .find(|(_, c, _)| *c == code)
-        .map(|(l, _, _)| *l)
+    meshctl_locales::from_code(code)
 }
 
-/// The options of a list of languages: the browser's first, then each.
+/// The options of a list of languages: the browser's first, then each, in
+/// its own words; a list and not pills, for there will be more than fit side
+/// by side.
 pub fn language_options() -> impl IntoView {
     let i18n = use_i18n();
     view! {
         <option value="">{t!(i18n, language_browser)}</option>
-        {LANGUAGES
+        {meshctl_locales::LANGUAGES
             .iter()
-            .map(|(_, code, name)| view! { <option value=*code>{*name}</option> })
+            .map(|info| view! { <option value=info.code>{info.name}</option> })
             .collect_view()}
     }
 }

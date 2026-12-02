@@ -645,11 +645,7 @@ fn day_name(i18n: I18nContext<Locale>, day: i64, now: u32) -> String {
         f64::from(today.get_date()),
     );
     let days = ((today.get_time() - then.get_time()) / 86_400_000.0).round() as i64;
-    let language = match i18n.get_locale() {
-        Locale::es => "es-ES",
-        Locale::gl => "gl-ES",
-        Locale::en => "en-GB",
-    };
+    let language = crate::language::info(i18n.get_locale()).bcp47;
     let words = |fields: &[(&str, &str)]| {
         let options = js_sys::Object::new();
         for (key, value) in fields {

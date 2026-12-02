@@ -48,10 +48,7 @@ impl Kept {
 
 /// A count, its thousands set apart as the language does.
 fn count(locale: Locale, n: u64) -> String {
-    let separator = match locale {
-        Locale::es | Locale::gl => '.',
-        _ => ',',
-    };
+    let separator = crate::language::info(locale).thousands;
     let digits = n.to_string();
     let mut out = String::new();
     for (at, digit) in digits.chars().enumerate() {
@@ -73,11 +70,8 @@ fn size(locale: Locale, bytes: u64) -> String {
         1_048_576..1_073_741_824 => (bytes as f64 / 1_048_576.0, "MB"),
         _ => (bytes as f64 / 1_073_741_824.0, "GB"),
     };
-    let written = format!("{value:.1}");
-    let written = match locale {
-        Locale::es | Locale::gl => written.replace('.', ","),
-        _ => written,
-    };
+    let decimal = crate::language::info(locale).decimal.to_string();
+    let written = format!("{value:.1}").replace('.', &decimal);
     format!("{written} {unit}")
 }
 

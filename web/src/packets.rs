@@ -10,7 +10,7 @@
 use crate::app::Live;
 use crate::chat::{node_name, short_name, title};
 use crate::daemon;
-use crate::i18n::{Locale, t, t_string, use_i18n};
+use crate::i18n::{Locale, t, t_string, td_string, use_i18n};
 use crate::preferences::{Choice, pills};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -1134,11 +1134,13 @@ fn meshcore_summary(port: &str, payload: &serde_json::Value, locale: Locale) -> 
         // last hop heard it.
         "TRACE" => {
             let (hops, snrs) = trace(payload);
-            let done = match locale {
-                Locale::es => format!("{} de {} saltos", snrs.len(), hops.len()),
-                Locale::gl => format!("{} de {} saltos", snrs.len(), hops.len()),
-                Locale::en => format!("{} of {} hops", snrs.len(), hops.len()),
-            };
+            let done = meshctl_locales::fill(
+                td_string!(locale, packets_trace_hops),
+                &[
+                    ("done", &snrs.len().to_string()),
+                    ("total", &hops.len().to_string()),
+                ],
+            );
             match snrs.last() {
                 Some(snr) => format!("{done} · {snr:.1} dB"),
                 None => done,
@@ -1288,11 +1290,13 @@ fn telemetry(payload: &Value, locale: Locale) -> Option<String> {
         stats["num_online_nodes"].as_u64(),
         stats["num_total_nodes"].as_u64(),
     ) {
-        let nodes = match locale {
-            Locale::es | Locale::gl => "nodos",
-            Locale::en => "nodes",
-        };
-        parts.push(format!("{online}/{total} {nodes}"));
+        parts.push(meshctl_locales::fill(
+            td_string!(locale, packets_nodes_online),
+            &[
+                ("online", &online.to_string()),
+                ("total", &total.to_string()),
+            ],
+        ));
     }
     parts.extend(
         MEASURES

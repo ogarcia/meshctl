@@ -16,6 +16,7 @@ mod daemon;
 mod emoji;
 mod empty;
 mod fields;
+mod language;
 mod link_preview;
 mod links;
 mod map;

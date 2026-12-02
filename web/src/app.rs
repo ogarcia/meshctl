@@ -32,9 +32,9 @@ use leptos::task::spawn_local;
 use leptos_i18n::I18nContext;
 use meshctl_api::events::ServerMessage;
 use meshctl_api::{
-    Accent, BatteryShown, Channel, Conversation, Language, LinkState, MapColors, MapEngine,
-    MapTheme, Message, NewRequest, Node, NodeCheck, NodeLatest, Pace, Packet, PacketFilter, Peer,
-    Power, Preferences, Radio, RadioId, RadioKind, Request, RequestKind, RequestStatus, SightingId,
+    Accent, BatteryShown, Channel, Conversation, LinkState, MapColors, MapEngine, MapTheme,
+    Message, NewRequest, Node, NodeCheck, NodeLatest, Pace, Packet, PacketFilter, Peer, Power,
+    Preferences, Radio, RadioId, RadioKind, Request, RequestKind, RequestStatus, SightingId,
     Status, Theme,
 };
 use std::collections::{BTreeMap, HashMap};
@@ -612,12 +612,9 @@ impl Live {
 
     /// The language the interface speaks: the one kept, or the browser's.
     pub fn locale(self) -> Locale {
-        match self.preferences.with_untracked(|p| p.language) {
-            Some(Language::En) => Locale::en,
-            Some(Language::Es) => Locale::es,
-            Some(Language::Gl) => Locale::gl,
-            None => browser_locale(),
-        }
+        self.preferences
+            .with_untracked(|p| p.language)
+            .map_or_else(crate::language::browser, crate::language::locale)
     }
 
     /// Shows a route traced to a node on the map, this one rather than its
@@ -1821,33 +1818,6 @@ pub fn App() -> impl IntoView {
     }
 }
 
-/// The first of the browser's languages the interface speaks, or English.
-fn browser_locale() -> Locale {
-    let languages = web_sys::window()
-        .map(|w| w.navigator().languages())
-        .map(|list| {
-            list.iter()
-                .filter_map(|l| l.as_string())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    languages
-        .iter()
-        .find_map(|language| {
-            let language = language.to_lowercase();
-            if language.starts_with("es") {
-                Some(Locale::es)
-            } else if language.starts_with("gl") {
-                Some(Locale::gl)
-            } else if language.starts_with("en") {
-                Some(Locale::en)
-            } else {
-                None
-            }
-        })
-        .unwrap_or(Locale::en)
-}
-
 #[component]
 fn Shell() -> impl IntoView {
     let i18n = use_i18n();
@@ -1862,12 +1832,11 @@ fn Shell() -> impl IntoView {
     Effect::new(move |_| {
         let preferences = live.preferences.get();
         show(preferences);
-        i18n.set_locale(match preferences.language {
-            Some(Language::En) => Locale::en,
-            Some(Language::Es) => Locale::es,
-            Some(Language::Gl) => Locale::gl,
-            None => browser_locale(),
-        });
+        i18n.set_locale(
+            preferences
+                .language
+                .map_or_else(crate::language::browser, crate::language::locale),
+        );
     });
 
     // With no radios yet, the welcome, over the whole screen: the bars would
@@ -3696,11 +3665,7 @@ fn export_node(live: Live, node: u32) {
     // Its README in the interface's language, and the window asking where,
     // where one asks.
     let locale = live.locale();
-    let lang = match locale {
-        Locale::es => "es",
-        Locale::gl => "gl",
-        _ => "en",
-    };
+    let lang = crate::language::info(locale).code;
     let title = td_string!(locale, node_export).to_owned();
     spawn_local(async move {
         let saved = match daemon::export_node(radio, node, window, lang).await {

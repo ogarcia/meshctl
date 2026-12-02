@@ -6,7 +6,7 @@
 //! come with meshctl (Emojibase's data): they are read the first time it
 //! opens, and kept.
 
-use crate::i18n::{Locale, t, t_string, use_i18n};
+use crate::i18n::{t, t_string, use_i18n};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::Deserialize;
@@ -220,11 +220,8 @@ pub fn EmojiPicker(
     let search = RwSignal::new(String::new());
 
     Effect::new(move |_| {
-        // Emojibase names none in Galician: Spanish's are the nearest.
-        let language = match i18n.get_locale() {
-            Locale::es | Locale::gl => "es",
-            Locale::en => "en",
-        };
+        // Emojibase does not have every language: the nearest it has.
+        let language = crate::language::info(i18n.get_locale()).emoji;
         spawn_local(async move {
             let _ = data.try_set(Some(load(language).await));
         });
