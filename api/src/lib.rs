@@ -3182,6 +3182,7 @@ pub enum MapColors {
 pub enum Language {
     En,
     Es,
+    Gl,
 }
 
 #[cfg(test)]

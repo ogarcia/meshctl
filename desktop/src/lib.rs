@@ -329,9 +329,11 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    let spanish = sys_locale::get_locale().is_some_and(|locale| locale.starts_with("es"));
-    let (show_words, quit_words) = if spanish {
+    let locale = sys_locale::get_locale().unwrap_or_default();
+    let (show_words, quit_words) = if locale.starts_with("es") {
         ("Mostrar meshctl", "Salir")
+    } else if locale.starts_with("gl") {
+        ("Amosar meshctl", "Saír")
     } else {
         ("Show meshctl", "Quit")
     };

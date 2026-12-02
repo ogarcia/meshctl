@@ -269,13 +269,13 @@ const STORE_FORWARD: &[(&str, &str, &str)] = &[
 /// What a Store & Forward packet is, in words, with the protobufs' name of
 /// it; the name alone when it has no words.
 pub fn store_forward(locale: Locale, code: &str) -> String {
-    named(STORE_FORWARD, locale, code)
+    named(STORE_FORWARD, STORE_FORWARD_GL, locale, code)
 }
 
 /// Why a packet could not be delivered, in words, with the protobufs' name
 /// of it; the name alone when it has no words.
 pub fn routing_error(locale: Locale, code: &str) -> String {
-    named(ROUTING_ERRORS, locale, code)
+    named(ROUTING_ERRORS, ROUTING_ERRORS_GL, locale, code)
 }
 
 /// The configuration's sections and the modules, by their names in the
@@ -323,56 +323,52 @@ const SECTIONS: &[(&str, &str, &str)] = &[
 /// A section's name in the interface's language: one not known here, as the
 /// protobufs name it, in words.
 pub fn section(locale: Locale, name: &str) -> String {
-    SECTIONS
-        .iter()
-        .find(|(known, _, _)| *known == name)
-        .map_or_else(
-            || crate::sections::words(name),
-            |(_, es, en)| match locale {
-                Locale::es => (*es).to_owned(),
-                Locale::en => (*en).to_owned(),
-            },
-        )
+    said(SECTIONS, SECTIONS_GL, locale, name)
+        .map_or_else(|| crate::sections::words(name), str::to_owned)
+}
+
+/// A code's words from a table, in a language: Galician's from a table of
+/// its own, English's where it has none. None for a code not there.
+fn said(
+    table: &[(&str, &'static str, &'static str)],
+    galician: &[(&str, &'static str)],
+    locale: Locale,
+    code: &str,
+) -> Option<&'static str> {
+    let (_, es, en) = table.iter().find(|(known, _, _)| *known == code)?;
+    Some(match locale {
+        Locale::es => es,
+        Locale::en => en,
+        Locale::gl => galician
+            .iter()
+            .find(|(known, _)| *known == code)
+            .map_or(en, |(_, gl)| gl),
+    })
 }
 
 /// A code from a table as read in a language, with the code after it.
-fn named(table: &[(&str, &str, &str)], locale: Locale, code: &str) -> String {
-    table
-        .iter()
-        .find(|(known, _, _)| *known == code)
-        .map_or_else(
-            || code.to_owned(),
-            |(_, es, en)| {
-                let name = match locale {
-                    Locale::es => es,
-                    Locale::en => en,
-                };
-                format!("{name} ({code})")
-            },
-        )
+fn named(
+    table: &[(&str, &'static str, &'static str)],
+    galician: &[(&str, &'static str)],
+    locale: Locale,
+    code: &str,
+) -> String {
+    said(table, galician, locale, code)
+        .map_or_else(|| code.to_owned(), |name| format!("{name} ({code})"))
 }
 
 pub fn region(locale: Locale, code: &str) -> String {
-    named(REGIONS, locale, code)
+    named(REGIONS, REGIONS_GL, locale, code)
 }
 
 pub fn role(locale: Locale, code: &str) -> String {
-    named(ROLES, locale, code)
+    named(ROLES, ROLES_GL, locale, code)
 }
 
 /// A role by its name alone, without the code; the code itself when it has
 /// none.
 pub fn role_name(locale: Locale, code: &str) -> String {
-    ROLES
-        .iter()
-        .find(|(known, _, _)| *known == code)
-        .map_or_else(
-            || code.to_owned(),
-            |(_, es, en)| match locale {
-                Locale::es => (*es).to_owned(),
-                Locale::en => (*en).to_owned(),
-            },
-        )
+    said(ROLES, ROLES_GL, locale, code).map_or_else(|| code.to_owned(), str::to_owned)
 }
 
 /// A modem preset by the name it goes by everywhere, in no language of its
@@ -402,9 +398,166 @@ pub fn placed(mut codes: Vec<String>, apart: &str, chosen: &str) -> Vec<String> 
     codes
 }
 
+// In Galician, by their codes: a first draft, for those who speak it to
+// put right.
+
+const REGIONS_GL: &[(&str, &str)] = &[
+    ("UNSET", "Sen definir"),
+    ("US", "Estados Unidos"),
+    ("EU_433", "Unión Europea 433 MHz"),
+    ("EU_868", "Unión Europea 868 MHz"),
+    ("CN", "China"),
+    ("JP", "Xapón"),
+    ("ANZ", "Australia e Nova Zelandia"),
+    ("KR", "Corea"),
+    ("TW", "Taiwán"),
+    ("RU", "Rusia"),
+    ("IN", "India"),
+    ("NZ_865", "Nova Zelandia 865 MHz"),
+    ("TH", "Tailandia"),
+    ("LORA_24", "2,4 GHz en todo o mundo"),
+    ("UA_433", "Ucraína 433 MHz"),
+    ("UA_868", "Ucraína 868 MHz"),
+    ("MY_433", "Malaisia 433 MHz"),
+    ("MY_919", "Malaisia 919 MHz"),
+    ("SG_923", "Singapur 923 MHz"),
+    ("PH_433", "Filipinas 433 MHz"),
+    ("PH_868", "Filipinas 868 MHz"),
+    ("PH_915", "Filipinas 915 MHz"),
+    ("ANZ_433", "Australia e Nova Zelandia 433 MHz"),
+    ("KZ_433", "Casaquistán 433 MHz"),
+    ("KZ_863", "Casaquistán 863 MHz"),
+    ("NP_865", "Nepal 865 MHz"),
+    ("BR_902", "Brasil 902 MHz"),
+    ("ITU1_2M", "UIT Rexión 1, 2 m (radioafeccionados)"),
+    ("ITU2_2M", "UIT Rexión 2, 2 m (radioafeccionados)"),
+    ("ITU3_2M", "UIT Rexión 3, 2 m (radioafeccionados)"),
+    ("EU_866", "Unión Europea 866 MHz (Lite)"),
+    ("EU_874", "Unión Europea 874 MHz"),
+    ("EU_917", "Unión Europea 917 MHz"),
+    ("EU_N_868", "Unión Europea 868 MHz, estreita"),
+    ("ITU1_70CM", "UIT Rexión 1, 70 cm (radioafeccionados)"),
+    ("ITU2_70CM", "UIT Rexión 2, 70 cm (radioafeccionados)"),
+    ("ITU3_70CM", "UIT Rexión 3, 70 cm (radioafeccionados)"),
+    ("ITU2_125CM", "UIT Rexión 2, 1,25 m (radioafeccionados)"),
+];
+
+const ROLES_GL: &[(&str, &str)] = &[
+    ("CLIENT", "Cliente"),
+    ("CLIENT_MUTE", "Cliente silencioso"),
+    ("CLIENT_HIDDEN", "Cliente oculto"),
+    ("CLIENT_BASE", "Cliente base"),
+    ("ROUTER", "Router"),
+    ("ROUTER_LATE", "Router tardío"),
+    ("ROUTER_CLIENT", "Router e cliente"),
+    ("REPEATER", "Repetidor"),
+    ("TRACKER", "Rastrexador"),
+    ("SENSOR", "Sensor"),
+    ("TAK", "TAK"),
+    ("TAK_TRACKER", "Rastrexador TAK"),
+    ("LOST_AND_FOUND", "Obxectos perdidos"),
+    ("CHAT", "Compañeiro"),
+    ("ROOM", "Sala"),
+];
+
+const ROUTING_ERRORS_GL: &[(&str, &str)] = &[
+    ("NO_ROUTE", "Sen ruta ao destino"),
+    ("GOT_NAK", "Rexeitado ao pasalo"),
+    ("TIMEOUT", "Esgotouse o tempo"),
+    ("NO_INTERFACE", "Sen interface pola que envialo"),
+    ("MAX_RETRANSMIT", "Ninguén o confirmou tras reintentalo"),
+    ("NO_CHANNEL", "Sen esa canle"),
+    ("TOO_LARGE", "Demasiado grande"),
+    ("NO_RESPONSE", "Chegou, pero non hai quen responda"),
+    ("DUTY_CYCLE_LIMIT", "Límite de ciclo de traballo"),
+    ("BAD_REQUEST", "Petición non válida"),
+    ("NOT_AUTHORIZED", "Non autorizado"),
+    ("PKI_FAILED", "Non se puido cifrar coa súa chave"),
+    (
+        "PKI_UNKNOWN_PUBKEY",
+        "Non ten a chave pública de quen o enviou",
+    ),
+    (
+        "ADMIN_BAD_SESSION_KEY",
+        "Chave de sesión de administración caducada",
+    ),
+    (
+        "ADMIN_PUBLIC_KEY_UNAUTHORIZED",
+        "Esa chave non pode administralo",
+    ),
+    ("RATE_LIMIT_EXCEEDED", "Demasiados seguidos"),
+    ("NOT_CONNECTED", "Sen conexión coa radio"),
+    ("NOT_SENT", "meshctl detívose antes de envialo"),
+    ("REFUSED", "A radio non o aceptou"),
+    ("TX_QUEUE_FULL", "A cola de envío da radio seguía chea"),
+    ("PKI_SEND_FAIL_PUBLIC_KEY", "Sen a chave pública do destino"),
+];
+
+const STORE_FORWARD_GL: &[(&str, &str)] = &[
+    ("ROUTER_ERROR", "Erro do servidor"),
+    ("ROUTER_HEARTBEAT", "Latexo do servidor"),
+    ("ROUTER_PING", "Ping do servidor"),
+    ("ROUTER_PONG", "O servidor responde ao ping"),
+    ("ROUTER_BUSY", "Servidor ocupado"),
+    ("ROUTER_HISTORY", "O servidor envía o historial"),
+    ("ROUTER_STATS", "Estatísticas do servidor"),
+    ("ROUTER_TEXT_DIRECT", "Mensaxe directa gardada"),
+    ("ROUTER_TEXT_BROADCAST", "Mensaxe de canle gardada"),
+    ("CLIENT_ERROR", "Erro do cliente"),
+    ("CLIENT_HISTORY", "Un cliente pide o historial"),
+    ("CLIENT_STATS", "Un cliente pide as estatísticas"),
+    ("CLIENT_PING", "Ping dun cliente"),
+    ("CLIENT_PONG", "Un cliente responde ao ping"),
+    ("CLIENT_ABORT", "Un cliente cancélao"),
+];
+
+const SECTIONS_GL: &[(&str, &str)] = &[
+    ("device", "Dispositivo"),
+    ("security", "Seguridade"),
+    ("actions", "Accións"),
+    ("nodes", "Nodos"),
+    ("position", "Posición"),
+    ("power", "Enerxía"),
+    ("network", "Rede"),
+    ("display", "Pantalla"),
+    ("bluetooth", "Bluetooth"),
+    ("ambient_lighting", "Luz ambiental"),
+    ("audio", "Audio"),
+    ("canned_message", "Mensaxes predefinidas"),
+    ("detection_sensor", "Sensor de detección"),
+    ("external_notification", "Avisos externos"),
+    ("mesh_beacon", "Baliza da malla"),
+    ("mqtt", "MQTT"),
+    ("neighbor_info", "Veciños"),
+    ("paxcounter", "Contador de persoas"),
+    ("range_test", "Proba de alcance"),
+    ("remote_hardware", "Hardware remoto"),
+    ("serial", "Porto serie"),
+    ("store_forward", "Gardar e reenviar"),
+    ("tak", "TAK"),
+    ("telemetry", "Telemetría"),
+    ("traffic_management", "Xestión do tráfico"),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_name_has_its_galician() {
+        for (table, galician) in [
+            (REGIONS, REGIONS_GL),
+            (ROLES, ROLES_GL),
+            (ROUTING_ERRORS, ROUTING_ERRORS_GL),
+            (STORE_FORWARD, STORE_FORWARD_GL),
+            (SECTIONS, SECTIONS_GL),
+        ] {
+            let codes: Vec<_> = table.iter().map(|(code, _, _)| *code).collect();
+            let translated: Vec<_> = galician.iter().map(|(code, _)| *code).collect();
+            assert_eq!(codes, translated);
+        }
+        assert_eq!(role(Locale::gl, "ROOM"), "Sala (ROOM)");
+    }
 
     #[test]
     fn a_region_reads_with_its_code() {

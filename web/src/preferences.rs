@@ -276,9 +276,10 @@ pub fn pills(options: Vec<Choice>) -> impl IntoView {
 
 /// The languages meshctl speaks, each in its own words, by their names:
 /// a list and not pills, for there will be more than fit side by side.
-pub const LANGUAGES: [(Language, &str, &str); 2] = [
+pub const LANGUAGES: [(Language, &str, &str); 3] = [
     (Language::En, "en", "English"),
     (Language::Es, "es", "Español"),
+    (Language::Gl, "gl", "Galego"),
 ];
 
 /// A language's value in a list of them; none, the browser's.

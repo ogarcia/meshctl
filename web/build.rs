@@ -12,7 +12,7 @@ use std::path::PathBuf;
 const DEFAULT: &str = "en";
 
 /// Every other language there is a catalog for.
-const OTHERS: &[&str] = &["es"];
+const OTHERS: &[&str] = &["es", "gl"];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo::rerun-if-changed=build.rs");

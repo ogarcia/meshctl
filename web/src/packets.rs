@@ -1136,6 +1136,7 @@ fn meshcore_summary(port: &str, payload: &serde_json::Value, locale: Locale) -> 
             let (hops, snrs) = trace(payload);
             let done = match locale {
                 Locale::es => format!("{} de {} saltos", snrs.len(), hops.len()),
+                Locale::gl => format!("{} de {} saltos", snrs.len(), hops.len()),
                 Locale::en => format!("{} of {} hops", snrs.len(), hops.len()),
             };
             match snrs.last() {
@@ -1288,7 +1289,7 @@ fn telemetry(payload: &Value, locale: Locale) -> Option<String> {
         stats["num_total_nodes"].as_u64(),
     ) {
         let nodes = match locale {
-            Locale::es => "nodos",
+            Locale::es | Locale::gl => "nodos",
             Locale::en => "nodes",
         };
         parts.push(format!("{online}/{total} {nodes}"));

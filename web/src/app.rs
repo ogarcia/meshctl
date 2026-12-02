@@ -615,6 +615,7 @@ impl Live {
         match self.preferences.with_untracked(|p| p.language) {
             Some(Language::En) => Locale::en,
             Some(Language::Es) => Locale::es,
+            Some(Language::Gl) => Locale::gl,
             None => browser_locale(),
         }
     }
@@ -1836,6 +1837,8 @@ fn browser_locale() -> Locale {
             let language = language.to_lowercase();
             if language.starts_with("es") {
                 Some(Locale::es)
+            } else if language.starts_with("gl") {
+                Some(Locale::gl)
             } else if language.starts_with("en") {
                 Some(Locale::en)
             } else {
@@ -1862,6 +1865,7 @@ fn Shell() -> impl IntoView {
         i18n.set_locale(match preferences.language {
             Some(Language::En) => Locale::en,
             Some(Language::Es) => Locale::es,
+            Some(Language::Gl) => Locale::gl,
             None => browser_locale(),
         });
     });
@@ -3694,6 +3698,7 @@ fn export_node(live: Live, node: u32) {
     let locale = live.locale();
     let lang = match locale {
         Locale::es => "es",
+        Locale::gl => "gl",
         _ => "en",
     };
     let title = td_string!(locale, node_export).to_owned();

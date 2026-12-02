@@ -49,7 +49,7 @@ impl Kept {
 /// A count, its thousands set apart as the language does.
 fn count(locale: Locale, n: u64) -> String {
     let separator = match locale {
-        Locale::es => '.',
+        Locale::es | Locale::gl => '.',
         _ => ',',
     };
     let digits = n.to_string();
@@ -75,7 +75,7 @@ fn size(locale: Locale, bytes: u64) -> String {
     };
     let written = format!("{value:.1}");
     let written = match locale {
-        Locale::es => written.replace('.', ","),
+        Locale::es | Locale::gl => written.replace('.', ","),
         _ => written,
     };
     format!("{written} {unit}")

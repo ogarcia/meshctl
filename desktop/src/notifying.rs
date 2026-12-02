@@ -13,28 +13,32 @@ use tauri::{AppHandle, Manager};
 
 /// The panel's own words, each language's, as its translations have them:
 /// those of notifications, said in no other place.
-static WORDS: LazyLock<[HashMap<String, String>; 2]> = LazyLock::new(|| {
+static WORDS: LazyLock<[HashMap<String, String>; 3]> = LazyLock::new(|| {
     let read = |json: &str| serde_json::from_str(json).unwrap_or_default();
     [
         read(include_str!("../../web/locales/en.json")),
         read(include_str!("../../web/locales/es.json")),
+        read(include_str!("../../web/locales/gl.json")),
     ]
 });
+
+/// The system's language, among those the panel speaks; English if none.
+fn system_language() -> Language {
+    match sys_locale::get_locale() {
+        Some(locale) if locale.starts_with("es") => Language::Es,
+        Some(locale) if locale.starts_with("gl") => Language::Gl,
+        _ => Language::En,
+    }
+}
 
 /// A notification's words, by their key in the panel's translations, in a
 /// language: the interface's if one was chosen, the system's if not;
 /// English's where it has none, as the panel falls back.
 fn said(key: &str, language: Option<Language>, name: Option<&str>) -> String {
-    let language = language.unwrap_or_else(|| {
-        if sys_locale::get_locale().is_some_and(|locale| locale.starts_with("es")) {
-            Language::Es
-        } else {
-            Language::En
-        }
-    });
-    let words = match language {
+    let words = match language.unwrap_or_else(system_language) {
         Language::En => &WORDS[0],
         Language::Es => &WORDS[1],
+        Language::Gl => &WORDS[2],
     };
     let text = words
         .get(key)
@@ -160,6 +164,7 @@ mod tests {
             ..notification()
         };
         assert_eq!(body(&entered, Some(Language::Es)), "Entró en 🏠 Home");
+        assert_eq!(body(&notification(), Some(Language::Gl)), "Mensaxe nova");
         let full = Notification {
             contacts_full: true,
             ..notification()

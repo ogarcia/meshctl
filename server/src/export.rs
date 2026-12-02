@@ -21,7 +21,7 @@ pub async fn node(
     radio: RadioId,
     node: Node,
     window: i64,
-    spanish: bool,
+    lang: &str,
 ) -> Result<Option<(String, Vec<u8>)>> {
     let num = node.num;
     let Some(latest) = radios.latest(radio, num).await? else {
@@ -116,10 +116,7 @@ pub async fn node(
     }
 
     let files = [
-        (
-            "README.txt",
-            readme(&node, window, now, spanish).into_bytes(),
-        ),
+        ("README.txt", readme(&node, window, now, lang).into_bytes()),
         ("node.json", serde_json::to_vec_pretty(&whole)?),
         ("telemetry.csv", points.done()),
         ("requests.csv", asked.done()),
@@ -158,11 +155,35 @@ fn word(what: &impl serde::Serialize) -> String {
     }
 }
 
-/// What is in the ZIP, in the interface's language: English or Spanish.
-fn readme(node: &Node, window: i64, now: i64, spanish: bool) -> String {
+/// What is in the ZIP, in the interface's language: English, Spanish or
+/// Galician.
+fn readme(node: &Node, window: i64, now: i64, lang: &str) -> String {
     let name = node.long_name.clone().unwrap_or_else(|| node.id.clone());
     let (id, at, hours) = (&node.id, time(now), window / 3600);
-    if spanish {
+    if lang == "gl" {
+        return format!(
+            "{name} ({id}), tal como o amosaba meshctl o {at}, nas últimas {hours} horas.\n\
+             \n\
+             node.json        Todo, tal como o ten a API de meshctl: o nodo, o último\n\
+             \x20                que dixo de cada tipo, a súa telemetría e o que se lle\n\
+             \x20                pediu, co que respondeu.\n\
+             telemetry.csv    A súa telemetría, un punto por fila: hora, métrica, valor.\n\
+             \x20                En períodos longos os puntos fanse media, como nas\n\
+             \x20                gráficas. Baterías en %, tensións en V, temperaturas en\n\
+             \x20                °C, humidade en %, presión en hPa, SNR en dB, RSSI en dBm.\n\
+             requests.csv     O que se lle pediu, o máis antigo primeiro: cando, que, en\n\
+             \x20                que canle, como rematou, por que se fallou e cando\n\
+             \x20                respondeu.\n\
+             traceroutes.csv  As rutas trazadas ata el, un salto por fila: de ida e de\n\
+             \x20                volta, cada unha desde o seu primeiro nodo; a SNR coa\n\
+             \x20                que cada nodo oíu o anterior, en dB; en MeshCore, o hash\n\
+             \x20                dun repetidor e se o seu nodo é unha suposición.\n\
+             \n\
+             As horas van en UTC, en ISO 8601. Os nomes das columnas e das métricas\n\
+             van en inglés, como na API.\n"
+        );
+    }
+    if lang == "es" {
         return format!(
             "{name} ({id}), tal como lo mostraba meshctl el {at}, en las últimas {hours} horas.\n\
              \n\

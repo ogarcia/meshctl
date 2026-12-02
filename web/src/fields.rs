@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! The settings of the device's sections and of the modules, in Spanish:
-//! what the protobufs say of each, label and description, put faithfully.
-//! In English, and for any field not here, the protobufs' own words.
+//! The settings of the device's sections and of the modules, in Spanish
+//! and in Galician: what the protobufs say of each, label and description,
+//! put faithfully. In English, and for any field not here, the protobufs'
+//! own words.
 
 use crate::i18n::Locale;
 
@@ -838,9 +839,16 @@ const ES: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// A field's label and description in Spanish, if here.
-pub fn spanish(id: &str) -> Option<(&'static str, &'static str)> {
-    ES.iter()
+/// A field's label and description in the interface's language, if here:
+/// in English, none, as the protobufs' own words are.
+pub fn translated(locale: Locale, id: &str) -> Option<(&'static str, &'static str)> {
+    let table = match locale {
+        Locale::es => ES,
+        Locale::gl => GL,
+        Locale::en => return None,
+    };
+    table
+        .iter()
         .find(|(known, _, _)| *known == id)
         .map(|(_, label, description)| (*label, *description))
 }
@@ -1146,6 +1154,16 @@ pub fn precision(id: &str) -> Option<(u32, u32, u32)> {
     }
 }
 
+/// A special interval's words in Galician, by its English ones: those
+/// [`intervals`] gives.
+pub fn special_in_galician(english: &'static str) -> &'static str {
+    match english {
+        "Until the button is pressed" => "Ata premer o botón",
+        "Always on" => "Sempre acesa",
+        other => other,
+    }
+}
+
 /// The intervals a field offers when they are not the common ones: short
 /// waits, a screen on for an hour at most or for ever.
 pub fn intervals(id: &str) -> Option<(&'static [i64], Option<Special>)> {
@@ -1179,18 +1197,23 @@ pub fn intervals(id: &str) -> Option<(&'static [i64], Option<Special>)> {
 /// those the protobufs say zero turns off, the firmware's default for the
 /// rest.
 pub fn zero(locale: Locale, id: &str) -> String {
-    let (es, en) = match id {
+    let (es, en, gl) = match id {
         "config.power.on_battery_shutdown_after_secs"
         | "config.display.auto_screen_carousel_secs"
         | "module.external_notification.nag_timeout"
         | "module.traffic_management.position_min_interval_secs"
-        | "module.traffic_management.rate_limit_window_secs" => ("Desactivado", "Off"),
-        "module.detection_sensor.state_broadcast_secs" => ("Solo al cambiar", "Only on a change"),
-        _ => ("Por defecto", "Default"),
+        | "module.traffic_management.rate_limit_window_secs" => {
+            ("Desactivado", "Off", "Desactivado")
+        }
+        "module.detection_sensor.state_broadcast_secs" => {
+            ("Solo al cambiar", "Only on a change", "Só ao cambiar")
+        }
+        _ => ("Por defecto", "Default", "Predeterminado"),
     };
     match locale {
         Locale::es => es.to_owned(),
         Locale::en => en.to_owned(),
+        Locale::gl => gl.to_owned(),
     }
 }
 
@@ -1287,6 +1310,11 @@ pub fn choice(locale: Locale, field: &str, code: &str) -> String {
         return match locale {
             Locale::es => (*es).to_owned(),
             Locale::en => (*en).to_owned(),
+            Locale::gl => GL_CHOICES
+                .iter()
+                .find(|(f, c, _)| *f == family && *c == code)
+                .map_or(*en, |(_, _, gl)| *gl)
+                .to_owned(),
         };
     }
     // Those that read the same in any language.
@@ -1297,6 +1325,7 @@ pub fn choice(locale: Locale, field: &str, code: &str) -> String {
         return match (inverted, locale) {
             (false, _) => format!("{angle}°"),
             (true, Locale::es) => format!("{angle}°, invertida"),
+            (true, Locale::gl) => format!("{angle}°, invertida"),
             (true, Locale::en) => format!("{angle}°, inverted"),
         };
     }
@@ -1319,6 +1348,985 @@ pub fn choice(locale: Locale, field: &str, code: &str) -> String {
     }
     crate::sections::words(&code.to_lowercase())
 }
+
+/// By `section.field`: the label, and the description (empty for none), in
+/// Galician.
+const GL: &[(&str, &str, &str)] = &[
+    // Device.
+    (
+        "config.device.button_gpio",
+        "GPIO do botón",
+        "Pin GPIO do botón de usuario; pódese reasignar en placas con varios botóns.",
+    ),
+    (
+        "config.device.buzzer_gpio",
+        "GPIO do zumbador",
+        "Pin GPIO do zumbador PWM.",
+    ),
+    (
+        "config.device.rebroadcast_mode",
+        "Modo de retransmisión",
+        "",
+    ),
+    (
+        "config.device.node_info_broadcast_secs",
+        "Intervalo de información do nodo",
+        "Cada canto se envía a información do nodo. De forma predeterminada 3 horas, como mínimo 1 hora.",
+    ),
+    (
+        "config.device.double_tap_as_button_press",
+        "Dobre toque como botón",
+        "Trata un dobre toque nos acelerómetros compatibles como unha pulsación do botón de usuario.",
+    ),
+    (
+        "config.device.disable_triple_click",
+        "Desactivar o triplo clic",
+        "Desactiva o atallo de premer tres veces o botón de usuario.",
+    ),
+    (
+        "config.device.tzdef",
+        "Fuso horario",
+        "Definición de fuso horario POSIX.",
+    ),
+    (
+        "config.device.led_heartbeat_disabled",
+        "Desactivar o latexo do LED",
+        "Apaga o LED que escintila no dispositivo. Na maioría é un de ata 4 LED; os do cargador e o GPS non se poden controlar.",
+    ),
+    ("config.device.buzzer_mode", "Modo do zumbador", ""),
+    // Position.
+    (
+        "config.position.position_broadcast_secs",
+        "Intervalo de emisión",
+        "O tempo máximo que pasa un nodo sen emitir a súa posición.",
+    ),
+    (
+        "config.position.position_broadcast_smart_enabled",
+        "Posición intelixente",
+        "",
+    ),
+    (
+        "config.position.fixed_position",
+        "Posición fixa",
+        "A última latitude, lonxitude e altitude coñecidas emítense pola malla en cada intervalo de posición, en lugar dunha lectura do GPS en directo.",
+    ),
+    (
+        "config.position.gps_update_interval",
+        "Intervalo de actualización",
+        "Cada canto se tenta obter unha posición do GPS.",
+    ),
+    (
+        "config.position.position_flags",
+        "Campos de posición",
+        "Campos opcionais que incluír ao montar as mensaxes de posición.",
+    ),
+    (
+        "config.position.rx_gpio",
+        "GPIO de recepción do GPS",
+        "Pin GPIO para RX do GPS.",
+    ),
+    (
+        "config.position.tx_gpio",
+        "GPIO de transmisión do GPS",
+        "Pin GPIO para TX do GPS.",
+    ),
+    (
+        "config.position.broadcast_smart_minimum_distance",
+        "Distancia mínima",
+        "O cambio mínimo de distancia antes de considerar unha emisión intelixente da posición.",
+    ),
+    (
+        "config.position.broadcast_smart_minimum_interval_secs",
+        "Intervalo mínimo",
+        "O intervalo máis curto entre actualizacións de posición unha vez alcanzada a distancia mínima.",
+    ),
+    (
+        "config.position.gps_en_gpio",
+        "GPIO de activación do GPS",
+        "Pin GPIO para activar o GPS.",
+    ),
+    ("config.position.gps_mode", "Modo do GPS", ""),
+    // Power.
+    (
+        "config.power.is_power_saving",
+        "Aforro de enerxía",
+        "Dúrmeo todo canto pode; cos roles Rastrexador e Sensor inclúe tamén a radio LoRa. Non o uses se queres usar o dispositivo coas apps do móbil ou se o dispositivo non ten botón de usuario.",
+    ),
+    (
+        "config.power.on_battery_shutdown_after_secs",
+        "Apagar ao perder a alimentación",
+        "Canto tarda o dispositivo en apagarse despois de quitarlle a alimentación externa. Cero para desactivalo; os valores por debaixo de 30 segundos súbense a 30.",
+    ),
+    (
+        "config.power.adc_multiplier_override",
+        "Corrección do ADC",
+        "",
+    ),
+    (
+        "config.power.wait_bluetooth_secs",
+        "Espera do Bluetooth",
+        "Canto se espera antes de apagar o Bluetooth cando non hai nada conectado. Só ESP32.",
+    ),
+    (
+        "config.power.sds_secs",
+        "Sono profundo",
+        "Se o sono lixeiro se alonga, baixa a sono profundo durante este tempo ou ata premer o botón. Só ESP32.",
+    ),
+    (
+        "config.power.ls_secs",
+        "Sono lixeiro",
+        "Canto dura o sono lixeiro: a CPU parada, o LoRa e o GPS acesos e o Bluetooth apagado. Só ESP32.",
+    ),
+    (
+        "config.power.min_wake_secs",
+        "Tempo mínimo esperto",
+        "Ao recibir un paquete en sono lixeiro, canto segue esperto, sen Bluetooth, antes de volver durmir. Só ESP32.",
+    ),
+    (
+        "config.power.device_battery_ina_address",
+        "Enderezo do INA da batería",
+        "Enderezo I2C do sensor INA_2XX co que se le a voltaxe da batería.",
+    ),
+    ("config.power.powermon_enables", "Monitor de enerxía", ""),
+    // Network.
+    (
+        "config.network.wifi_enabled",
+        "Wi-Fi activado",
+        "Activar a wifi desactiva a conexión Bluetooth coa app.",
+    ),
+    (
+        "config.network.wifi_ssid",
+        "SSID",
+        "Nome da rede wifi á que conectarse.",
+    ),
+    (
+        "config.network.wifi_psk",
+        "Contrasinal",
+        "Contrasinal da rede wifi.",
+    ),
+    (
+        "config.network.ntp_server",
+        "Servidor NTP",
+        "Enderezo do servidor NTP. De forma predeterminada meshtastic.pool.ntp.org.",
+    ),
+    (
+        "config.network.eth_enabled",
+        "Ethernet activado",
+        "Nas placas ESP32, activar Ethernet desactiva a conexión Bluetooth coa app.",
+    ),
+    ("config.network.address_mode", "Modo de enderezo", ""),
+    ("config.network.ipv4_config.ip", "IP", ""),
+    ("config.network.ipv4_config.gateway", "Pasarela", ""),
+    ("config.network.ipv4_config.subnet", "Subrede", ""),
+    ("config.network.ipv4_config.dns", "DNS", ""),
+    ("config.network.rsyslog_server", "Servidor rsyslog", ""),
+    (
+        "config.network.enabled_protocols",
+        "Protocolos activados",
+        "Emitir paquetes por UDP na rede local.",
+    ),
+    ("config.network.ipv6_enabled", "IPv6 activado", ""),
+    // Display.
+    (
+        "config.display.screen_on_secs",
+        "Pantalla acesa durante",
+        "Canto segue acesa a pantalla despois de premer o botón de usuario ou recibir mensaxes.",
+    ),
+    (
+        "config.display.auto_screen_carousel_secs",
+        "Intervalo do carrusel",
+        "Pasa soa á seguinte páxina da pantalla, coma un carrusel, con este intervalo.",
+    ),
+    (
+        "config.display.flip_screen",
+        "Xirar a pantalla",
+        "Xira a pantalla en vertical.",
+    ),
+    (
+        "config.display.units",
+        "Unidades",
+        "Unidades que se amosan na pantalla do dispositivo.",
+    ),
+    (
+        "config.display.oled",
+        "Tipo de OLED",
+        "Substitúe a detección automática da pantalla OLED.",
+    ),
+    (
+        "config.display.displaymode",
+        "Modo de pantalla",
+        "Substitúe a disposición de pantalla predeterminada.",
+    ),
+    (
+        "config.display.heading_bold",
+        "Cabeceira en negra",
+        "Pon en negra o texto da cabeceira da pantalla.",
+    ),
+    (
+        "config.display.wake_on_tap_or_motion",
+        "Espertar a pantalla cun toque ou movemento",
+        "Require que o dispositivo teña acelerómetro.",
+    ),
+    (
+        "config.display.compass_orientation",
+        "Orientación do compás",
+        "Indica como xirar ou inverter a saída do compás para que se amose ben.",
+    ),
+    (
+        "config.display.use_12h_clock",
+        "Reloxo de 12 horas",
+        "Pon o reloxo da pantalla en formato de 12 horas.",
+    ),
+    (
+        "config.display.use_long_node_name",
+        "Nome longo do nodo",
+        "Amosa na pantalla os nomes completos dos nodos en lugar dos curtos.",
+    ),
+    (
+        "config.display.enable_message_bubbles",
+        "Burbullas de mensaxes",
+        "Debuxa as mensaxes na pantalla como burbullas.",
+    ),
+    (
+        "config.display.bearings_view_radar",
+        "Vista de radar",
+        "Amosa os nodos próximos nun minimapa de radar en lugar da lista de rumbos e distancias.",
+    ),
+    (
+        "config.display.radar_favorites_only",
+        "Radar só con favoritos",
+        "Limita o minimapa de radar aos nodos favoritos.",
+    ),
+    // Bluetooth.
+    (
+        "config.bluetooth.enabled",
+        "Bluetooth activado",
+        "Activa o Bluetooth no dispositivo.",
+    ),
+    (
+        "config.bluetooth.mode",
+        "Modo de emparellamento",
+        "Forma de emparellar por Bluetooth.",
+    ),
+    (
+        "config.bluetooth.fixed_pin",
+        "PIN fixo",
+        "PIN fixo para emparellar por Bluetooth. Úsase cando o modo de emparellamento é PIN fixo.",
+    ),
+    // Ambient lighting.
+    (
+        "module.ambient_lighting.led_state",
+        "Estado do LED",
+        "O estado do LED (aceso ou apagado).",
+    ),
+    (
+        "module.ambient_lighting.current",
+        "Corrente",
+        "Corrente coa que se alimenta a saída do LED.",
+    ),
+    (
+        "module.ambient_lighting.red",
+        "Vermello",
+        "O nivel de vermello do LED de luz ambiental.",
+    ),
+    (
+        "module.ambient_lighting.green",
+        "Verde",
+        "O nivel de verde do LED de luz ambiental.",
+    ),
+    (
+        "module.ambient_lighting.blue",
+        "Azul",
+        "O nivel de azul do LED de luz ambiental.",
+    ),
+    // Audio.
+    (
+        "module.audio.codec2_enabled",
+        "Codec2 activado",
+        "Activa a codificación e descodificación de audio Codec2 para comunicarse por voz a través da malla.",
+    ),
+    (
+        "module.audio.ptt_pin",
+        "Pin PTT",
+        "Número de pin GPIO do premer para falar. 0 usa o GPIO 39.",
+    ),
+    (
+        "module.audio.bitrate",
+        "Taxa de bits",
+        "A taxa de bits de Codec2. A frecuencia de mostraxe é sempre 8 kHz. As taxas máis baixas usan menos largo de banda, pero reducen a calidade do audio.",
+    ),
+    ("module.audio.i2s_ws", "Pin de selección de palabra I2S", ""),
+    ("module.audio.i2s_sd", "Pin de entrada de datos I2S", ""),
+    ("module.audio.i2s_din", "Pin de saída de datos I2S", ""),
+    ("module.audio.i2s_sck", "Pin de reloxo I2S", ""),
+    // Canned messages.
+    (
+        "module.canned_message.rotary1_enabled",
+        "Codificador rotativo",
+        "Activa o codificador rotativo.",
+    ),
+    (
+        "module.canned_message.inputbroker_pin_a",
+        "Pin A",
+        "Pin GPIO do porto A do codificador rotativo.",
+    ),
+    (
+        "module.canned_message.inputbroker_pin_b",
+        "Pin B",
+        "Pin GPIO do porto B do codificador rotativo.",
+    ),
+    (
+        "module.canned_message.inputbroker_pin_press",
+        "Pin de pulsación",
+        "Pin GPIO do botón do codificador.",
+    ),
+    (
+        "module.canned_message.inputbroker_event_cw",
+        "Evento ao xirar á dereita",
+        "Evento de entrada ao xirar no sentido das agullas do reloxo.",
+    ),
+    (
+        "module.canned_message.inputbroker_event_ccw",
+        "Evento ao xirar á esquerda",
+        "Evento de entrada ao xirar en sentido contrario ás agullas do reloxo.",
+    ),
+    (
+        "module.canned_message.inputbroker_event_press",
+        "Evento ao premer o codificador",
+        "Evento de entrada ao premer o codificador.",
+    ),
+    (
+        "module.canned_message.updown1_enabled",
+        "Entrada arriba, abaixo e selección",
+        "Activa a entrada arriba, abaixo e selección.",
+    ),
+    (
+        "module.canned_message.send_bell",
+        "Enviar campá",
+        "Envía o carácter de campá coas mensaxes.",
+    ),
+    // Detection sensor.
+    (
+        "module.detection_sensor.enabled",
+        "Sensor de detección activado",
+        "Activa o módulo do sensor de detección. Ten que estar activado tanto no nodo co sensor como nos nodos que queiran recibir as súas mensaxes ou ver o seu rexistro e a súa gráfica.",
+    ),
+    (
+        "module.detection_sensor.minimum_broadcast_secs",
+        "Tempo mínimo entre avisos de detección",
+        "Tempo mínimo entre os avisos de detección.",
+    ),
+    (
+        "module.detection_sensor.state_broadcast_secs",
+        "Intervalo de emisión do estado",
+        "Cada canto se envía o estado do sensor á malla, se detectase algo ou non. 0 só o envía ao detectar.",
+    ),
+    (
+        "module.detection_sensor.send_bell",
+        "Enviar campá",
+        "Envía a campá ASCII coa mensaxe de aviso. Útil para disparar un aviso externo coa campá.",
+    ),
+    (
+        "module.detection_sensor.name",
+        "Nome",
+        "Nome do sensor nas mensaxes da malla.",
+    ),
+    (
+        "module.detection_sensor.monitor_pin",
+        "Pin GPIO que vixiar",
+        "Pin GPIO cuxos cambios de estado se vixían. 0 desactiva o módulo.",
+    ),
+    (
+        "module.detection_sensor.detection_trigger_type",
+        "Tipo de disparo",
+        "Tipo de evento que o dispara.",
+    ),
+    (
+        "module.detection_sensor.use_pullup",
+        "Usar a resistencia pull-up interna",
+        "Activa a resistencia pull-up interna do pin vixiado.",
+    ),
+    // External notification.
+    (
+        "module.external_notification.enabled",
+        "Avisos externos activados",
+        "Activa os avisos externos.",
+    ),
+    (
+        "module.external_notification.output_ms",
+        "Duración da saída GPIO",
+        "En modo GPIO, canto tempo se mantén activa a saída.",
+    ),
+    (
+        "module.external_notification.output",
+        "Pin GPIO de saída",
+        "Pin GPIO que se activa co aviso. De forma predeterminada, o pin EXT_NOTIFY_OUT da placa.",
+    ),
+    (
+        "module.external_notification.active",
+        "Activo en alto",
+        "Activado, o pin de saída ponse en alto ao activarse; desactivado, en baixo.",
+    ),
+    (
+        "module.external_notification.alert_message",
+        "Avisar ao recibir unha mensaxe",
+        "Avisa cando chega unha mensaxe.",
+    ),
+    (
+        "module.external_notification.alert_bell",
+        "Avisar ao recibir unha campá",
+        "Avisa co carácter de campá.",
+    ),
+    (
+        "module.external_notification.use_pwm",
+        "Usar zumbador PWM",
+        "Usa unha saída PWM (como o zumbador RAK) para as melodías en lugar dunha saída de acendido e apagado. Ignora os axustes de saída, duración e activo, e usa o GPIO do zumbador da configuración do dispositivo.",
+    ),
+    (
+        "module.external_notification.output_vibra",
+        "Pin GPIO do vibrador",
+        "Pin de saída do motor de vibración.",
+    ),
+    (
+        "module.external_notification.output_buzzer",
+        "Pin GPIO do zumbador",
+        "Pin de saída do zumbador.",
+    ),
+    (
+        "module.external_notification.alert_message_vibra",
+        "Vibrar ao recibir unha mensaxe",
+        "Activa o motor de vibración GPIO cando chega unha mensaxe.",
+    ),
+    (
+        "module.external_notification.alert_message_buzzer",
+        "Zumbador ao recibir unha mensaxe",
+        "Soa cando chega unha mensaxe.",
+    ),
+    (
+        "module.external_notification.alert_bell_vibra",
+        "Vibrar ao recibir unha campá",
+        "Vibra co carácter de campá.",
+    ),
+    (
+        "module.external_notification.alert_bell_buzzer",
+        "Zumbador ao recibir unha campá",
+        "Soa co carácter de campá.",
+    ),
+    (
+        "module.external_notification.nag_timeout",
+        "Duración do aviso",
+        "Canto dura o aviso.",
+    ),
+    (
+        "module.external_notification.use_i2s_as_buzzer",
+        "Usar I2S como zumbador",
+        "Permite que os dispositivos con saída de audio I2S propia usen o altofalante para as melodías RTTTL coma se fose un zumbador. O T-Watch S3 e o T-Deck, por exemplo, poden facelo.",
+    ),
+    // Mesh beacon.
+    ("module.mesh_beacon.flags", "Opcións", ""),
+    (
+        "module.mesh_beacon.broadcast_offer_frequency_slot",
+        "Rañura de frecuencia ofrecida",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_message",
+        "Mensaxe",
+        "Mensaxe das emisións da baliza, ata 60 bytes.",
+    ),
+    (
+        "module.mesh_beacon.broadcast_offer_channel.name",
+        "Nome da canle ofrecida",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_offer_channel.id",
+        "Id da canle ofrecida",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_offer_channel.uplink_enabled",
+        "A canle ofrecida sobe a MQTT",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_offer_channel.downlink_enabled",
+        "A canle ofrecida baixa de MQTT",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_offer_channel.module_settings.position_precision",
+        "Precisión de posición da canle ofrecida",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_offer_channel.module_settings.is_muted",
+        "Canle ofrecida silenciada",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_offer_channel.use_aead",
+        "Cifrado autenticado da canle ofrecida",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_offer_region",
+        "Rexión ofrecida",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_offer_preset",
+        "Preset ofrecido",
+        "",
+    ),
+    (
+        "module.mesh_beacon.broadcast_interval_secs",
+        "Intervalo",
+        "Cada canto se emite a baliza. Como mínimo 1 hora.",
+    ),
+    // MQTT.
+    (
+        "module.mqtt.enabled",
+        "MQTT activado",
+        "Activa a pasarela MQTT.",
+    ),
+    (
+        "module.mqtt.address",
+        "Enderezo",
+        "Enderezo do servidor MQTT.",
+    ),
+    ("module.mqtt.username", "Usuario", "Usuario de MQTT."),
+    (
+        "module.mqtt.password",
+        "Contrasinal",
+        "Contrasinal de MQTT.",
+    ),
+    (
+        "module.mqtt.encryption_enabled",
+        "Cifrado activado",
+        "Envía os paquetes cifrados a MQTT. Desactivado, o servidor e calquera que poida publicar nel son de tanta confianza coma os membros da canle.",
+    ),
+    (
+        "module.mqtt.tls_enabled",
+        "TLS activado",
+        "Conéctase ao servidor MQTT por TLS.",
+    ),
+    ("module.mqtt.root", "Tema raíz", "Tema raíz de MQTT."),
+    (
+        "module.mqtt.proxy_to_client_enabled",
+        "MQTT a través do cliente",
+        "Usa o móbil ou o cliente conectado para levar as mensaxes a MQTT, en lugar de conectarse directamente.",
+    ),
+    (
+        "module.mqtt.map_reporting_enabled",
+        "Informes para o mapa",
+        "O teu nodo enviará cada certo tempo un informe para o mapa, sen cifrar, ao servidor MQTT configurado. Inclúe id, nome curto e longo, posición aproximada, modelo de hardware, rol, versión do firmware, rexión LoRa, preset do módem e nome da canle principal.",
+    ),
+    (
+        "module.mqtt.map_report_settings.publish_interval_secs",
+        "Intervalo de publicación no mapa",
+        "Cada canto se publica un informe para o mapa. Como mínimo 1 hora.",
+    ),
+    (
+        "module.mqtt.map_report_settings.position_precision",
+        "Precisión da posición no mapa",
+        "O lonxe que pode estar do sitio que o mapa público amosa para o nodo.",
+    ),
+    (
+        "module.mqtt.map_report_settings.should_report_location",
+        "Compartir no mapa",
+        "Consentimento para publicar sen cifrar os datos deste nodo e a súa posición aproximada no mapa de MQTT. Sen el non se envía ningún informe.",
+    ),
+    // Neighbour info.
+    (
+        "module.neighbor_info.enabled",
+        "Información de veciños activada",
+        "Activa a emisión de información de veciños. Envía cada certo tempo información sobre os veciños que se oen directamente, para axudar a ver a topoloxía da malla.",
+    ),
+    (
+        "module.neighbor_info.update_interval",
+        "Intervalo de actualización",
+        "Cada canto se emite a información de veciños. Como mínimo 4 horas.",
+    ),
+    (
+        "module.neighbor_info.transmit_over_lora",
+        "Transmitir por LoRa",
+        "Se se transmite a información de veciños por LoRa ademais de por MQTT e á app conectada. Non dispoñible en canles coa chave e o nome predeterminados.",
+    ),
+    // People counter.
+    (
+        "module.paxcounter.enabled",
+        "Contador de persoas activado",
+        "Activado, o contador de persoas conta os dispositivos wifi e Bluetooth próximos. Para que funcione, a wifi e o Bluetooth teñen que estar desactivados.",
+    ),
+    (
+        "module.paxcounter.paxcounter_update_interval",
+        "Intervalo de actualización",
+        "Cada canto se envían os recontos á malla.",
+    ),
+    (
+        "module.paxcounter.wifi_threshold",
+        "Limiar da wifi",
+        "Limiar de RSSI para contar dispositivos wifi.",
+    ),
+    (
+        "module.paxcounter.ble_threshold",
+        "Limiar de BLE",
+        "Limiar de RSSI para contar dispositivos BLE.",
+    ),
+    // Range test.
+    (
+        "module.range_test.enabled",
+        "Proba de alcance activada",
+        "Activa o módulo de proba de alcance.",
+    ),
+    (
+        "module.range_test.sender",
+        "Intervalo de envío",
+        "Este dispositivo enviará mensaxes de proba de alcance co intervalo escollido. 0 desactiva o envío.",
+    ),
+    (
+        "module.range_test.save",
+        "Gardar",
+        "Garda un CSV cos detalles das mensaxes de proba de alcance; polo de agora, só en dispositivos ESP32 con servidor web.",
+    ),
+    (
+        "module.range_test.clear_on_reboot",
+        "Borrar ao reiniciar",
+        "",
+    ),
+    // Remote hardware.
+    (
+        "module.remote_hardware.enabled",
+        "Hardware remoto activado",
+        "",
+    ),
+    (
+        "module.remote_hardware.allow_undefined_pin_access",
+        "Permitir o acceso a pins non definidos",
+        "",
+    ),
+    // Serial.
+    (
+        "module.serial.enabled",
+        "Porto serie activado",
+        "Activa o módulo do porto serie.",
+    ),
+    (
+        "module.serial.echo",
+        "Eco",
+        "Se se activa, os paquetes que envíes devólvense polo porto serie.",
+    ),
+    (
+        "module.serial.rxd",
+        "Pin GPIO de recepción (rxd)",
+        "Número de pin RX.",
+    ),
+    (
+        "module.serial.txd",
+        "Pin GPIO de transmisión (txd)",
+        "Número de pin TX.",
+    ),
+    (
+        "module.serial.baud",
+        "Baudios",
+        "Velocidade do porto serie en baudios.",
+    ),
+    (
+        "module.serial.timeout",
+        "Tempo de espera",
+        "Canto esperar antes de tratar os datos serie recibidos como un paquete completo. 0 usa 250 ms.",
+    ),
+    (
+        "module.serial.mode",
+        "Modo",
+        "Modo de funcionamento do módulo do porto serie.",
+    ),
+    (
+        "module.serial.override_console_serial_port",
+        "Usar o porto serie da consola",
+        "Usa o porto serie da consola para o módulo serie. Só funciona en modos de saída como NMEA e CalTopo.",
+    ),
+    // Store and forward.
+    (
+        "module.store_forward.enabled",
+        "Gardar e reenviar activado",
+        "Activa o módulo de gardar e reenviar.",
+    ),
+    (
+        "module.store_forward.heartbeat",
+        "Enviar latexo",
+        "Envía un latexo para anunciar que o servidor está aí.",
+    ),
+    (
+        "module.store_forward.records",
+        "Número de rexistros",
+        "Número máximo de mensaxes que gardar. 0 usa tres cuartas partes da PSRAM libre.",
+    ),
+    (
+        "module.store_forward.history_return_max",
+        "Máximo de historial devolto",
+        "Número máximo de mensaxes gardadas que se devolven por petición. 0 usa 25.",
+    ),
+    (
+        "module.store_forward.history_return_window",
+        "Xanela do historial devolto",
+        "Ata canto tempo atrás, en minutos, se devolven as mensaxes gardadas. 0 usa 240.",
+    ),
+    (
+        "module.store_forward.is_server",
+        "Servidor",
+        "Fai deste dispositivo un servidor de gardar e reenviar. Require un ESP32 con PSRAM.",
+    ),
+    // TAK.
+    ("module.tak.team", "Equipo", "Cor do equipo TAK."),
+    ("module.tak.role", "Rol", "Rol do membro TAK."),
+    // Telemetry.
+    (
+        "module.telemetry.device_update_interval",
+        "Intervalo de métricas do dispositivo",
+        "Cada canto se envían as métricas do dispositivo pola malla.",
+    ),
+    (
+        "module.telemetry.environment_update_interval",
+        "Intervalo de métricas do contorno",
+        "Cada canto se envían as métricas do contorno pola malla.",
+    ),
+    (
+        "module.telemetry.environment_measurement_enabled",
+        "Métricas do contorno activadas",
+        "Recolle medidas do contorno.",
+    ),
+    (
+        "module.telemetry.environment_screen_enabled",
+        "Amosar na pantalla do dispositivo",
+        "Amosa as medidas do contorno no dispositivo.",
+    ),
+    (
+        "module.telemetry.environment_display_fahrenheit",
+        "Amosar en Fahrenheit",
+        "Amosa o contorno en graos Fahrenheit.",
+    ),
+    (
+        "module.telemetry.air_quality_enabled",
+        "Métricas de calidade do aire activadas",
+        "Recolle métricas de calidade do aire.",
+    ),
+    (
+        "module.telemetry.air_quality_interval",
+        "Intervalo de calidade do aire",
+        "Cada canto se envían as métricas de calidade do aire pola malla.",
+    ),
+    (
+        "module.telemetry.power_measurement_enabled",
+        "Medidas de enerxía activadas",
+        "Recolle métricas de enerxía.",
+    ),
+    (
+        "module.telemetry.power_update_interval",
+        "Intervalo de métricas de enerxía",
+        "Cada canto se envían as métricas de enerxía pola malla.",
+    ),
+    (
+        "module.telemetry.power_screen_enabled",
+        "Pantalla de enerxía",
+        "Amosa as métricas de enerxía no dispositivo.",
+    ),
+    (
+        "module.telemetry.health_measurement_enabled",
+        "Medidas de saúde activadas",
+        "",
+    ),
+    (
+        "module.telemetry.health_update_interval",
+        "Intervalo de métricas de saúde",
+        "Cada canto se envían as métricas de saúde pola malla.",
+    ),
+    (
+        "module.telemetry.health_screen_enabled",
+        "Pantalla de saúde",
+        "",
+    ),
+    (
+        "module.telemetry.device_telemetry_enabled",
+        "Emitir as métricas do dispositivo",
+        "Emite as métricas do dispositivo á malla. Desactivado, só se envían aos clientes conectados.",
+    ),
+    (
+        "module.telemetry.air_quality_screen_enabled",
+        "Pantalla de calidade do aire",
+        "Amosa as medicións de calidade do aire no dispositivo.",
+    ),
+    // Traffic management.
+    (
+        "module.traffic_management.position_min_interval_secs",
+        "Intervalo mínimo de posición",
+        "As posicións dun mesmo nodo que cheguen antes deste tempo descártanse.",
+    ),
+    (
+        "module.traffic_management.nodeinfo_direct_response_max_hops",
+        "Saltos máximos para responder NodeInfo",
+        "Responde desde a caché ás peticións de NodeInfo de quen estea a este número de saltos ou menos. Como moito 3 nos routers; os demais roles só responden aos veciños directos.",
+    ),
+    (
+        "module.traffic_management.rate_limit_window_secs",
+        "Xanela do límite de envío",
+        "O tempo durante o que se contan os paquetes.",
+    ),
+    (
+        "module.traffic_management.rate_limit_max_packets",
+        "Máximo de paquetes por xanela",
+        "O máximo de paquetes que pode enviar un nodo en cada xanela.",
+    ),
+    (
+        "module.traffic_management.unknown_packet_threshold",
+        "Limiar de paquetes indescifrables",
+        "Paquetes indescifrables que pode enviar un nodo en 5 minutos antes de que se descarten.",
+    ),
+];
+
+/// A choice's words in Galician, by the field it is of (its last part) and its
+/// code.
+const GL_CHOICES: &[(&str, &str, &str)] = &[
+    ("rebroadcast_mode", "ALL", "Todo"),
+    (
+        "rebroadcast_mode",
+        "ALL_SKIP_DECODING",
+        "Todo, sen descifrar",
+    ),
+    ("rebroadcast_mode", "LOCAL_ONLY", "Só as canles propias"),
+    ("rebroadcast_mode", "KNOWN_ONLY", "Só nodos coñecidos"),
+    ("rebroadcast_mode", "NONE", "Nada"),
+    (
+        "rebroadcast_mode",
+        "CORE_PORTNUMS_ONLY",
+        "Só os portos básicos",
+    ),
+    ("buzzer_mode", "ALL_ENABLED", "Todo activado"),
+    ("buzzer_mode", "DISABLED", "Desactivado"),
+    ("buzzer_mode", "NOTIFICATIONS_ONLY", "Só avisos"),
+    ("buzzer_mode", "SYSTEM_ONLY", "Só o sistema"),
+    ("buzzer_mode", "DIRECT_MSG_ONLY", "Só mensaxes directas"),
+    ("fem_lna_mode", "DISABLED", "Desactivado"),
+    ("fem_lna_mode", "ENABLED", "Activado"),
+    ("fem_lna_mode", "NOT_PRESENT", "Non ten"),
+    (
+        "fem_lna_mode",
+        "AUTO",
+        "Automático, segundo o ruído de fondo",
+    ),
+    ("gps_mode", "DISABLED", "Desactivado"),
+    ("gps_mode", "ENABLED", "Activado"),
+    ("gps_mode", "NOT_PRESENT", "Non ten"),
+    ("address_mode", "DHCP", "DHCP"),
+    ("address_mode", "STATIC", "Estático"),
+    ("units", "METRIC", "Métrico"),
+    ("units", "IMPERIAL", "Imperial"),
+    ("oled", "OLED_AUTO", "Automático"),
+    ("oled", "OLED_SH1107_128_128", "SH1107 128×128"),
+    ("oled", "OLED_SH1107_ROTATED", "SH1107 xirada"),
+    ("displaymode", "DEFAULT", "Predeterminado"),
+    ("displaymode", "TWOCOLOR", "Dúas cores"),
+    ("displaymode", "INVERTED", "Invertida"),
+    ("displaymode", "COLOR", "Cor"),
+    ("mode", "RANDOM_PIN", "PIN aleatorio"),
+    ("mode", "FIXED_PIN", "PIN fixo"),
+    ("mode", "NO_PIN", "Sen PIN"),
+    ("mode", "DEFAULT", "Predeterminado"),
+    ("mode", "SIMPLE", "Simple"),
+    ("mode", "PROTO", "Protobuf"),
+    ("mode", "TEXTMSG", "Mensaxes de texto"),
+    ("mode", "VE_DIRECT", "VE.Direct"),
+    ("mode", "NMEA", "NMEA"),
+    ("mode", "WS85", "WS85"),
+    ("mode", "MS_CONFIG", "MS_CONFIG"),
+    ("mode", "CALTOPO", "CalTopo"),
+    ("mode", "LOG", "Rexistro"),
+    ("mode", "LOGTEXT", "Rexistro de texto"),
+    ("mode", "MODBUS", "Modbus"),
+    ("bitrate", "CODEC2_DEFAULT", "Predeterminado"),
+    ("baud", "BAUD_DEFAULT", "Predeterminado"),
+    ("inputbroker_event_cw", "NONE", "Ningún"),
+    ("inputbroker_event_cw", "SELECT", "Seleccionar"),
+    ("inputbroker_event_cw", "UP", "Arriba"),
+    ("inputbroker_event_cw", "DOWN", "Abaixo"),
+    ("inputbroker_event_cw", "LEFT", "Esquerda"),
+    ("inputbroker_event_cw", "RIGHT", "Dereita"),
+    ("inputbroker_event_cw", "CANCEL", "Cancelar"),
+    ("inputbroker_event_cw", "BACK", "Atrás"),
+    ("detection_trigger_type", "LOGIC_LOW", "Nivel baixo"),
+    ("detection_trigger_type", "LOGIC_HIGH", "Nivel alto"),
+    (
+        "detection_trigger_type",
+        "FALLING_EDGE",
+        "Flanco de baixada",
+    ),
+    ("detection_trigger_type", "RISING_EDGE", "Flanco de subida"),
+    (
+        "detection_trigger_type",
+        "EITHER_EDGE_ACTIVE_LOW",
+        "Calquera flanco, activo en baixo",
+    ),
+    (
+        "detection_trigger_type",
+        "EITHER_EDGE_ACTIVE_HIGH",
+        "Calquera flanco, activo en alto",
+    ),
+    ("enabled_protocols", "UDP_BROADCAST", "Emitir por UDP"),
+    ("position_flags", "ALTITUDE", "Altitude"),
+    (
+        "position_flags",
+        "ALTITUDE_MSL",
+        "Altitude sobre o nivel do mar",
+    ),
+    ("position_flags", "GEOIDAL_SEPARATION", "Separación xeoidal"),
+    ("position_flags", "DOP", "DOP"),
+    ("position_flags", "HVDOP", "HDOP e VDOP"),
+    ("position_flags", "SATINVIEW", "Satélites á vista"),
+    ("position_flags", "SEQ_NO", "Número de secuencia"),
+    ("position_flags", "TIMESTAMP", "Marca de tempo"),
+    ("position_flags", "HEADING", "Rumbo"),
+    ("position_flags", "SPEED", "Velocidade"),
+    ("flags", "FLAG_LISTEN_ENABLED", "Escoitar balizas"),
+    ("flags", "FLAG_BROADCAST_ENABLED", "Emitir balizas"),
+    ("flags", "FLAG_LEGACY_SPLIT", "Dividir para firmware antigo"),
+    ("powermon_enables", "CPU_DeepSleep", "CPU en sono profundo"),
+    ("powermon_enables", "CPU_LightSleep", "CPU en sono lixeiro"),
+    ("powermon_enables", "Vext1_On", "Vext1 acesa"),
+    ("powermon_enables", "Lora_RXOn", "LoRa recibindo"),
+    ("powermon_enables", "Lora_TXOn", "LoRa transmitindo"),
+    ("powermon_enables", "Lora_RXActive", "LoRa recepción activa"),
+    ("powermon_enables", "BT_On", "Bluetooth aceso"),
+    ("powermon_enables", "LED_On", "LED aceso"),
+    ("powermon_enables", "Screen_On", "Pantalla acesa"),
+    ("powermon_enables", "Screen_Drawing", "Pantalla debuxando"),
+    ("powermon_enables", "Wifi_On", "Wi-Fi aceso"),
+    ("powermon_enables", "GPS_Active", "GPS activo"),
+    ("team", "Unspecifed_Color", "Sen especificar"),
+    ("team", "White", "Branco"),
+    ("team", "Yellow", "Amarelo"),
+    ("team", "Orange", "Laranxa"),
+    ("team", "Magenta", "Maxenta"),
+    ("team", "Red", "Vermello"),
+    ("team", "Maroon", "Granate"),
+    ("team", "Purple", "Morado"),
+    ("team", "Dark_Blue", "Azul escuro"),
+    ("team", "Blue", "Azul"),
+    ("team", "Cyan", "Ciano"),
+    ("team", "Teal", "Verde azulado"),
+    ("team", "Green", "Verde"),
+    ("team", "Dark_Green", "Verde escuro"),
+    ("team", "Brown", "Marrón"),
+    ("role", "Unspecifed", "Sen especificar"),
+    ("role", "TeamMember", "Membro do equipo"),
+    ("role", "TeamLead", "Xefe de equipo"),
+    ("role", "HQ", "Cuartel xeral"),
+    ("role", "Sniper", "Tirador"),
+    ("role", "Medic", "Sanitario"),
+    ("role", "ForwardObserver", "Observador avanzado"),
+    ("role", "RTO", "Radiooperador"),
+    ("role", "K9", "Unidade canina"),
+];
 
 #[cfg(test)]
 mod tests {

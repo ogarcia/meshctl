@@ -220,8 +220,9 @@ pub fn EmojiPicker(
     let search = RwSignal::new(String::new());
 
     Effect::new(move |_| {
+        // Emojibase names none in Galician: Spanish's are the nearest.
         let language = match i18n.get_locale() {
-            Locale::es => "es",
+            Locale::es | Locale::gl => "es",
             Locale::en => "en",
         };
         spawn_local(async move {

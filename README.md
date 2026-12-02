@@ -341,7 +341,8 @@ cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [api 
 | `fakes`   | Pretend Meshtastic and MeshCore radios, to work without one    |
 
 Translations are in `web/locales/`, one JSON file per language, English being
-the reference. Using a key English does not declare is a compile error; one
+the reference: Spanish and Galician beside it, Galician a first draft that
+those who speak it are welcome to put right. Using a key English does not declare is a compile error; one
 another language lacks is a build warning, and shows in English meanwhile.
 
 The names of the radios' codes (regions, roles, settings, why a packet was

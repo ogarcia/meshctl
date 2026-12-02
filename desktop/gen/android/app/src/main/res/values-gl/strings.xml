@@ -1,0 +1,13 @@
+<resources>
+    <string name="listening_channel">Escoita das radios</string>
+    <string name="listening_text">Escoitando as túas radios coa app pechada</string>
+    <string name="messages_channel">Mensaxes</string>
+    <string name="message_new">Mensaxe nova</string>
+    <string name="waypoint_shared">Compartiu un waypoint</string>
+    <string name="waypoint_entered">Entrou en</string>
+    <string name="waypoint_left">Saíu de</string>
+    <string name="back_again">Preme atrás outra vez para saír</string>
+    <string name="file_saved">Gardado</string>
+    <string name="file_not_saved">Non se puido gardar aí</string>
+    <string name="contacts_full">A súa lista de contactos está chea: os nodos novos que oe non se gardan.</string>
+</resources>

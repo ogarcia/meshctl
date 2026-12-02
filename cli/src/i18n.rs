@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 const LOCALES: &[(&str, &str)] = &[
     ("en", include_str!("../locales/en.json")),
     ("es", include_str!("../locales/es.json")),
+    ("gl", include_str!("../locales/gl.json")),
 ];
 
 static TEXTS: OnceLock<HashMap<String, String>> = OnceLock::new();

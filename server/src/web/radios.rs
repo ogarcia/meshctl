@@ -767,8 +767,8 @@ async fn telemetry(
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct ExportLanguage {
-    /// `es` for its README in Spanish; English otherwise, as the data's own
-    /// names always are.
+    /// `es` or `gl` for its README in Spanish or Galician; English otherwise,
+    /// as the data's own names always are.
     lang: Option<String>,
 }
 
@@ -819,8 +819,8 @@ async fn export(
         .window
         .unwrap_or(24 * 3600)
         .clamp(WINDOW_MIN, WINDOW_MAX);
-    let spanish = language.lang.as_deref() == Some("es");
-    match crate::export::node(&state.radios, radio, node, window, spanish).await {
+    let lang = language.lang.as_deref().unwrap_or("en");
+    match crate::export::node(&state.radios, radio, node, window, lang).await {
         Ok(Some((name, zip))) => (
             [
                 (

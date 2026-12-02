@@ -672,8 +672,8 @@ fn FieldInput(
 ) -> impl IntoView {
     let i18n = use_i18n();
     let name = field.name.clone();
-    // In the interface's language: Spanish from our own words for it, any
-    // other the protobufs'.
+    // In the interface's language: Spanish and Galician from our own words
+    // for it, English the protobufs'.
     let english = (
         field.label.clone().unwrap_or_else(|| words(&field.name)),
         field.description.clone().unwrap_or_default(),
@@ -681,9 +681,9 @@ fn FieldInput(
     let id = format!("{section}.{name}");
     let field_id = id.clone();
     let said = Signal::derive(
-        move || match (i18n.get_locale(), crate::fields::spanish(&id)) {
-            (Locale::es, Some((label, description))) => (label.to_owned(), description.to_owned()),
-            _ => english.clone(),
+        move || match crate::fields::translated(i18n.get_locale(), &id) {
+            Some((label, description)) => (label.to_owned(), description.to_owned()),
+            None => english.clone(),
         },
     );
     let label = Signal::derive(move || said.with(|s| s.0.clone()));
@@ -985,6 +985,7 @@ fn FieldInput(
                         Some((value, es, en)) if value == secs => match i18n.get_locale() {
                             Locale::es => es.to_owned(),
                             Locale::en => en.to_owned(),
+                            Locale::gl => crate::fields::special_in_galician(en).to_owned(),
                         },
                         _ if secs == 0 => crate::fields::zero(i18n.get_locale(), &field_id),
                         _ => interval_label(secs),
