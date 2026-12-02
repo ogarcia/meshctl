@@ -142,7 +142,7 @@ const ES: &[(&str, &str, &str)] = &[
     (
         "config.power.device_battery_ina_address",
         "Dirección del INA de la batería",
-        "",
+        "Dirección I2C del sensor INA_2XX con el que se lee el voltaje de la batería.",
     ),
     ("config.power.powermon_enables", "Monitor de energía", ""),
     // Network.
@@ -237,12 +237,22 @@ const ES: &[(&str, &str, &str)] = &[
     (
         "config.display.use_long_node_name",
         "Nombre largo del nodo",
-        "",
+        "Muestra en la pantalla los nombres completos de los nodos en lugar de los cortos.",
     ),
     (
         "config.display.enable_message_bubbles",
         "Burbujas de mensajes",
-        "",
+        "Dibuja los mensajes en la pantalla como burbujas.",
+    ),
+    (
+        "config.display.bearings_view_radar",
+        "Vista de radar",
+        "Muestra los nodos cercanos en un minimapa de radar en lugar de la lista de rumbos y distancias.",
+    ),
+    (
+        "config.display.radar_favorites_only",
+        "Radar solo con favoritos",
+        "Limita el minimapa de radar a los nodos favoritos.",
     ),
     // Bluetooth.
     (
@@ -688,7 +698,7 @@ const ES: &[(&str, &str, &str)] = &[
     (
         "module.serial.override_console_serial_port",
         "Usar el puerto serie de la consola",
-        "",
+        "Usa el puerto serie de la consola para el módulo serie. Solo funciona en modos de salida como NMEA y CalTopo.",
     ),
     // Store and forward.
     (
@@ -798,7 +808,7 @@ const ES: &[(&str, &str, &str)] = &[
     (
         "module.telemetry.air_quality_screen_enabled",
         "Pantalla de calidad del aire",
-        "",
+        "Muestra las mediciones de calidad del aire en el dispositivo.",
     ),
     // Traffic management.
     (
@@ -884,6 +894,15 @@ const CHOICES: &[(&str, &str, &str, &str)] = &[
         "DIRECT_MSG_ONLY",
         "Solo mensajes directos",
         "Direct messages only",
+    ),
+    ("fem_lna_mode", "DISABLED", "Desactivado", "Disabled"),
+    ("fem_lna_mode", "ENABLED", "Activado", "Enabled"),
+    ("fem_lna_mode", "NOT_PRESENT", "No tiene", "Not present"),
+    (
+        "fem_lna_mode",
+        "AUTO",
+        "Automático, según el ruido de fondo",
+        "Automatic, by the noise floor",
     ),
     ("gps_mode", "DISABLED", "Desactivado", "Disabled"),
     ("gps_mode", "ENABLED", "Activado", "Enabled"),
