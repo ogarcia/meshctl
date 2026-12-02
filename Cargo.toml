@@ -3,6 +3,7 @@
 #   proto   the Meshtastic protobufs and the stream framing; pure, no I/O
 #   core    the link to a radio (TCP or serial) and, later, the domain model
 #   api     the types the daemon and every client share; compiles to WASM
+#   locales every text in every language, and how each language writes
 #   server  the daemon, meshctld, as a library and its binary
 #   web     the Leptos (CSR) interface, built with trunk and embedded in server
 #   desktop the daemon in a window of its own, with Tauri: the desktop app
@@ -17,8 +18,8 @@
 # both: it needs WebKitGTK on Linux, which a daemon's build host need not
 # have; CI checks it on its own, and the desktop packages build it.
 [workspace]
-members = ["proto", "core", "api", "server", "web", "desktop", "cli", "fakes"]
-default-members = ["proto", "core", "api", "server", "cli"]
+members = ["proto", "core", "api", "locales", "server", "web", "desktop", "cli", "fakes"]
+default-members = ["proto", "core", "api", "locales", "server", "cli"]
 resolver = "3"
 
 [workspace.package]
@@ -33,6 +34,7 @@ repository = "https://github.com/ogarcia/meshctl"
 [workspace.dependencies]
 meshctl-api = { path = "api" }
 meshctl-core = { path = "core" }
+meshctl-locales = { path = "locales" }
 meshctl-proto = { path = "proto" }
 prost = "0.14"
 prost-reflect = "0.16"

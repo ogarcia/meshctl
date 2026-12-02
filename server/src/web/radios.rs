@@ -767,8 +767,9 @@ async fn telemetry(
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct ExportLanguage {
-    /// `es` or `gl` for its README in Spanish or Galician; English otherwise,
-    /// as the data's own names always are.
+    /// The code of a language the interface speaks, `es` or `gl`, for its
+    /// README in it; English for any other, or none, as the data's own
+    /// names always are.
     lang: Option<String>,
 }
 
@@ -819,8 +820,12 @@ async fn export(
         .window
         .unwrap_or(24 * 3600)
         .clamp(WINDOW_MIN, WINDOW_MAX);
-    let lang = language.lang.as_deref().unwrap_or("en");
-    match crate::export::node(&state.radios, radio, node, window, lang).await {
+    let language = language
+        .lang
+        .as_deref()
+        .and_then(meshctl_locales::from_code)
+        .unwrap_or(meshctl_api::Language::En);
+    match crate::export::node(&state.radios, radio, node, window, language).await {
         Ok(Some((name, zip))) => (
             [
                 (

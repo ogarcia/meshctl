@@ -436,6 +436,8 @@
   "packets_reply_to": "Contesta a {{ id }}",
   "packets_marks": "Además",
   "packets_encrypted": "Cifrado",
+  "packets_trace_hops": "{done} de {total} saltos",
+  "packets_nodes_online": "{online}/{total} nodos",
   "node_page": "Detalles",
   "node_message": "Mensaje",
   "node_signal": "Señal",

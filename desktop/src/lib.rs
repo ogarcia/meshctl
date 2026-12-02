@@ -322,6 +322,15 @@ pub fn run() {
     });
 }
 
+/// The system's language, among those meshctl speaks; English if none.
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+fn system_language() -> meshctl_api::Language {
+    sys_locale::get_locale()
+        .as_deref()
+        .and_then(meshctl_locales::from_tag)
+        .unwrap_or(meshctl_api::Language::En)
+}
+
 /// The tray, where there is one: a click shows the window; its menu shows it
 /// or quits, which stops the daemon.
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -329,16 +338,12 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    let locale = sys_locale::get_locale().unwrap_or_default();
-    let (show_words, quit_words) = if locale.starts_with("es") {
-        ("Mostrar meshctl", "Salir")
-    } else if locale.starts_with("gl") {
-        ("Amosar meshctl", "Saír")
-    } else {
-        ("Show meshctl", "Quit")
+    let language = system_language();
+    let words = |key: &'static str| -> &'static str {
+        meshctl_locales::system().said(language, key).unwrap_or(key)
     };
-    let show_item = MenuItem::with_id(app, "show", show_words, true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", quit_words, true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "show", words("tray.show"), true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", words("tray.quit"), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("meshctl")

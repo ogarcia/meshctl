@@ -1,0 +1,5 @@
+{
+  "export.readme": "{name} ({id}), as meshctl showed it on {at}, over the latest {hours} hours.\n\nnode.json        All of it, as meshctl's API has it: the node, the latest\n                 of each kind it told, its telemetry, and what it was\n                 asked, with what it answered.\ntelemetry.csv    Its telemetry, one point a row: time, metric, value. Over\n                 a long while, points are averaged, as the charts show\n                 them. Batteries in %, voltages in V, temperatures in °C,\n                 humidity in %, pressure in hPa, SNR in dB, RSSI in dBm.\nrequests.csv     What it was asked, the oldest first: when, what, on which\n                 channel, how it ended, why not if it failed, and when it\n                 answered.\ntraceroutes.csv  The routes traced to it, one hop a row: towards it and\n                 back, each from its first node; the SNR each node heard\n                 the one before it at, in dB; on MeshCore, a relay's hash\n                 and whether its node is guessed.\n\nTimes are in UTC, ISO 8601.\n",
+  "tray.show": "Show meshctl",
+  "tray.quit": "Quit"
+}

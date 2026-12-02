@@ -21,6 +21,7 @@ leptos = { version = "0.8", features = ["csr"] }
 # leptos_i18n follows Leptos' minor versions: 0.6 is the one for Leptos 0.8.
 leptos_i18n = { version = "0.6", features = ["csr"] }
 meshctl-api.workspace = true
+meshctl-locales.workspace = true
 # The radio's own contact as a QR, drawn as SVG: no images, no JavaScript.
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 # QR codes read from the camera or a photo, in Rust: no browser API that
@@ -34,3 +35,5 @@ web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "Clipboard"
 
 [build-dependencies]
 leptos_i18n_build = { version = "0.6", features = ["csr"] }
+# The languages there are, and where their words are.
+meshctl-locales.workspace = true

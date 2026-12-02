@@ -2,68 +2,40 @@
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
 //! What the command line says, in the language the system speaks: its help
-//! and its own messages. The commands and options keep their names. clap's
-//! own errors, a command mistyped, stay in English: they would take
-//! rewriting one by one.
+//! and its own messages, from `locales/cli/`. The commands and options keep
+//! their names. clap's own errors, a command mistyped, stay in English: they
+//! would take rewriting one by one.
 
 use clap::Command;
-use std::collections::HashMap;
+use meshctl_api::Language;
 use std::sync::OnceLock;
 
-/// The languages there are texts in, English first: what any other falls
-/// back to.
-const LOCALES: &[(&str, &str)] = &[
-    ("en", include_str!("../locales/en.json")),
-    ("es", include_str!("../locales/es.json")),
-    ("gl", include_str!("../locales/gl.json")),
-];
-
-static TEXTS: OnceLock<HashMap<String, String>> = OnceLock::new();
+/// The language the texts are in, once read.
+static LANGUAGE: OnceLock<Language> = OnceLock::new();
 
 /// The system's language, as `LC_ALL`, `LC_MESSAGES` or `LANG` say, in that
-/// order: `es_ES.UTF-8` is `es`.
-fn system() -> String {
+/// order: `es_ES.UTF-8` is Spanish. English if meshctl does not speak it.
+fn system() -> Language {
     ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
         .filter_map(|name| std::env::var(name).ok())
         .find(|value| !value.is_empty())
-        .map(|value| {
-            value
-                .split(['_', '.', '@'])
-                .next()
-                .unwrap_or_default()
-                .to_lowercase()
-        })
-        .unwrap_or_default()
+        .and_then(|value| meshctl_locales::from_tag(&value))
+        .unwrap_or(Language::En)
 }
 
-/// A language's texts, those it lacks in English.
-fn texts(language: &str) -> HashMap<String, String> {
-    let read = |json: &str| -> HashMap<String, String> {
-        serde_json::from_str(json).expect("the locales are JSON objects of strings")
-    };
-    let mut texts = read(LOCALES[0].1);
-    if let Some((_, json)) = LOCALES.iter().find(|(name, _)| *name == language) {
-        texts.extend(read(json));
-    }
-    texts
-}
-
-/// A text, by its key; the key itself if there is none, which a test keeps
-/// from happening.
+/// A text, by its key, English's where the language lacks it; the key itself
+/// if there is none, which a test keeps from happening.
 pub fn t(key: &str) -> String {
-    TEXTS
-        .get_or_init(|| texts(&system()))
-        .get(key)
-        .cloned()
-        .unwrap_or_else(|| key.to_owned())
+    let language = *LANGUAGE.get_or_init(system);
+    meshctl_locales::cli()
+        .said(language, key)
+        .map_or_else(|| key.to_owned(), str::to_owned)
 }
 
 /// A text with its `{name}`s filled in.
 pub fn tf(key: &str, values: &[(&str, &str)]) -> String {
-    values.iter().fold(t(key), |text, (name, value)| {
-        text.replace(&format!("{{{name}}}"), value)
-    })
+    meshctl_locales::fill(&t(key), values)
 }
 
 /// The command line, its help in the system's language: each command's by
@@ -157,39 +129,33 @@ mod tests {
     use super::*;
     use clap::CommandFactory;
     use std::cell::RefCell;
+    use std::collections::HashSet;
 
-    /// Every key the help asks for, of a command given its texts.
-    fn asked(texts: &HashMap<String, String>) -> Vec<String> {
+    /// Every key English has.
+    fn english() -> HashSet<&'static str> {
+        meshctl_locales::cli().keys(Language::En).collect()
+    }
+
+    /// Every key the help asks for that English lacks; that every other
+    /// language has what English has is the `locales` crate's to test.
+    #[test]
+    fn the_help_has_every_text() {
+        let english = english();
         let missing = RefCell::new(Vec::new());
         let t = |key: &str| {
-            texts.get(key).cloned().unwrap_or_else(|| {
+            if !english.contains(key) {
                 missing.borrow_mut().push(key.to_owned());
-                key.to_owned()
-            })
+            }
+            key.to_owned()
         };
         let mut command = localize_with(crate::Cli::command(), "meshctl", &t);
         command.build();
-        missing.into_inner()
-    }
-
-    #[test]
-    fn every_language_has_every_text() {
-        let read = |json: &str| -> HashMap<String, String> { serde_json::from_str(json).unwrap() };
-        let english = read(LOCALES[0].1);
-        assert_eq!(asked(&english), Vec::<String>::new());
-        for (name, json) in &LOCALES[1..] {
-            let texts = read(json);
-            let lacking: Vec<&String> =
-                english.keys().filter(|k| !texts.contains_key(*k)).collect();
-            let extra: Vec<&String> = texts.keys().filter(|k| !english.contains_key(*k)).collect();
-            assert!(lacking.is_empty(), "{name} lacks {lacking:?}");
-            assert!(extra.is_empty(), "{name} has more than English: {extra:?}");
-        }
+        assert_eq!(missing.into_inner(), Vec::<String>::new());
     }
 
     #[test]
     fn every_text_the_code_says_is_there() {
-        let english: HashMap<String, String> = serde_json::from_str(LOCALES[0].1).unwrap();
+        let english = english();
         let sources = [
             include_str!("main.rs"),
             include_str!("client.rs"),
@@ -209,7 +175,7 @@ mod tests {
                     }
                     let rest = &source[at + call.len()..];
                     let key = &rest[..rest.find('"').unwrap()];
-                    if !english.contains_key(key) {
+                    if !english.contains(key) {
                         missing.push(key.to_owned());
                     }
                 }

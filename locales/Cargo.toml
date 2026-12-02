@@ -1,0 +1,15 @@
+[package]
+name = "meshctl-locales"
+description = "meshctl's words in every language it speaks, and how each language writes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+# Compiled into the WASM interface too: nothing here may pull in a runtime
+# or I/O. The catalogs are read into the binaries that use them.
+[dependencies]
+meshctl-api.workspace = true
+serde_json = "1"

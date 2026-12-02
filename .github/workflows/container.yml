@@ -23,6 +23,7 @@ on:
       - "proto/**"
       - "core/**"
       - "api/**"
+      - "locales/**"
       - "server/**"
       - "web/**"
       - ".github/workflows/container.yml"

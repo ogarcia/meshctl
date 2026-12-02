@@ -21,6 +21,7 @@ anyhow = "1"
 clap = { version = "4", features = ["derive", "env", "string"] }
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 meshctl-api.workspace = true
+meshctl-locales.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json = "1"

@@ -7,47 +7,17 @@
 //! conversation.
 
 use meshctl_api::{Language, Notification, Peer, RadioId, WaypointEvent};
-use std::collections::HashMap;
-use std::sync::LazyLock;
 use tauri::{AppHandle, Manager};
-
-/// The panel's own words, each language's, as its translations have them:
-/// those of notifications, said in no other place.
-static WORDS: LazyLock<[HashMap<String, String>; 3]> = LazyLock::new(|| {
-    let read = |json: &str| serde_json::from_str(json).unwrap_or_default();
-    [
-        read(include_str!("../../web/locales/en.json")),
-        read(include_str!("../../web/locales/es.json")),
-        read(include_str!("../../web/locales/gl.json")),
-    ]
-});
-
-/// The system's language, among those the panel speaks; English if none.
-fn system_language() -> Language {
-    match sys_locale::get_locale() {
-        Some(locale) if locale.starts_with("es") => Language::Es,
-        Some(locale) if locale.starts_with("gl") => Language::Gl,
-        _ => Language::En,
-    }
-}
 
 /// A notification's words, by their key in the panel's translations, in a
 /// language: the interface's if one was chosen, the system's if not;
 /// English's where it has none, as the panel falls back.
 fn said(key: &str, language: Option<Language>, name: Option<&str>) -> String {
-    let words = match language.unwrap_or_else(system_language) {
-        Language::En => &WORDS[0],
-        Language::Es => &WORDS[1],
-        Language::Gl => &WORDS[2],
-    };
-    let text = words
-        .get(key)
-        .or_else(|| WORDS[0].get(key))
-        .cloned()
-        .unwrap_or_else(|| key.to_owned());
+    let language = language.unwrap_or_else(crate::system_language);
+    let text = meshctl_locales::panel().said(language, key).unwrap_or(key);
     match name {
-        Some(name) => text.replace("{name}", name),
-        None => text,
+        Some(name) => meshctl_locales::fill(text, &[("name", name)]),
+        None => text.to_owned(),
     }
 }
 

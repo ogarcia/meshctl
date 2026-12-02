@@ -4146,6 +4146,7 @@ dependencies = [
  "clap",
  "jiff 1.0.3",
  "meshctl-api",
+ "meshctl-locales",
  "rustls",
  "serde",
  "serde_json",
@@ -4185,6 +4186,7 @@ dependencies = [
  "jni 0.22.4",
  "meshctl-api",
  "meshctl-core",
+ "meshctl-locales",
  "meshctld",
  "serde_json",
  "sys-locale",
@@ -4224,6 +4226,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "meshctl-locales"
+version = "0.15.0-dev"
+dependencies = [
+ "meshctl-api",
+ "serde_json",
+]
+
+[[package]]
 name = "meshctl-proto"
 version = "0.15.0-dev"
 dependencies = [
@@ -4248,6 +4258,7 @@ dependencies = [
  "leptos_i18n",
  "leptos_i18n_build",
  "meshctl-api",
+ "meshctl-locales",
  "qrcode",
  "rqrr",
  "serde",
@@ -4272,6 +4283,7 @@ dependencies = [
  "jiff 1.0.3",
  "meshctl-api",
  "meshctl-core",
+ "meshctl-locales",
  "meshctl-proto",
  "prost",
  "prost-reflect",

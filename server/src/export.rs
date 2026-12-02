@@ -8,7 +8,7 @@
 
 use crate::radios::Radios;
 use anyhow::Result;
-use meshctl_api::{Node, RadioId, Request, RequestId, RequestReply};
+use meshctl_api::{Language, Node, RadioId, Request, RequestId, RequestReply};
 use serde_json::json;
 
 /// How many of a node's requests are read at a time, going back.
@@ -21,7 +21,7 @@ pub async fn node(
     radio: RadioId,
     node: Node,
     window: i64,
-    lang: &str,
+    language: Language,
 ) -> Result<Option<(String, Vec<u8>)>> {
     let num = node.num;
     let Some(latest) = radios.latest(radio, num).await? else {
@@ -116,7 +116,10 @@ pub async fn node(
     }
 
     let files = [
-        ("README.txt", readme(&node, window, now, lang).into_bytes()),
+        (
+            "README.txt",
+            readme(&node, window, now, language).into_bytes(),
+        ),
         ("node.json", serde_json::to_vec_pretty(&whole)?),
         ("telemetry.csv", points.done()),
         ("requests.csv", asked.done()),
@@ -155,76 +158,20 @@ fn word(what: &impl serde::Serialize) -> String {
     }
 }
 
-/// What is in the ZIP, in the interface's language: English, Spanish or
-/// Galician.
-fn readme(node: &Node, window: i64, now: i64, lang: &str) -> String {
+/// What is in the ZIP, in a language the interface speaks.
+fn readme(node: &Node, window: i64, now: i64, language: Language) -> String {
     let name = node.long_name.clone().unwrap_or_else(|| node.id.clone());
-    let (id, at, hours) = (&node.id, time(now), window / 3600);
-    if lang == "gl" {
-        return format!(
-            "{name} ({id}), tal como o amosaba meshctl o {at}, nas últimas {hours} horas.\n\
-             \n\
-             node.json        Todo, tal como o ten a API de meshctl: o nodo, o último\n\
-             \x20                que dixo de cada tipo, a súa telemetría e o que se lle\n\
-             \x20                pediu, co que respondeu.\n\
-             telemetry.csv    A súa telemetría, un punto por fila: hora, métrica, valor.\n\
-             \x20                En períodos longos os puntos fanse media, como nas\n\
-             \x20                gráficas. Baterías en %, tensións en V, temperaturas en\n\
-             \x20                °C, humidade en %, presión en hPa, SNR en dB, RSSI en dBm.\n\
-             requests.csv     O que se lle pediu, o máis antigo primeiro: cando, que, en\n\
-             \x20                que canle, como rematou, por que se fallou e cando\n\
-             \x20                respondeu.\n\
-             traceroutes.csv  As rutas trazadas ata el, un salto por fila: de ida e de\n\
-             \x20                volta, cada unha desde o seu primeiro nodo; a SNR coa\n\
-             \x20                que cada nodo oíu o anterior, en dB; en MeshCore, o hash\n\
-             \x20                dun repetidor e se o seu nodo é unha suposición.\n\
-             \n\
-             As horas van en UTC, en ISO 8601. Os nomes das columnas e das métricas\n\
-             van en inglés, como na API.\n"
-        );
-    }
-    if lang == "es" {
-        return format!(
-            "{name} ({id}), tal como lo mostraba meshctl el {at}, en las últimas {hours} horas.\n\
-             \n\
-             node.json        Todo, tal como lo tiene la API de meshctl: el nodo, lo\n\
-             \x20                último que dijo de cada tipo, su telemetría y lo que se\n\
-             \x20                le pidió, con lo que respondió.\n\
-             telemetry.csv    Su telemetría, un punto por fila: hora, métrica, valor. En\n\
-             \x20                periodos largos los puntos se promedian, como en las\n\
-             \x20                gráficas. Baterías en %, tensiones en V, temperaturas en\n\
-             \x20                °C, humedad en %, presión en hPa, SNR en dB, RSSI en dBm.\n\
-             requests.csv     Lo que se le pidió, lo más antiguo primero: cuándo, qué, en\n\
-             \x20                qué canal, cómo terminó, por qué si falló y cuándo\n\
-             \x20                respondió.\n\
-             traceroutes.csv  Las rutas trazadas hasta él, un salto por fila: de ida y de\n\
-             \x20                vuelta, cada una desde su primer nodo; la SNR con la que\n\
-             \x20                cada nodo oyó al anterior, en dB; en MeshCore, el hash de\n\
-             \x20                un repetidor y si su nodo es una suposición.\n\
-             \n\
-             Las horas van en UTC, en ISO 8601. Los nombres de las columnas y de las\n\
-             métricas van en inglés, como en la API.\n"
-        );
-    }
-    format!(
-        "{name} ({id}), as meshctl showed it on {at}, over the latest {hours} hours.\n\
-         \n\
-         node.json        All of it, as meshctl's API has it: the node, the latest\n\
-         \x20                of each kind it told, its telemetry, and what it was\n\
-         \x20                asked, with what it answered.\n\
-         telemetry.csv    Its telemetry, one point a row: time, metric, value. Over\n\
-         \x20                a long while, points are averaged, as the charts show\n\
-         \x20                them. Batteries in %, voltages in V, temperatures in °C,\n\
-         \x20                humidity in %, pressure in hPa, SNR in dB, RSSI in dBm.\n\
-         requests.csv     What it was asked, the oldest first: when, what, on which\n\
-         \x20                channel, how it ended, why not if it failed, and when it\n\
-         \x20                answered.\n\
-         traceroutes.csv  The routes traced to it, one hop a row: towards it and\n\
-         \x20                back, each from its first node; the SNR each node heard\n\
-         \x20                the one before it at, in dB; on MeshCore, a relay's hash\n\
-         \x20                and whether its node is guessed.\n\
-         \n\
-         Times are in UTC, ISO 8601.\n"
+    let text = meshctl_locales::system()
+        .said(language, "export.readme")
+        .unwrap_or_default();
+    meshctl_locales::fill(
+        text,
+        &[
+            ("name", &name),
+            ("id", &node.id),
+            ("at", &time(now)),
+            ("hours", &(window / 3600).to_string()),
+        ],
     )
 }
 

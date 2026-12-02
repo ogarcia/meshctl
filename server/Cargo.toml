@@ -20,6 +20,7 @@ anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 clap = { version = "4", features = ["derive", "env"] }
 meshctl-api = { workspace = true, features = ["openapi"] }
+meshctl-locales.workspace = true
 meshctl-core.workspace = true
 meshctl-proto.workspace = true
 prost.workspace = true

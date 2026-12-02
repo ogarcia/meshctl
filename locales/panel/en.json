@@ -436,6 +436,8 @@
   "packets_reply_to": "Replies to {{ id }}",
   "packets_marks": "Also",
   "packets_encrypted": "Encrypted",
+  "packets_trace_hops": "{done} of {total} hops",
+  "packets_nodes_online": "{online}/{total} nodes",
   "node_page": "Details",
   "node_message": "Message",
   "node_signal": "Signal",
