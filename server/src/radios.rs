@@ -5095,17 +5095,17 @@ fn thin(points: Vec<TelemetryPoint>, start: i64, end: i64, most: usize) -> Vec<T
     thinned
 }
 
-/// What a radio refusing a change of settings means for the API.
-/// What a MeshCore radio would not do, as it names it, as a setting it
-/// cannot have; the rest as any radio's.
+/// The most bytes a MeshCore route holds.
+const ROUTE_BYTES: usize = 64;
+
 /// A route as the API writes it, as the radio keeps it: each hop its hash
 /// in hex, as many bytes as the route says, 1 to 3, and 64 bytes at most.
 fn route_path(route: &NodeRoute) -> Option<mesh::ContactPath> {
     let size = usize::from(route.hash_size);
-    if !(1..=3).contains(&size) || route.hops.len() * size > 64 {
+    if !(1..=3).contains(&size) || route.hops.len() > ROUTE_BYTES / size {
         return None;
     }
-    let mut path = Vec::with_capacity(route.hops.len() * size);
+    let mut path = Vec::with_capacity(ROUTE_BYTES);
     for hop in &route.hops {
         let hop = hop.trim();
         if hop.len() != size * 2 || !hop.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -5121,6 +5121,9 @@ fn route_path(route: &NodeRoute) -> Option<mesh::ContactPath> {
     })
 }
 
+/// What a radio refusing a change of settings means for the API.
+/// What a MeshCore radio would not do, as it names it, as a setting it
+/// cannot have; the rest as any radio's.
 fn meshcore_failure(error: AdminError) -> SettingsFailure {
     match error {
         AdminError::Refused(why) => SettingsFailure::Invalid(why),
