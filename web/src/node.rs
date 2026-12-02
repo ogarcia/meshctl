@@ -3513,8 +3513,9 @@ fn RemoteOwner() -> impl IntoView {
     }
 }
 
-/// A MeshCore node heard straight, pinged: how long there and back, and how
-/// each end heard the other. Only for one heard straight, or pinged before.
+/// A MeshCore repeater, room or sensor pinged: how long there and back, and
+/// how each end heard the other. It goes a single hop, whatever the route
+/// kept to it: what it says is whether the node hears the radio straight.
 #[component]
 fn RemotePing() -> impl IntoView {
     let i18n = use_i18n();
@@ -3538,10 +3539,14 @@ fn RemotePing() -> impl IntoView {
         })
     };
     let at = Signal::derive(move || lost().or_else(|| last().map(|(_, at)| at)));
-    let direct = move || {
-        live.nodes
-            .with(|nodes| nodes.get(&asking.num).and_then(|n| n.hops_away))
-            == Some(0)
+    // A repeater passes packets on out of the box; a room or a sensor only
+    // when set to.
+    let repeater = move || {
+        live.nodes.with(|nodes| {
+            nodes
+                .get(&asking.num)
+                .is_some_and(|n| n.role.as_deref() == Some("REPEATER"))
+        })
     };
     // Pinged again: the last one's figures dashed out meanwhile, as like
     // ones coming would seem none had.
@@ -3583,23 +3588,25 @@ fn RemotePing() -> impl IntoView {
                 </dl>
             })}
             {(lost && !pinging).then(|| view! { <p class="hint dim">{t!(i18n, ping_lost)}</p> })}
-            {(!direct()).then(|| view! { <p class="hint dim">{t!(i18n, ping_only_direct)}</p> })}
+            <p class="hint dim">
+                {if repeater() {
+                    t!(i18n, ping_hint).into_any()
+                } else {
+                    t!(i18n, ping_hint_forwards).into_any()
+                }}
+            </p>
         }
     };
-    // Nothing to show of one not heard straight and never pinged: not
-    // there. One pinged before, as it was heard straight, keeps its last.
     move || {
-        (direct() || at.get().is_some()).then(|| {
-            view! {
-                <Section
-                    title=t!(i18n, remote_ping).into_any()
-                    at=at.get()
-                    asked=direct().then_some(Asked::Request(RequestKind::Ping))
-                >
-                    {body}
-                </Section>
-            }
-        })
+        view! {
+            <Section
+                title=t!(i18n, remote_ping).into_any()
+                at=at.get()
+                asked=Some(Asked::Request(RequestKind::Ping))
+            >
+                {body}
+            </Section>
+        }
     }
 }
 

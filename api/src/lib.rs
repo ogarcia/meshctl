@@ -2064,8 +2064,11 @@ pub enum RequestKind {
     /// Who may log in to a MeshCore node, and as what: only its admin is
     /// told, logged in to as for `status`, with the password kept.
     AccessList,
-    /// A MeshCore node heard straight, pinged, with no login: how long there
-    /// and back, and how each end heard the other.
+    /// A MeshCore repeater, room or sensor pinged, with no login: how long
+    /// there and back, and how each end heard the other. It goes a single
+    /// hop, and comes back only from one that hears the radio straight and
+    /// passes packets on: a repeater, a room or a sensor only when set to.
+    /// The route kept to it is left as it was.
     Ping,
     /// The route to a node and back, each hop with the SNR it heard the one
     /// before it at. A Meshtastic radio sends one every thirty seconds at
@@ -2242,8 +2245,8 @@ pub enum RequestReply {
     },
     /// Who may log in to a MeshCore node, and as what, as its admin is told.
     AccessList { nodes: Vec<ListedAccess> },
-    /// A MeshCore node heard straight, pinged: how long there and back, and
-    /// how each end heard the other.
+    /// A MeshCore node pinged: how long there and back, and how each end
+    /// heard the other.
     Ping {
         round_trip_ms: u32,
         /// The SNR it heard the radio at, in dB.

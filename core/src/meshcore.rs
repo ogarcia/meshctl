@@ -2029,29 +2029,34 @@ impl Mesh {
         }
     }
 
-    /// Pings a node the radio hears straight, a repeater's or a room's: a
-    /// trace there and back, which needs no login. Its tag, which its answer
-    /// comes as a [`Event::Reply`] with; [`AdminError::NoPath`] for one not
-    /// heard straight.
+    /// Pings a repeater, a room or a sensor: a trace to it and back, which
+    /// needs no login. It goes straight, a single hop, whatever the route
+    /// kept to it, which it leaves as it was: it comes back only from one
+    /// that hears the radio straight and passes packets on, as a repeater
+    /// does, and a room or a sensor only when set to. Its tag, which its
+    /// answer comes as a [`Event::Reply`] with; [`AdminError::Unsupported`]
+    /// for a companion, which passes nothing on out of the box.
     pub async fn meshcore_ping(&self, num: u32) -> Result<u32, AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
-        let direct = session
-            .paths
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&num)
-            .is_some_and(|(path_len, _)| *path_len & 0x3f == 0 && *path_len != NO_PATH);
-        if !direct {
-            return Err(AdminError::NoPath);
+        let passes_on = self.read(|state| {
+            state
+                .nodes
+                .get(&num)
+                .and_then(|n| n.user.as_ref())
+                .is_some_and(|u| matches!(u.role.as_str(), "REPEATER" | "ROOM" | "SENSOR"))
+        });
+        if !passes_on {
+            return Err(AdminError::Unsupported);
         }
-        // Its hash as the radio writes hashes: one, two or three bytes.
-        let mode = self
-            .read(|state| state.meshcore.as_ref().and_then(|s| s.path_hash_mode))
-            .unwrap_or(0)
-            .min(2);
-        // A trace's hashes are 1, 2, 4 or 8 bytes, by the low two bits of
-        // its flags: three-byte ones go as four.
+        // Its hash as long as a trace takes, eight bytes, so that no other
+        // node in reach whose key starts as its does answers for it: on a
+        // radio that knows of hashes of more than one byte. One that does
+        // not reads a trace's hashes as one byte each.
+        let wide = self
+            .read(|state| state.meshcore.as_ref().map(|s| s.path_hash_mode.is_some()))
+            .unwrap_or(false);
+        let mode = if wide { 3 } else { 0 };
         let size = 1usize << mode;
         self.send_trace(&session, num, mode, key[..size].to_vec(), None)
             .await
