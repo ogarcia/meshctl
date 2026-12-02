@@ -285,6 +285,7 @@ pub(crate) mod tests {
                     rssi: None,
                     hops_away: Some(0),
                     advert_hops: None,
+                    route: None,
                     via_mqtt: false,
                     favorite: false,
                     ignored: false,

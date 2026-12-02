@@ -41,6 +41,7 @@ mod radio_notices;
 mod radios;
 mod remote_nodes;
 mod rooms;
+mod route_edit;
 mod save;
 mod sections;
 mod settings;

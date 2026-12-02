@@ -183,7 +183,7 @@ fn role_of(kind: u8) -> &'static str {
 }
 
 /// A node's key in hex, from the base64 the API gives it in.
-fn key_hex(node: &Node) -> Option<String> {
+pub(crate) fn key_hex(node: &Node) -> Option<String> {
     let base64 = node.public_key.as_deref()?;
     let bytes = window().atob(base64).ok()?;
     let hex: String = bytes.chars().map(|c| format!("{:02x}", c as u32)).collect();

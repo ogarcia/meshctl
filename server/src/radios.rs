@@ -11,10 +11,10 @@ use anyhow::Result;
 use meshctl_api::{
     BADGE_COLORS, Badge, BadgeContent, ChannelSecret, Conversation, ErrorCode, FixedPosition, Hop,
     LinkContents, LinkState, MapView, Message, MessageId, MessageStatus, NewMessage, NewRequest,
-    NodeAccess, NodeCheck, NodeLatest, NodeLogin, NodeSettings, NodeSettingsChange, NodeTelemetry,
-    Pace, Packet, PacketFilter, Peer, PositionShare, Preferences, Radio, RadioId, RadioKind,
-    RadioSettings, Request, RequestKind, SectionSecret, SettingsApplied, SettingsSection,
-    SightingId, Status, TelemetryPoint, TelemetrySeries, Waits,
+    NodeAccess, NodeCheck, NodeLatest, NodeLogin, NodeRoute, NodeSettings, NodeSettingsChange,
+    NodeTelemetry, Pace, Packet, PacketFilter, Peer, PositionShare, Preferences, Radio, RadioId,
+    RadioKind, RadioSettings, Request, RequestKind, SectionSecret, SettingsApplied,
+    SettingsSection, SightingId, Status, TelemetryPoint, TelemetrySeries, Waits,
 };
 use meshctl_core::link::Transport;
 use meshctl_core::mesh::{self, MeshState};
@@ -3632,6 +3632,20 @@ impl Radios {
             .map_err(meshcore_failure)
     }
 
+    /// Has a MeshCore radio go to a node along a route given by hand.
+    pub async fn set_route(
+        &self,
+        id: RadioId,
+        num: u32,
+        route: &NodeRoute,
+    ) -> Result<(), SettingsFailure> {
+        let path = route_path(route).ok_or(SettingsFailure::Invalid("route".into()))?;
+        let mesh = self.meshcore(id)?;
+        mesh.meshcore_set_route(num, path)
+            .await
+            .map_err(meshcore_failure)
+    }
+
     /// Has a MeshCore radio keep a node it does not, which it was heard of.
     pub async fn keep_contact(&self, id: RadioId, num: u32) -> Result<(), SettingsFailure> {
         let mesh = self.meshcore(id)?;
@@ -5050,10 +5064,33 @@ fn thin(points: Vec<TelemetryPoint>, start: i64, end: i64, most: usize) -> Vec<T
 /// What a radio refusing a change of settings means for the API.
 /// What a MeshCore radio would not do, as it names it, as a setting it
 /// cannot have; the rest as any radio's.
+/// A route as the API writes it, as the radio keeps it: each hop its hash
+/// in hex, as many bytes as the route says, 1 to 3, and 64 bytes at most.
+fn route_path(route: &NodeRoute) -> Option<mesh::ContactPath> {
+    let size = usize::from(route.hash_size);
+    if !(1..=3).contains(&size) || route.hops.len() * size > 64 {
+        return None;
+    }
+    let mut path = Vec::with_capacity(route.hops.len() * size);
+    for hop in &route.hops {
+        let hop = hop.trim();
+        if hop.len() != size * 2 || !hop.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        for at in (0..hop.len()).step_by(2) {
+            path.push(u8::from_str_radix(&hop[at..at + 2], 16).ok()?);
+        }
+    }
+    Some(mesh::ContactPath {
+        hash_size: route.hash_size,
+        path,
+    })
+}
+
 fn meshcore_failure(error: AdminError) -> SettingsFailure {
     match error {
         AdminError::Refused(why) => SettingsFailure::Invalid(why),
-        AdminError::UnknownNode => SettingsFailure::Invalid("node".into()),
+        AdminError::UnknownNode | AdminError::OwnNode => SettingsFailure::Invalid("node".into()),
         other => admin_failure(other),
     }
 }
@@ -5483,6 +5520,26 @@ mod tests {
     }
 
     #[test]
+    fn a_route_is_read_as_written() {
+        let route = |hash_size, hops: &[&str]| NodeRoute {
+            hash_size,
+            hops: hops.iter().map(|h| (*h).to_owned()).collect(),
+        };
+        let path = route_path(&route(2, &["a3F2", "7f01"])).unwrap();
+        assert_eq!(path.hash_size, 2);
+        assert_eq!(path.path, [0xa3, 0xf2, 0x7f, 0x01]);
+        assert_eq!(route_path(&route(1, &[])).unwrap().path, Vec::<u8>::new());
+        // Each hop as long as the route says, in hex, 64 bytes at most.
+        assert!(route_path(&route(1, &["a3f2"])).is_none());
+        assert!(route_path(&route(2, &["zz00"])).is_none());
+        assert!(route_path(&route(4, &["a3f27f01"])).is_none());
+        assert!(route_path(&route(3, &["a3f27f"; 22])).is_none());
+        assert!(route_path(&route(3, &["a3f27f"; 21])).is_some());
+        // A multibyte letter is no hex, nor cut in two.
+        assert!(route_path(&route(1, &["ñ"])).is_none());
+    }
+
+    #[test]
     fn a_meshtastic_contact_reads_back() {
         use base64::Engine;
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -5863,6 +5920,7 @@ mod tests {
                 rssi: None,
                 hops_away: None,
                 advert_hops: None,
+                route: None,
                 via_mqtt: false,
                 favorite: false,
                 ignored: false,
@@ -5957,6 +6015,7 @@ mod tests {
             rssi: None,
             hops_away: Some(1),
             advert_hops: None,
+            route: None,
             via_mqtt: false,
             favorite: false,
             ignored: false,
@@ -6003,6 +6062,7 @@ mod tests {
             rssi: None,
             hops_away: Some(0),
             advert_hops: None,
+            route: None,
             via_mqtt: false,
             favorite: false,
             ignored: false,

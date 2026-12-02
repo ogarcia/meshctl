@@ -2168,6 +2168,62 @@
       .removal { display: flex; flex-direction: column; gap: 22px; padding: 16px 20px; }
       .removal .way h3 { margin: 0 0 6px; font-size: 15px; }
       .removal .way > p { margin: 0 0 12px; font-size: 13px; line-height: 1.5; }
+      /*
+       * A MeshCore route given by hand: its width, straight or not, the
+       * repeaters in order, each moved or taken out, and a search that adds.
+       */
+      .route-edit { display: flex; flex-direction: column; gap: 18px; padding: 16px 20px; }
+      .route-edit > .hint { margin: 0; font-size: 13px; line-height: 1.5; }
+      .route-edit .field { display: flex; flex-direction: column; gap: 8px; }
+      .route-edit .field > .hint { font-size: 12px; }
+      .route-edit .field.toggle { flex-direction: row; align-items: center; gap: 10px; }
+      .route-edit .segmented { max-width: 240px; }
+      .route-edit .nothing { margin: 0; font-size: 13px; }
+      .route-edit code { font-family: var(--mc-mono); font-size: 12px; color: var(--mc-muted); }
+      .route-edit .shared { font-size: 12px; color: var(--mc-warn); }
+      .route-hops { display: flex; flex-direction: column; gap: 6px; }
+      .route-hops .radio-row { gap: 10px; padding: 6px 6px 6px 10px; }
+      .route-hops .at { min-width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
+      .route-hops .who {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 8px;
+      }
+      .route-hops .icon-button svg { width: 16px; height: 16px; }
+      .route-found {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border: 1px solid var(--mc-border);
+        border-radius: 8px;
+      }
+      .route-found button {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 8px;
+      }
+      .route-found { max-height: 280px; overflow-y: auto; }
+      .route-found button {
+        width: 100%;
+        padding: 8px 12px;
+        border: 0;
+        border-bottom: 1px solid var(--mc-border);
+        border-radius: 0;
+        background: none;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .route-found li:last-child button { border-bottom: 0; }
+      .route-found button:hover { background: var(--mc-soft); }
+      .route-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; }
+      .route-foot .problem { flex: 1 1 100%; font-size: 13px; color: var(--mc-danger); }
       .removal .way + .way { padding-top: 22px; border-top: 1px solid var(--mc-border); }
       .removal .forget { margin: 0; padding: 0; border: 0; }
       button.danger-outline { border-color: color-mix(in srgb, var(--mc-danger) 50%, var(--mc-border)); color: var(--mc-danger); }
@@ -5353,6 +5409,11 @@
         .radio-row .name { flex-wrap: wrap; row-gap: 2px; }
         .channel-row .pick { flex-wrap: wrap; row-gap: 6px; }
         .channel-row .channel-facts { flex-basis: 100%; flex-wrap: wrap; padding-left: 52px; }
+        /* A node's route: its two buttons, and the width of a hop, the
+           screen wide and even. */
+        .path-actions button { flex: 1 1 0; }
+        .path-actions span { flex-basis: 100%; }
+        .route-edit .segmented { max-width: none; }
         .channel-row .channel-facts:empty { display: none; }
         /* A packet's copy as wide as its drawer, as all above it. */
         .drawer-foot .packet-copy { width: 100%; justify-content: center; }

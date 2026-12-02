@@ -905,6 +905,20 @@ pub async fn reset_path(radio: RadioId, node: u32) -> Result<(), Failure> {
     answer(request.send().await).await.map(|_| ())
 }
 
+/// Has a MeshCore radio go to a node along a route given by hand.
+pub async fn set_route(
+    radio: RadioId,
+    node: u32,
+    route: &meshctl_api::NodeRoute,
+) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/nodes/{node}/route"
+    ))))
+    .json(route)
+    .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// Has a MeshCore radio keep a node it was heard of as one of its contacts.
 pub async fn keep_contact(radio: RadioId, node: u32) -> Result<(), Failure> {
     let request = with_token(Request::post(&url(&format!(

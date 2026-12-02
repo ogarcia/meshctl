@@ -1501,6 +1501,23 @@ pub enum PositionSource {
     External,
 }
 
+/// A MeshCore radio's route to a node: the repeaters a message to it goes
+/// through, in order from the radio out, each by the start of its public
+/// key. The radio learns one as it hears back, or is given one by hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NodeRoute {
+    /// How many bytes of a repeater's key each hop is: 1, 2 or 3. More
+    /// tell repeaters apart better, and need firmware that knows of them
+    /// all along the way.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 3, example = 1))]
+    pub hash_size: u8,
+    /// Each hop, its hash in hex, two digits a byte; none, straight to it.
+    /// No more than 64 bytes in all.
+    #[cfg_attr(feature = "openapi", schema(example = json!(["a3", "7f"])))]
+    pub hops: Vec<String>,
+}
+
 /// A node of the mesh, as heard from the radio.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1548,6 +1565,10 @@ pub struct Node {
     /// one with no route known, the most there is to say how far it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub advert_hops: Option<u32>,
+    /// On MeshCore, the route the radio keeps to it, which `hops_away`
+    /// counts: none when it knows none, and floods to find one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<NodeRoute>,
     /// Whether it was last heard through MQTT rather than over the air.
     pub via_mqtt: bool,
     /// Whether it is a favorite on the radio.

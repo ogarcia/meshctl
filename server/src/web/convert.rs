@@ -64,6 +64,17 @@ pub fn channel(state: &mesh::MeshState, channel: &mesh::Channel) -> api::Channel
     }
 }
 
+/// A MeshCore route, its hops in hex.
+pub fn route(route: &mesh::ContactPath) -> api::NodeRoute {
+    api::NodeRoute {
+        hash_size: route.hash_size,
+        hops: route
+            .hops()
+            .map(|hop| hop.iter().map(|b| format!("{b:02x}")).collect())
+            .collect(),
+    }
+}
+
 pub fn node(node: &mesh::Node) -> api::Node {
     let user = node.user.as_ref();
     api::Node {
@@ -85,6 +96,7 @@ pub fn node(node: &mesh::Node) -> api::Node {
         rssi: node.rssi,
         hops_away: node.hops_away,
         advert_hops: node.advert_hops,
+        route: node.route.as_ref().map(route),
         via_mqtt: node.via_mqtt,
         favorite: node.favorite,
         ignored: node.ignored,

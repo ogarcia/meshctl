@@ -93,6 +93,23 @@ pub enum PositionSource {
     External,
 }
 
+/// A MeshCore radio's route to a node: the repeaters a message to it goes
+/// through, each by the start of its key, in order from the radio out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContactPath {
+    /// How many bytes of a repeater's key each hop is: 1, 2 or 3.
+    pub hash_size: u8,
+    /// The hops' hashes, one after another: none, straight to it.
+    pub path: Vec<u8>,
+}
+
+impl ContactPath {
+    /// Each hop's hash.
+    pub fn hops(&self) -> impl Iterator<Item = &[u8]> {
+        self.path.chunks(usize::from(self.hash_size.max(1)))
+    }
+}
+
 /// A node of the mesh, as heard from the radio.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
@@ -108,6 +125,9 @@ pub struct Node {
     /// of its copies: how far it is heard from, not a way to it, which
     /// `hops_away` is. Kept by meshctl, as the radio keeps none of it.
     pub advert_hops: Option<u32>,
+    /// On MeshCore, the route the radio keeps to it, which `hops_away`
+    /// counts: none when it knows none, and floods to find one.
+    pub route: Option<ContactPath>,
     pub via_mqtt: bool,
     pub favorite: bool,
     /// Whether nothing it sends is to be taken: on Meshtastic, the radio
@@ -144,6 +164,7 @@ impl Node {
             rssi: None,
             hops_away: None,
             advert_hops: None,
+            route: None,
             via_mqtt: false,
             favorite: false,
             ignored: false,

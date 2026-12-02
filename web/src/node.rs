@@ -1415,6 +1415,7 @@ fn MeshcorePath() -> impl IntoView {
     let asking = expect_context::<Asking>();
     let busy = RwSignal::new(false);
     let outcome = RwSignal::new(None::<Result<(), Failure>>);
+    let editing = RwSignal::new(false);
     let node = move || {
         live.nodes.with(|nodes| {
             nodes
@@ -1508,8 +1509,13 @@ fn MeshcorePath() -> impl IntoView {
             Some(n) => t_string!(i18n, chat_hops).replace("{n}", &n.to_string()),
             None => t_string!(i18n, mc_path_none).to_owned(),
         };
+        let through =
+            crate::route_edit::route_words(live, asking.num, t_string!(i18n, route_edit_unknown));
         view! {
-            <dl class="facts compact">{wide_fact(t!(i18n, mc_path_known), path)}</dl>
+            <dl class="facts compact">
+                {wide_fact(t!(i18n, mc_path_known), path)}
+                {through.map(|names| wide_fact(t!(i18n, mc_path_through), names))}
+            </dl>
             <p class="hint dim">
                 {if contact {
                     t!(i18n, mc_path_hint).into_any()
@@ -1525,6 +1531,13 @@ fn MeshcorePath() -> impl IntoView {
                 >
                     {t!(i18n, mc_path_reset)}
                 </button>
+                <button
+                    type="button"
+                    disabled=move || !contact || !connected(live)
+                    on:click=move |_| editing.set(true)
+                >
+                    {t!(i18n, mc_path_edit)}
+                </button>
                 {move || outcome.get().map(|done| match done {
                     Ok(()) => view! { <span class="dim">{t!(i18n, mc_path_forgotten)}</span> }.into_any(),
                     Err(_) => view! { <span class="problem">{t!(i18n, error_failed)}</span> }.into_any(),
@@ -1535,7 +1548,7 @@ fn MeshcorePath() -> impl IntoView {
         }
     };
     // Asked for of a contact only, as the radio asks only those.
-    move || {
+    let section = move || {
         let contact = node().is_some_and(|(_, contact)| contact);
         view! {
             <Section
@@ -1547,6 +1560,12 @@ fn MeshcorePath() -> impl IntoView {
                 {body}
             </Section>
         }
+    };
+    // Apart from what is drawn again as the node changes, so that what is
+    // being given is not lost meanwhile.
+    view! {
+        {section}
+        <crate::route_edit::RouteDrawer open=editing num=asking.num />
     }
 }
 

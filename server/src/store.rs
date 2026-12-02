@@ -11,7 +11,7 @@ use meshctl_api::{
     PacketFilter, PacketKind, PacketReach, Peer, Preferences, RadioId, RadioKind, RadioSettings,
     SightingId,
 };
-use meshctl_core::mesh::{Heard, LocalNode, Node, Position, PositionSource, User};
+use meshctl_core::mesh::{ContactPath, Heard, LocalNode, Node, Position, PositionSource, User};
 use sqlx::SqliteConnection;
 use sqlx::sqlite::{
     SqliteAutoVacuum, SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions,
@@ -147,6 +147,8 @@ struct NodeRow {
     rssi: Option<i32>,
     hops_away: Option<i64>,
     advert_hops: Option<i64>,
+    route_hash_size: Option<i64>,
+    route: Option<Vec<u8>>,
     via_mqtt: bool,
     favorite: bool,
     ignored: bool,
@@ -188,6 +190,13 @@ impl NodeRow {
             rssi: self.rssi,
             hops_away: self.hops_away.map(u32_from),
             advert_hops: self.advert_hops.map(u32_from),
+            route: self
+                .route_hash_size
+                .and_then(|size| u8::try_from(size).ok())
+                .map(|hash_size| ContactPath {
+                    hash_size,
+                    path: self.route.unwrap_or_default(),
+                }),
             via_mqtt: self.via_mqtt,
             favorite: self.favorite,
             ignored: self.ignored,
@@ -228,10 +237,10 @@ fn u32_from(value: i64) -> u32 {
 const NODE_UPSERT: &str = "INSERT INTO node (radio_id, num, long_name, short_name, hw_model, role,
         public_key, licensed, unmessagable,
         latitude, longitude, altitude, position_radius, position_source, last_heard, snr, rssi,
-        hops_away, advert_hops,
+        hops_away, advert_hops, route_hash_size, route,
         via_mqtt, favorite, ignored, muted,
         battery_level, voltage, channel_utilization)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (radio_id, num) DO UPDATE SET
         long_name = excluded.long_name, short_name = excluded.short_name,
         hw_model = excluded.hw_model, role = excluded.role,
@@ -243,6 +252,7 @@ const NODE_UPSERT: &str = "INSERT INTO node (radio_id, num, long_name, short_nam
         last_heard = excluded.last_heard,
         snr = excluded.snr, rssi = excluded.rssi, hops_away = excluded.hops_away,
         advert_hops = excluded.advert_hops,
+        route_hash_size = excluded.route_hash_size, route = excluded.route,
         via_mqtt = excluded.via_mqtt, favorite = excluded.favorite,
         ignored = excluded.ignored, muted = excluded.muted,
         battery_level = excluded.battery_level, voltage = excluded.voltage,
@@ -273,6 +283,8 @@ where
         .bind(node.rssi)
         .bind(node.hops_away.map(i64::from))
         .bind(node.advert_hops.map(i64::from))
+        .bind(node.route.as_ref().map(|r| i64::from(r.hash_size)))
+        .bind(node.route.as_ref().map(|r| r.path.clone()))
         .bind(node.via_mqtt)
         .bind(node.favorite)
         .bind(node.ignored)
@@ -666,7 +678,8 @@ impl Store {
         let rows: Vec<NodeRow> = sqlx::query_as(
             "SELECT num, long_name, short_name, hw_model, role, public_key, licensed, unmessagable,
                 latitude, longitude, altitude, position_radius, position_source,
-                last_heard, snr, rssi, hops_away, advert_hops, via_mqtt, favorite, ignored, muted,
+                last_heard, snr, rssi, hops_away, advert_hops, route_hash_size, route,
+                via_mqtt, favorite, ignored, muted,
                 battery_level, voltage,
                 channel_utilization
             FROM node WHERE radio_id = ?",
@@ -2272,6 +2285,7 @@ mod tests {
             rssi: Some(-90),
             hops_away: Some(2),
             advert_hops: None,
+            route: None,
             via_mqtt: false,
             favorite: true,
             ignored: true,

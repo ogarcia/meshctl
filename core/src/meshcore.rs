@@ -28,8 +28,8 @@ pub mod raw;
 
 use crate::link::{self, Framing, Link, Transport};
 use crate::mesh::{
-    Ack, BROADCAST, Channel, Event, LinkState, LocalNode, MeshState, Node, Position, TextMessage,
-    User,
+    Ack, BROADCAST, Channel, ContactPath, Event, LinkState, LocalNode, MeshState, Node, Position,
+    TextMessage, User,
 };
 use crate::radio::{
     AdminError, Mesh, OutgoingText, RECONNECT_MAX, RECONNECT_MIN, REREAD_INTERVAL, STABLE_SESSION,
@@ -735,6 +735,7 @@ fn node_from(contact: &Contact) -> Node {
         rssi: None,
         hops_away: hops(contact.path_len.cast_unsigned()),
         advert_hops: None,
+        route: route_of(contact.path_len.cast_unsigned(), &contact.path),
         via_mqtt: false,
         favorite: contact.flags & 1 != 0,
         // Kept by meshctl alone, see `put_contact`.
@@ -782,6 +783,31 @@ fn hops(path_len: u8) -> Option<u32> {
 
 /// A contact's path out: its length byte, and its hashes.
 type Path = (u8, Vec<u8>);
+
+/// The route a contact's path is, if the radio knows one.
+fn route_of(path_len: u8, path: &[u8]) -> Option<ContactPath> {
+    (path_len != NO_PATH).then(|| {
+        let hash_size = (path_len >> 6) + 1;
+        let bytes = usize::from(path_len & 0x3f) * usize::from(hash_size);
+        ContactPath {
+            hash_size,
+            path: path[..bytes.min(path.len())].to_vec(),
+        }
+    })
+}
+
+/// The byte a route's length is told with, as the firmware reads it: the
+/// size of each hop's hash, less one, in the top two bits, and how many
+/// hops in the rest. None if it cannot be one: hashes of 1 to 3 bytes, and
+/// no more than the 64 bytes a path holds.
+pub(crate) fn route_len(route: &ContactPath) -> Option<u8> {
+    let size = usize::from(route.hash_size);
+    if !(1..=3).contains(&size) || !route.path.len().is_multiple_of(size) || route.path.len() > 64 {
+        return None;
+    }
+    let hops = u8::try_from(route.path.len() / size).ok()?;
+    Some(((route.hash_size - 1) << 6) | hops)
+}
 
 /// A request waiting for its answer: who it went to, and what it asked.
 /// What was asked of a node, by the tag it went by: of whom, what, and
@@ -1737,9 +1763,45 @@ impl Mesh {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
         forgotten(session.client.done(command::reset_path(&key)).await)?;
+        session
+            .paths
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(num, (NO_PATH, Vec::new()));
         self.update(|state| match state.nodes.get_mut(&num) {
             Some(node) => {
                 node.hops_away = None;
+                node.route = None;
+                vec![Event::Node(node.clone())]
+            }
+            None => Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// Has the radio go to a contact along a route given by hand: through
+    /// those repeaters, in that order, or straight to it if none; it keeps
+    /// it until it learns another, or is told to forget it. The contact is
+    /// read from the radio and written back whole, its path changed.
+    pub async fn meshcore_set_route(&self, num: u32, route: ContactPath) -> Result<(), AdminError> {
+        let path_len = route_len(&route).ok_or_else(|| AdminError::Refused("route".into()))?;
+        let session = self.meshcore_session()?;
+        if self.read(|state| state.local.as_ref().map(|l| l.num)) == Some(num) {
+            return Err(AdminError::OwnNode);
+        }
+        let key = self.meshcore_key(&session, num)?;
+        let Some(mut contact) = contact_now(&session, &key).await? else {
+            return Err(AdminError::UnknownNode);
+        };
+        contact.path_len = path_len.cast_signed();
+        contact.path.clone_from(&route.path);
+        contact.last_modified = now();
+        session.client.done(command::add_contact(&contact)).await?;
+        remember_keys(&session, std::slice::from_ref(&contact));
+        self.update(|state| match state.nodes.get_mut(&num) {
+            Some(node) => {
+                node.hops_away = hops(path_len);
+                node.route = Some(route);
                 vec![Event::Node(node.clone())]
             }
             None => Vec::new(),
@@ -2307,6 +2369,7 @@ async fn session(
     let me_node = Node {
         last_heard: Some(now()),
         hops_away: Some(0),
+        route: None,
         ..node_from(&Contact {
             public_key: me.public_key,
             kind: me.kind,
@@ -2989,6 +3052,43 @@ mod tests {
         let mut far = contact(1, "Lejos", 1);
         far.path_len = 0xc3u8.cast_signed();
         assert_eq!(node_from(&far).hops_away, Some(3));
+    }
+
+    #[test]
+    fn a_route_is_written_as_the_firmware_reads_it() {
+        // Two hops of two-byte hashes, as read from the radio.
+        let mut far = contact(1, "Lejos", 1);
+        far.path_len = 0x42u8.cast_signed();
+        far.path = vec![0xa3, 0xf2, 0x7f, 0x01];
+        let route = node_from(&far).route.unwrap();
+        assert_eq!(route.hash_size, 2);
+        assert_eq!(
+            route.hops().collect::<Vec<_>>(),
+            [[0xa3, 0xf2], [0x7f, 0x01]]
+        );
+        assert_eq!(route_len(&route), Some(0x42));
+        // None known, none; straight to it, no hops, of whatever size.
+        far.path_len = -1;
+        assert_eq!(node_from(&far).route, None);
+        let direct = ContactPath {
+            hash_size: 1,
+            path: Vec::new(),
+        };
+        assert_eq!(route_len(&direct), Some(0));
+        // Three-byte hashes, as many as fit: 21 hops, 63 bytes.
+        let long = ContactPath {
+            hash_size: 3,
+            path: vec![1; 63],
+        };
+        assert_eq!(route_len(&long), Some(0x80 | 21));
+        // Not one: a fourth byte is reserved, more than 64 bytes, a part.
+        for (hash_size, bytes) in [(4, 4), (0, 0), (1, 65), (2, 3)] {
+            let wrong = ContactPath {
+                hash_size,
+                path: vec![1; bytes],
+            };
+            assert_eq!(route_len(&wrong), None, "{hash_size} {bytes}");
+        }
     }
 
     #[test]

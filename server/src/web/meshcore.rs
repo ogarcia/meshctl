@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use meshctl_api::{
     Advert, ChannelOrder, Contact, Error, ErrorCode, MeshcoreChannelChange, MeshcoreChannelScope,
     MeshcoreChannels, MeshcoreRegions, MeshcoreSettings, MeshcoreStatus, NewCommand, NewNodeLogin,
-    NodeLogin, RadioId,
+    NodeLogin, NodeRoute, RadioId,
 };
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -29,6 +29,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(channel_link))
         .routes(routes!(channel_scope))
         .routes(routes!(reset_path))
+        .routes(routes!(set_route))
         .routes(routes!(keep_contact))
         .routes(routes!(advert))
         .routes(routes!(regions))
@@ -482,6 +483,51 @@ async fn reset_path(
             .into_response();
     };
     match state.radios.reset_path(radio, num).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Set a node's route
+///
+/// Has a MeshCore radio go to a node along a route given by hand: through
+/// those repeaters, each by the start of its key, in order from the radio
+/// out; straight to it, with no hops. It keeps it until it learns another,
+/// or is told to forget it. Nothing goes on the air now.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/nodes/{node}/route",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = String, Path, description = "The node's id or number", example = "!90cda275"),
+    ),
+    request_body = NodeRoute,
+    responses(
+        (status = 204, description = "Set"),
+        (status = 400, description = "That is neither a node id nor a number", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Not a MeshCore radio: `unsupported_kind`; not one of its contacts, the radio's own, or not a route (hashes of 1 to 3 bytes in hex, 64 bytes at most): `invalid_settings`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn set_route(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, String)>,
+    Json(route): Json<NodeRoute>,
+) -> Response {
+    let Some(num) = super::radios::node_num(&node) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(Error {
+                error: ErrorCode::BadRequest,
+            }),
+        )
+            .into_response();
+    };
+    match state.radios.set_route(radio, num, &route).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(failure) => refused(failure),
     }
