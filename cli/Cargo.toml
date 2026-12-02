@@ -1,0 +1,31 @@
+[package]
+name = "meshctl-cli"
+description = "A command line for meshctl, through its daemon's API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "meshctl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+# `string`: its help in the system's language, read as it starts.
+clap = { version = "4", features = ["derive", "env", "string"] }
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
+meshctl-api.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json = "1"
+toml = "1"
+# The event stream, a WebSocket, over TLS when the daemon is reached through
+# a proxy that serves it so: rustls with webpki's roots, as the daemon's own
+# links, which reads no system store.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+unicode-width = "0.2"
+# The API, plainly and blocking: a command asks, waits and prints.
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }

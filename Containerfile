@@ -63,8 +63,8 @@ COPY . .
 # The interface first: web/dist, which the daemon embeds as it is compiled.
 RUN cd web && trunk build --release
 
-RUN cargo build --release --locked -p meshctld && \
-    cp target/release/meshctld /usr/bin/meshctld
+RUN cargo build --release --locked -p meshctld -p meshctl-cli && \
+    cp target/release/meshctld target/release/meshctl /usr/bin/
 
 # ── Stage 1b: pre-built binaries injected from CI (dist/ in build context) ───
 
@@ -74,6 +74,7 @@ RUN cargo build --release --locked -p meshctld && \
 FROM scratch AS prebuilt
 ARG TARGETARCH
 COPY --chmod=0755 dist/${TARGETARCH}/meshctld /usr/bin/meshctld
+COPY --chmod=0755 dist/${TARGETARCH}/meshctl /usr/bin/meshctl
 
 # ── Stage 1c: indirection — points to 'builder' or 'prebuilt' via build arg ──
 
@@ -92,6 +93,9 @@ RUN addgroup -S -g 10001 meshctl && \
     chown -R meshctl:meshctl /var/lib/meshctl
 
 COPY --from=bins /usr/bin/meshctld /usr/bin/meshctld
+# Its command line, to ask it from inside: `podman exec <container> meshctl
+# radios`; MESHCTL_TOKEN, if given, is the same for both.
+COPY --from=bins /usr/bin/meshctl /usr/bin/meshctl
 
 USER meshctl
 WORKDIR /var/lib/meshctl

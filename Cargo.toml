@@ -6,8 +6,9 @@
 #   server  the daemon, meshctld, as a library and its binary
 #   web     the Leptos (CSR) interface, built with trunk and embedded in server
 #   desktop the daemon in a window of its own, with Tauri: the desktop app
+#   cli     meshctl, a command line for the daemon, through its API
 #   fakes   pretend radios, Meshtastic and MeshCore, to work on meshctl
-#           without one; never released
+#           without one; released apart
 #
 # `web` is left out of the default members: it is built for the browser by
 # trunk, and a plain `cargo build` does not need to compile it for the host.
@@ -16,8 +17,8 @@
 # both: it needs WebKitGTK on Linux, which a daemon's build host need not
 # have; CI checks it on its own, and the desktop packages build it.
 [workspace]
-members = ["proto", "core", "api", "server", "web", "desktop", "fakes"]
-default-members = ["proto", "core", "api", "server"]
+members = ["proto", "core", "api", "server", "web", "desktop", "cli", "fakes"]
+default-members = ["proto", "core", "api", "server", "cli"]
 resolver = "3"
 
 [workspace.package]

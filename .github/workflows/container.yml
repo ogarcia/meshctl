@@ -123,11 +123,12 @@ jobs:
           name: interface
           path: web/dist
 
-      - name: Build the daemon
+      - name: Build the daemon and its command line
         run: |
-          cargo build --release --locked --target ${{ matrix.target }} -p meshctld
+          cargo build --release --locked --target ${{ matrix.target }} -p meshctld -p meshctl-cli
           mkdir -p dist/${{ matrix.arch }}
-          cp target/${{ matrix.target }}/release/meshctld dist/${{ matrix.arch }}/
+          cp target/${{ matrix.target }}/release/meshctld \
+             target/${{ matrix.target }}/release/meshctl dist/${{ matrix.arch }}/
 
       - uses: actions/upload-artifact@v7
         with:

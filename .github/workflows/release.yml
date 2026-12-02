@@ -110,15 +110,16 @@ jobs:
           name: interface
           path: web/dist
 
-      - name: Build the daemon and the pretend radios
-        run: cargo build --release --locked --target ${{ matrix.target }} -p meshctld -p meshctl-fakes
+      - name: Build the daemon, its command line and the pretend radios
+        run: cargo build --release --locked --target ${{ matrix.target }} -p meshctld -p meshctl-cli -p meshctl-fakes
 
       - name: Package
         shell: bash
         run: |
           NAME=meshctl-${{ github.ref_name }}-${{ matrix.target }}
           mkdir "$NAME"
-          cp target/${{ matrix.target }}/release/meshctld LICENSE README.md "$NAME"/
+          cp target/${{ matrix.target }}/release/meshctld \
+             target/${{ matrix.target }}/release/meshctl LICENSE README.md "$NAME"/
           tar -czf "$NAME.tar.gz" "$NAME"
           echo "ARCHIVE=$NAME.tar.gz" >> "$GITHUB_ENV"
 

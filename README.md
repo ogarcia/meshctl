@@ -88,7 +88,8 @@ Each [release](https://github.com/ogarcia/meshctl/releases) brings:
 
 - **The daemon**, `meshctld`, for Linux (x86_64 and aarch64, static, any
   distribution) and macOS (Apple silicon and Intel), with the interface
-  inside: unpack it and run it.
+  inside: unpack it and run it. Beside it, `meshctl`, its [command
+  line](#from-the-command-line).
 - **The desktop app** for Windows, portable: unzip the folder somewhere you
   can write to and run `meshctl.exe`. What it keeps goes beside it.
 - **The desktop app** for Linux, as a Flatpak:
@@ -171,6 +172,9 @@ on this machine alone, so no token is needed. To reach it from elsewhere,
 publish it as `-p 7434:7434` and set a token (`-e MESHCTL_TOKEN=a-long-secret`)
 or put a proxy in front (see [Access](#access)).
 
+The [command line](#from-the-command-line) is in the image too:
+`podman exec meshctl meshctl radios`.
+
 A radio on USB is a device passed in, which the container's user must be
 allowed to open. With rootless podman, keep your own groups:
 
@@ -187,6 +191,37 @@ docker run … --device /dev/ttyACM0 --group-add "$(stat -c %g /dev/ttyACM0)" �
 `master` follows master, and the warning above with it: a newer image may not
 open the database an older one made. If it does not start after an update,
 remove the volume and add your radios again.
+
+### From the command line
+
+`meshctl` asks the daemon what the panel shows, through the same API: over
+SSH to a Raspberry Pi, say, or from a script. It shares the daemon's link to
+the radios, never takes it, and finds what was heard while it was away.
+
+```sh
+meshctl radios                       # the radios, and how each is doing
+meshctl -r Home chats                # a radio's conversations
+meshctl -r Home nodes tower          # its nodes, those named so
+meshctl -r Home messages 0           # a channel's last messages, by slot…
+meshctl -r Home messages Óscar       # …or a node's, by name or !id
+meshctl -r Home send -w 0 hello all  # send, and wait until it goes
+meshctl follow                       # messages as they come, every radio
+meshctl -r Home trace !0badcafe      # the route to a node and back
+```
+
+With a single radio, `-r` is not needed. It reaches the daemon at
+`http://127.0.0.1:7434` unless told otherwise, with `--url` or `MESHCTL_URL`,
+and the token in `--token` or `MESHCTL_TOKEN`, the daemon's own variable.
+Those, and the radio, may go in `~/.config/meshctl/cli.toml`:
+
+```toml
+url = "http://raspberrypi.lan:7434"
+token = "a-long-secret"
+radio = "Home"
+```
+
+`--json` prints what the API answered, for programs; `follow --json`, every
+event, one per line. Its help speaks the system's language.
 
 ### As an app from a phone's browser
 
