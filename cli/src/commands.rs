@@ -2,12 +2,15 @@
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
 //! What each command does: asks the daemon, and prints what it answered,
-//! for people or, with `--json`, for programs.
+//! for people or, with `--json`, for programs. What only reads goes to
+//! every radio when none is said; what sends, to the one said, or the only
+//! one.
 
 use crate::client::Client;
 use crate::i18n::{t, tf};
 use crate::pick::{self, To};
-use crate::show::{self, Names};
+use crate::show::{self, Cell, Names, paint, style};
+use anstream::{eprintln, print, println};
 use anyhow::{Result, bail};
 use meshctl_api::events::ServerMessage;
 use meshctl_api::{
@@ -15,8 +18,8 @@ use meshctl_api::{
     Peer, Radio, RadioId, RadioKind, Request, RequestKind, RequestReply, RequestStatus, Status,
 };
 use serde::Serialize;
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// How long `send --wait` waits for a message to go.
@@ -41,6 +44,15 @@ impl Context {
     fn radio(&self) -> Result<Radio> {
         let radios = self.radios()?;
         pick::radio(&radios, self.radio.as_deref()).cloned()
+    }
+
+    /// The radios meant, for what only reads: the one given, or all.
+    fn radios_meant(&self) -> Result<Vec<Radio>> {
+        let radios = self.radios()?;
+        Ok(pick::radios(&radios, self.radio.as_deref())?
+            .into_iter()
+            .cloned()
+            .collect())
     }
 
     /// A radio's channels, those of a Meshtastic radio with no name of their
@@ -77,25 +89,38 @@ fn json<T: Serialize>(value: &T) -> Result<()> {
     Ok(())
 }
 
-fn link(state: LinkState) -> String {
-    t(match state {
-        LinkState::Disabled => "link.disabled",
-        LinkState::Disconnected => "link.disconnected",
-        LinkState::Connecting => "link.connecting",
-        LinkState::Syncing => "link.syncing",
-        LinkState::Ready => "link.ready",
-    })
+fn link(state: LinkState) -> Cell {
+    let (key, style) = match state {
+        LinkState::Disabled => ("link.disabled", style::DIM),
+        LinkState::Disconnected => ("link.disconnected", style::BAD),
+        LinkState::Connecting => ("link.connecting", style::WAITING),
+        LinkState::Syncing => ("link.syncing", style::WAITING),
+        LinkState::Ready => ("link.ready", style::GOOD),
+    };
+    Cell::new(t(key), style)
 }
 
-fn battery(level: Option<u32>) -> String {
+fn battery(level: Option<u32>) -> Cell {
     match level {
-        Some(level) if level > 100 => t("show.plugged"),
-        Some(level) => format!("{level}%"),
-        None => String::new(),
+        Some(level) if level > 100 => Cell::new(t("show.plugged"), style::DIM),
+        Some(level) if level <= 20 => Cell::new(format!("{level}%"), style::BAD),
+        Some(level) => Cell::new(format!("{level}%"), style::PLAIN),
+        None => String::new().into(),
     }
 }
 
-/// `radios`: every radio, and how its link is.
+fn unread(count: u32, muted: bool) -> Cell {
+    match (count, muted) {
+        (0, _) => String::new().into(),
+        (n, false) => Cell::new(n.to_string(), style::UNREAD),
+        (n, true) => Cell::new(
+            tf("show.muted_unread", &[("count", &n.to_string())]),
+            style::DIM,
+        ),
+    }
+}
+
+/// `radios`: every radio, by its number in the list, and how its link is.
 pub fn radios(context: &Context) -> Result<()> {
     let radios = context.radios()?;
     if context.json {
@@ -105,70 +130,103 @@ pub fn radios(context: &Context) -> Result<()> {
         println!("{}", t("error.no_radios"));
         return Ok(());
     }
-    let mut rows = vec![vec![
-        t("column.id"),
+    let heading = [
+        t("column.number"),
         t("column.name"),
         t("column.kind"),
         t("column.link"),
         t("column.battery"),
         t("column.unread"),
         t("column.address"),
-    ]];
-    for radio in radios {
-        rows.push(vec![
-            radio.id.to_string(),
-            radio.name,
-            match radio.kind {
-                meshctl_api::RadioKind::Meshtastic => "Meshtastic".into(),
-                meshctl_api::RadioKind::Meshcore => "MeshCore".into(),
-            },
-            link(radio.link),
-            battery(radio.battery_level),
-            if radio.unread > 0 {
-                radio.unread.to_string()
-            } else {
-                String::new()
-            },
-            radio.address,
-        ]);
-    }
-    print!("{}", show::table(&rows));
+    ];
+    let rows: Vec<Vec<Cell>> = radios
+        .into_iter()
+        .enumerate()
+        .map(|(at, radio)| {
+            vec![
+                Cell::new((at + 1).to_string(), style::RADIO),
+                Cell::new(radio.name, style::RADIO),
+                match radio.kind {
+                    RadioKind::Meshtastic => "Meshtastic".to_owned().into(),
+                    RadioKind::Meshcore => "MeshCore".to_owned().into(),
+                },
+                link(radio.link),
+                battery(radio.battery_level),
+                unread(radio.unread, false),
+                Cell::new(radio.address, style::DIM),
+            ]
+        })
+        .collect();
+    print!("{}", show::table(&heading, &rows));
     Ok(())
 }
 
-/// `chats`: a radio's conversations, the newest first.
-pub fn chats(context: &Context) -> Result<()> {
-    let radio = context.radio()?;
-    let mut chats: Vec<Conversation> = context
-        .client
-        .get(&format!("/radios/{}/conversations", radio.id))?;
-    if context.json {
-        return json(&chats);
+/// A conversation's name, in its colour: a channel's, or a node's.
+fn chat_cell(peer: Peer, names: &Names) -> Cell {
+    match peer {
+        Peer::Channel { channel } => Cell::new(names.channel(channel), style::CHANNEL),
+        Peer::Node { node } => Cell::new(names.node(node), show::node_style(node)),
     }
-    let (names, _, _) = context.names(&radio)?;
-    chats.sort_by_key(|c| std::cmp::Reverse(c.last.as_ref().map_or(0, |m| m.at)));
-    let mut rows = vec![vec![
+}
+
+/// `chats`: the conversations, the newest first; of every radio if none
+/// is said, each with its radio.
+pub fn chats(context: &Context) -> Result<()> {
+    let radios = context.radios_meant()?;
+    let several = radios.len() > 1;
+    let mut found = Vec::new();
+    for radio in radios {
+        let chats: Vec<Conversation> = context
+            .client
+            .get(&format!("/radios/{}/conversations", radio.id))?;
+        found.push((radio, chats));
+    }
+    if context.json {
+        return match found.as_slice() {
+            [(_, chats)] => json(chats),
+            _ => json(
+                &found
+                    .iter()
+                    .map(|(radio, chats)| {
+                        serde_json::json!({ "radio": radio.id, "conversations": chats })
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+        };
+    }
+    let mut rows = Vec::new();
+    for (radio, chats) in found {
+        let (names, _, _) = context.names(&radio)?;
+        for chat in chats {
+            let at = chat.last.as_ref().map_or(0, |m| m.at);
+            let (when, last) = chat.last.as_ref().map_or_else(
+                || (String::new(), String::new()),
+                |m| (show::when(m.at), shorten(&text(m), 50)),
+            );
+            let mut row = vec![
+                chat_cell(chat.peer, &names),
+                unread(chat.unread, chat.muted),
+                Cell::new(when, style::DIM),
+                last.into(),
+            ];
+            if several {
+                row.insert(0, Cell::new(radio.name.clone(), style::RADIO));
+            }
+            rows.push((at, row));
+        }
+    }
+    rows.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    let mut heading = vec![
         t("column.chat"),
         t("column.unread"),
         t("column.when"),
         t("column.last"),
-    ]];
-    for chat in chats {
-        let who = match chat.peer {
-            Peer::Channel { channel } => names.channel(channel),
-            Peer::Node { node } => names.node(node),
-        };
-        let unread = match (chat.unread, chat.muted) {
-            (0, _) => String::new(),
-            (n, false) => n.to_string(),
-            (n, true) => tf("show.muted_unread", &[("count", &n.to_string())]),
-        };
-        let (when, last) = chat.last.as_ref().map_or_else(Default::default, |m| {
-            (show::when(m.at), shorten(&text(m), 50))
-        });
-        rows.push(vec![who, unread, when, last]);
+    ];
+    if several {
+        heading.insert(0, t("column.radio"));
     }
-    print!("{}", show::table(&rows));
+    let rows: Vec<Vec<Cell>> = rows.into_iter().map(|(_, row)| row).collect();
+    print!("{}", show::table(&heading, &rows));
     Ok(())
 }
 
@@ -182,26 +240,52 @@ fn shorten(text: &str, most: usize) -> String {
     }
 }
 
-/// `nodes`: those a radio knows, the last heard first; those whose name or
-/// id has the filter in it, if one is given.
+/// `nodes`: those the radios know, the last heard first; those whose name
+/// or id has the filter in it, if one is given. Of every radio if none is
+/// said, each with its radio.
 pub fn nodes(context: &Context, filter: Option<&str>) -> Result<()> {
-    let radio = context.radio()?;
-    let mut nodes = context.nodes(radio.id)?;
-    if let Some(filter) = filter {
-        let filter = filter.to_lowercase();
-        nodes.retain(|n| {
-            [Some(&n.id), n.short_name.as_ref(), n.long_name.as_ref()]
-                .into_iter()
-                .flatten()
-                .any(|s| s.to_lowercase().contains(&filter))
-        });
+    let radios = context.radios_meant()?;
+    let several = radios.len() > 1;
+    let filter = filter.map(str::to_lowercase);
+    let mut found = Vec::new();
+    for radio in radios {
+        let mut nodes = context.nodes(radio.id)?;
+        if let Some(filter) = &filter {
+            nodes.retain(|n| {
+                [Some(&n.id), n.short_name.as_ref(), n.long_name.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|s| s.to_lowercase().contains(filter))
+            });
+        }
+        nodes.sort_by_key(|n| std::cmp::Reverse(n.last_heard.unwrap_or(0)));
+        found.push((radio, nodes));
     }
-    nodes.sort_by_key(|n| std::cmp::Reverse(n.last_heard.unwrap_or(0)));
     if context.json {
-        return json(&nodes);
+        return match found.as_slice() {
+            [(_, nodes)] => json(nodes),
+            _ => json(
+                &found
+                    .iter()
+                    .map(|(radio, nodes)| serde_json::json!({ "radio": radio.id, "nodes": nodes }))
+                    .collect::<Vec<_>>(),
+            ),
+        };
     }
     let now = show::now();
-    let mut rows = vec![vec![
+    let mut rows = Vec::new();
+    for (radio, nodes) in found {
+        for node in nodes {
+            let heard = node.last_heard.unwrap_or(0);
+            let mut row = node_row(node, now);
+            if several {
+                row.insert(0, Cell::new(radio.name.clone(), style::RADIO));
+            }
+            rows.push((heard, row));
+        }
+    }
+    rows.sort_by_key(|(heard, _)| std::cmp::Reverse(*heard));
+    let mut heading = vec![
         t("column.id"),
         t("column.short"),
         t("column.name"),
@@ -209,37 +293,47 @@ pub fn nodes(context: &Context, filter: Option<&str>) -> Result<()> {
         t("column.heard"),
         t("column.battery"),
         t("column.marks"),
-    ]];
-    for node in nodes {
-        let hops = match (node.hops_away.or(node.advert_hops), node.via_mqtt) {
-            (_, true) => "MQTT".to_owned(),
-            (Some(0), _) => t("show.direct"),
-            (Some(hops), _) => hops.to_string(),
-            (None, _) => String::new(),
-        };
-        let marks = [
-            (node.favorite, "★"),
-            (node.muted, "🔕"),
-            (node.ignored, "⊘"),
-        ]
-        .iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, mark)| *mark)
-        .collect::<String>();
-        rows.push(vec![
-            node.id,
-            node.short_name.unwrap_or_default(),
-            node.long_name.unwrap_or_default(),
-            hops,
-            node.last_heard
-                .map(|at| show::ago(i64::from(at), now))
-                .unwrap_or_default(),
-            battery(node.battery_level),
-            marks,
-        ]);
+    ];
+    if several {
+        heading.insert(0, t("column.radio"));
     }
-    print!("{}", show::table(&rows));
+    let rows: Vec<Vec<Cell>> = rows.into_iter().map(|(_, row)| row).collect();
+    print!("{}", show::table(&heading, &rows));
     Ok(())
+}
+
+/// A node, as a row of `nodes`.
+fn node_row(node: Node, now: i64) -> Vec<Cell> {
+    let hops = match (node.hops_away.or(node.advert_hops), node.via_mqtt) {
+        (_, true) => Cell::new("MQTT", style::DIM),
+        (Some(0), _) => Cell::new(t("show.direct"), style::GOOD),
+        (Some(hops), _) => hops.to_string().into(),
+        (None, _) => String::new().into(),
+    };
+    let marks = [
+        (node.favorite, "★"),
+        (node.muted, "🔕"),
+        (node.ignored, "⊘"),
+    ]
+    .iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, mark)| *mark)
+    .collect::<String>();
+    vec![
+        Cell::new(node.id, style::DIM),
+        Cell::new(
+            node.short_name.unwrap_or_default(),
+            show::node_style(node.num),
+        ),
+        node.long_name.unwrap_or_default().into(),
+        hops,
+        node.last_heard
+            .map(|at| show::ago(i64::from(at), now))
+            .unwrap_or_default()
+            .into(),
+        battery(node.battery_level),
+        Cell::new(marks, style::MARK),
+    ]
 }
 
 /// A message's text as it reads: a position's place, a reaction's emoji.
@@ -259,23 +353,35 @@ fn text(message: &Message) -> String {
     message.text.clone()
 }
 
-/// Who wrote a message.
+/// Who wrote a message, in their colour.
 fn sender(message: &Message, names: &Names, radio: &Radio) -> String {
     if message.outgoing {
-        return radio
+        let me = radio
             .node
             .map_or_else(|| t("show.me"), |num| names.node(num));
+        return paint(&me, style::ME);
     }
-    if let Some(author) = message.author {
-        return names.node(author);
-    }
-    if message.from == 0 {
-        return message.sender_name.clone().unwrap_or_else(|| "?".into());
-    }
-    message
-        .sender_name
-        .clone()
-        .unwrap_or_else(|| names.node(message.from))
+    let (name, num) = if let Some(author) = message.author {
+        (names.node(author), author)
+    } else if message.from == 0 {
+        (message.sender_name.clone().unwrap_or_else(|| "?".into()), 0)
+    } else {
+        (
+            message
+                .sender_name
+                .clone()
+                .unwrap_or_else(|| names.node(message.from)),
+            message.from,
+        )
+    };
+    // A MeshCore channel's senders have no number: told apart by name.
+    let num = if num == 0 {
+        name.bytes()
+            .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)))
+    } else {
+        num
+    };
+    paint(&name, show::node_style(num))
 }
 
 /// How a message sent is doing, as a mark after it.
@@ -285,41 +391,110 @@ fn status(message: &Message) -> String {
     }
     match message.status {
         MessageStatus::Received => String::new(),
-        MessageStatus::Queued | MessageStatus::Sending => " …".into(),
-        MessageStatus::Sent => " ✓".into(),
-        MessageStatus::Delivered => " ✓✓".into(),
-        MessageStatus::Failed => format!(" ✗ {}", message.error.as_deref().unwrap_or_default()),
+        MessageStatus::Queued | MessageStatus::Sending => {
+            format!(" {}", paint("…", style::WAITING))
+        }
+        MessageStatus::Sent => format!(" {}", paint("✓", style::GOOD)),
+        MessageStatus::Delivered => format!(" {}", paint("✓✓", style::GOOD)),
+        MessageStatus::Failed => format!(
+            " {}",
+            paint(
+                &format!("✗ {}", message.error.as_deref().unwrap_or_default()),
+                style::BAD
+            )
+        ),
     }
 }
 
 /// A message on a line of its own.
 fn line(message: &Message, names: &Names, radio: &Radio) -> String {
+    let body = text(message);
+    let body = if message.emoji || message.position.is_some() {
+        paint(&body, style::DIM)
+    } else {
+        body
+    };
     format!(
         "{}  {}: {}{}",
-        show::when(message.at),
+        paint(&show::when(message.at), style::DIM),
         sender(message, names, radio),
-        text(message),
+        body,
         status(message)
     )
 }
 
-/// `messages`: the last messages of a channel, or with a node.
+/// `messages`: the last messages of a channel, or with a node; looked for
+/// in every radio if none is said, those of each radio that has it.
 pub fn messages(context: &Context, to: &str, limit: u32) -> Result<()> {
-    let radio = context.radio()?;
-    let (names, channels, nodes) = context.names(&radio)?;
-    let which = match pick::to(to, &channels, &nodes)? {
-        To::Channel(slot) => format!("channel={slot}"),
-        To::Node(node) => format!("node={node}"),
-    };
-    let messages: Vec<Message> = context.client.get(&format!(
-        "/radios/{}/messages?{which}&limit={limit}",
-        radio.id
-    ))?;
-    if context.json {
-        return json(&messages);
+    let radios = context.radios_meant()?;
+    let several = radios.len() > 1;
+    let mut found = Vec::new();
+    let mut refused = None;
+    for radio in radios {
+        let (names, channels, nodes) = context.names(&radio)?;
+        match pick::to(to, &channels, &nodes) {
+            Ok(which) => found.push((radio, names, which)),
+            // Alone, why it is not there; among several, only if none has it.
+            Err(err) if !several => return Err(err),
+            Err(err) => {
+                refused.get_or_insert(err);
+            }
+        }
     }
-    for message in &messages {
-        println!("{}", line(message, &names, &radio));
+    if found.is_empty() {
+        match refused {
+            Some(err) => return Err(err),
+            None => bail!(tf("error.nothing_named", &[("what", to)])),
+        }
+    }
+    let mut read = Vec::new();
+    for (radio, names, which) in found {
+        let query = match which {
+            To::Channel(slot) => format!("channel={slot}"),
+            To::Node(node) => format!("node={node}"),
+        };
+        let messages: Vec<Message> = context.client.get(&format!(
+            "/radios/{}/messages?{query}&limit={limit}",
+            radio.id
+        ))?;
+        read.push((radio, names, which, messages));
+    }
+    // Among several, those that have said nothing there are left out.
+    if several && read.iter().any(|(_, _, _, messages)| !messages.is_empty()) {
+        read.retain(|(_, _, _, messages)| !messages.is_empty());
+    }
+    if context.json {
+        return match read.as_slice() {
+            [(_, _, _, messages)] if !several => json(messages),
+            _ => json(
+                &read
+                    .iter()
+                    .map(|(radio, _, _, messages)| {
+                        serde_json::json!({ "radio": radio.id, "messages": messages })
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+        };
+    }
+    for (at, (radio, names, which, messages)) in read.iter().enumerate() {
+        if several {
+            if at > 0 {
+                println!();
+            }
+            let peer = match *which {
+                To::Channel(channel) => Peer::Channel { channel },
+                To::Node(node) => Peer::Node { node },
+            };
+            let chat = chat_cell(peer, names);
+            println!(
+                "{} · {}",
+                paint(&radio.name, style::RADIO),
+                paint(&chat.text, chat.style)
+            );
+        }
+        for message in messages {
+            println!("{}", line(message, names, radio));
+        }
     }
     Ok(())
 }
@@ -330,23 +505,17 @@ pub fn send(context: &Context, to: &str, text: &str, wait: bool) -> Result<()> {
     let radio = context.radio()?;
     let channels = context.channels(&radio)?;
     let nodes = context.nodes(radio.id)?;
-    let new = match pick::to(to, &channels, &nodes)? {
-        To::Channel(slot) => NewMessage {
-            text: text.to_owned(),
-            channel: Some(slot),
-            node: None,
-            reply_id: None,
-            emoji: false,
-            scope: None,
-        },
-        To::Node(node) => NewMessage {
-            text: text.to_owned(),
-            channel: None,
-            node: Some(node),
-            reply_id: None,
-            emoji: false,
-            scope: None,
-        },
+    let (channel, node) = match pick::to(to, &channels, &nodes)? {
+        To::Channel(slot) => (Some(slot), None),
+        To::Node(node) => (None, Some(node)),
+    };
+    let new = NewMessage {
+        text: text.to_owned(),
+        channel,
+        node,
+        reply_id: None,
+        emoji: false,
+        scope: None,
     };
     // Listened to first, so that nothing it becomes is missed.
     let events = if wait {
@@ -361,7 +530,7 @@ pub fn send(context: &Context, to: &str, text: &str, wait: bool) -> Result<()> {
         if context.json {
             return json(&sent);
         }
-        println!("{}", t("send.queued"));
+        println!("{}", paint(&t("send.queued"), style::WAITING));
         return Ok(());
     };
     let deadline = Instant::now() + SEND_WAIT;
@@ -398,21 +567,25 @@ pub fn send(context: &Context, to: &str, text: &str, wait: bool) -> Result<()> {
             "send.failed",
             &[("error", error.as_deref().unwrap_or("?"))]
         )),
-        MessageStatus::Delivered => println!("{}", t("send.delivered")),
-        _ => println!("{}", t("send.sent")),
+        MessageStatus::Delivered => println!("{}", paint(&t("send.delivered"), style::GOOD)),
+        _ => println!("{}", paint(&t("send.sent"), style::GOOD)),
     }
     Ok(())
 }
 
-/// The radio a message is for, by name, and its conversation.
+/// The conversation a message is in, in its colour.
 fn chat_of(message: &Message, names: &Names) -> String {
-    if message.to == meshctl_api::BROADCAST {
-        names.channel(message.channel)
+    let peer = if message.to == meshctl_api::BROADCAST {
+        Peer::Channel {
+            channel: message.channel,
+        }
     } else if message.outgoing {
-        names.node(message.to)
+        Peer::Node { node: message.to }
     } else {
-        names.node(message.from)
-    }
+        Peer::Node { node: message.from }
+    };
+    let chat = chat_cell(peer, names);
+    paint(&chat.text, chat.style)
 }
 
 /// `follow`: the messages heard and sent, as they come, until stopped;
@@ -425,8 +598,7 @@ pub fn follow(context: &Context) -> Result<()> {
     };
     let mut known: HashMap<RadioId, (Radio, Names)> = HashMap::new();
     // A message sent comes as queued, and again as it goes: shown once.
-    let mut shown: std::collections::HashSet<(RadioId, meshctl_api::MessageId)> =
-        std::collections::HashSet::new();
+    let mut shown: HashSet<(RadioId, meshctl_api::MessageId)> = HashSet::new();
     let mut pause = Duration::from_secs(1);
     let mut first = true;
     loop {
@@ -441,7 +613,7 @@ pub fn follow(context: &Context) -> Result<()> {
             }
         };
         if !first {
-            eprintln!("{}", t("follow.back"));
+            eprintln!("{}", paint(&t("follow.back"), style::GOOD));
         }
         first = false;
         pause = Duration::from_secs(1);
@@ -449,7 +621,7 @@ pub fn follow(context: &Context) -> Result<()> {
         known.clear();
         for event in events {
             let Ok(event) = event else {
-                eprintln!("{}", t("follow.lost"));
+                eprintln!("{}", paint(&t("follow.lost"), style::WAITING));
                 break;
             };
             if context.json {
@@ -475,7 +647,7 @@ pub fn follow(context: &Context) -> Result<()> {
                     let prefix = if only.is_some() {
                         String::new()
                     } else {
-                        format!("[{}] ", found.name)
+                        format!("{} · ", paint(&found.name, style::RADIO))
                     };
                     println!(
                         "{prefix}{}  {}",
@@ -502,18 +674,18 @@ fn route(hops: &[Hop], names: &Names) -> String {
     hops.iter()
         .map(|hop| {
             let who = match (hop.node, &hop.hash) {
-                (Some(node), _) => names.node(node),
-                (None, Some(hash)) => hash.clone(),
+                (Some(node), _) => paint(&names.node(node), show::node_style(node)),
+                (None, Some(hash)) => paint(hash, style::DIM),
                 (None, None) => "?".into(),
             };
             let who = if hop.guess { format!("{who}?") } else { who };
             match hop.snr {
-                Some(snr) => format!("{who} ({snr:.1} dB)"),
+                Some(snr) => format!("{who} {}", paint(&format!("({snr:.1} dB)"), style::DIM)),
                 None => who,
             }
         })
         .collect::<Vec<_>>()
-        .join(" → ")
+        .join(&paint(" → ", style::DIM))
 }
 
 /// `trace`: the route to a node and back.
@@ -532,7 +704,8 @@ pub fn trace(context: &Context, wanted: &str) -> Result<()> {
         },
     )?;
     if !context.json {
-        eprintln!("{}", tf("trace.waiting", &[("node", &names.node(node))]));
+        let who = paint(&names.node(node), show::node_style(node));
+        eprintln!("{}", tf("trace.waiting", &[("node", &who)]));
     }
     let deadline = Instant::now() + TRACE_WAIT;
     while request.status == RequestStatus::Pending {
@@ -560,9 +733,9 @@ pub fn trace(context: &Context, wanted: &str) -> Result<()> {
     }
     match &request.reply {
         Some(RequestReply::Traceroute { towards, back }) => {
-            println!("→ {}", route(towards, &names));
+            println!("{} {}", paint("→", style::GOOD), route(towards, &names));
             if !back.is_empty() {
-                println!("← {}", route(back, &names));
+                println!("{} {}", paint("←", style::GOOD), route(back, &names));
             }
         }
         _ => println!("{}", t("trace.answered")),

@@ -112,7 +112,11 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             let causes: Vec<String> = err.chain().map(ToString::to_string).collect();
-            eprintln!("meshctl: {}", causes.join(": "));
+            anstream::eprintln!(
+                "{} {}",
+                show::paint("meshctl:", show::style::BAD.bold()),
+                causes.join(": ")
+            );
             ExitCode::FAILURE
         }
     }

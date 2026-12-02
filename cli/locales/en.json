@@ -11,15 +11,15 @@
   "meshctl.url.value": "URL",
   "meshctl.token": "The daemon's access token, if it asks for one",
   "meshctl.token.value": "TOKEN",
-  "meshctl.radio": "The radio, by its id or name; with only one, not needed",
+  "meshctl.radio": "The radio, by its number in `radios` or its name, or a part of it; to read, all if not said",
   "meshctl.radio.value": "RADIO",
   "meshctl.json": "Print JSON, for programs",
   "meshctl.help": "Print this help",
   "meshctl.version": "Print the version",
 
   "radios.about": "The radios, and how each is doing",
-  "chats.about": "A radio's conversations, the newest first",
-  "nodes.about": "The nodes a radio knows, the last heard first",
+  "chats.about": "The conversations, the newest first",
+  "nodes.about": "The nodes the radios know, the last heard first",
   "nodes.filter": "Only those with this in their name or id",
   "nodes.filter.value": "FILTER",
   "messages.about": "The last messages of a channel, or with a node",
@@ -38,6 +38,8 @@
   "trace.node": "The node, by its id (!1234abcd) or name",
   "trace.node.value": "NODE",
 
+  "column.number": "#",
+  "column.radio": "RADIO",
   "column.id": "ID",
   "column.name": "NAME",
   "column.kind": "KIND",
@@ -103,6 +105,6 @@
   "error.which_radio": "there are several radios; say which with --radio: {radios}",
   "error.no_such_node": "the radio knows no node called {node}",
   "error.no_such_channel": "the radio has no channel {channel}",
-  "error.nothing_named": "the radio has no channel or node called {what}",
+  "error.nothing_named": "no channel or node is called {what}",
   "error.ambiguous": "{what} could be any of these; say which: {which}"
 }

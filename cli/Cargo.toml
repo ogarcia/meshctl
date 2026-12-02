@@ -13,6 +13,9 @@ name = "meshctl"
 path = "src/main.rs"
 
 [dependencies]
+# Colours, left out where the output is no terminal or NO_COLOR says so.
+anstream = "1"
+anstyle = "1"
 anyhow = "1"
 # `string`: its help in the system's language, read as it starts.
 clap = { version = "4", features = ["derive", "env", "string"] }

@@ -8,43 +8,92 @@ use crate::i18n::{t, tf};
 use anyhow::{Result, bail};
 use meshctl_api::{Channel, Node, Radio};
 
-/// The radio meant: by its id or its name; with none said, the only one.
+/// Radios as they can be written to say each: by their number in the list.
+fn listed<'a>(radios: impl IntoIterator<Item = (usize, &'a Radio)>) -> String {
+    radios
+        .into_iter()
+        .map(|(at, r)| format!("{} ({})", at + 1, r.name))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The radio meant: by its number in the list, 1 the first, as `radios`
+/// shows them and the panel orders them; or by its name, whole or a part of
+/// it, which saves writing its spaces and emoji.
+///
+/// # Errors
+///
+/// If there is none so, or more than one.
+pub fn radio_named<'a>(radios: &'a [Radio], wanted: &str) -> Result<&'a Radio> {
+    if radios.is_empty() {
+        bail!(t("error.no_radios"));
+    }
+    if let Ok(number) = wanted.parse::<usize>() {
+        return match number.checked_sub(1).and_then(|at| radios.get(at)) {
+            Some(radio) => Ok(radio),
+            None => bail!(tf(
+                "error.no_such_radio",
+                &[
+                    ("radio", wanted),
+                    ("radios", &listed(radios.iter().enumerate()))
+                ]
+            )),
+        };
+    }
+    let find = |part: bool| -> Vec<(usize, &'a Radio)> {
+        radios
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| named(&r.name, wanted, part))
+            .collect()
+    };
+    let found = match find(false) {
+        whole if whole.is_empty() => find(true),
+        whole => whole,
+    };
+    match found.as_slice() {
+        [] => bail!(tf(
+            "error.no_such_radio",
+            &[
+                ("radio", wanted),
+                ("radios", &listed(radios.iter().enumerate()))
+            ]
+        )),
+        [(_, radio)] => Ok(radio),
+        many => bail!(tf(
+            "error.ambiguous",
+            &[("what", wanted), ("which", &listed(many.iter().copied()))]
+        )),
+    }
+}
+
+/// The radio meant, as [`radio_named`]; with none said, the only one.
 ///
 /// # Errors
 ///
 /// If there is none so, or several and none said.
 pub fn radio<'a>(radios: &'a [Radio], wanted: Option<&str>) -> Result<&'a Radio> {
-    let names = || {
-        radios
-            .iter()
-            .map(|r| r.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
+    match (wanted, radios) {
+        (Some(wanted), _) => radio_named(radios, wanted),
+        (None, []) => bail!(t("error.no_radios")),
+        (None, [radio]) => Ok(radio),
+        (None, _) => bail!(tf(
+            "error.which_radio",
+            &[("radios", &listed(radios.iter().enumerate()))]
+        )),
+    }
+}
+
+/// The radios meant, for what only reads: the one said, or all of them.
+///
+/// # Errors
+///
+/// If there is none so, or none at all.
+pub fn radios<'a>(radios: &'a [Radio], wanted: Option<&str>) -> Result<Vec<&'a Radio>> {
     match wanted {
-        Some(wanted) => {
-            let found = radios
-                .iter()
-                .find(|r| r.id.to_string() == wanted)
-                .or_else(|| {
-                    radios
-                        .iter()
-                        .find(|r| r.name.to_lowercase() == wanted.to_lowercase())
-                });
-            match found {
-                Some(radio) => Ok(radio),
-                None if radios.is_empty() => bail!(t("error.no_radios")),
-                None => bail!(tf(
-                    "error.no_such_radio",
-                    &[("radio", wanted), ("radios", &names())]
-                )),
-            }
-        }
-        None => match radios {
-            [] => bail!(t("error.no_radios")),
-            [radio] => Ok(radio),
-            _ => bail!(tf("error.which_radio", &[("radios", &names())])),
-        },
+        Some(wanted) => Ok(vec![radio_named(radios, wanted)?]),
+        None if radios.is_empty() => bail!(t("error.no_radios")),
+        None => Ok(radios.iter().collect()),
     }
 }
 
@@ -200,6 +249,45 @@ mod tests {
             "muted": false,
         }))
         .unwrap()
+    }
+
+    fn radio(id: i64, name: &str) -> Radio {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "name": name,
+            "kind": "meshtastic",
+            "address": "127.0.0.1",
+            "enabled": true,
+            "shown": true,
+            "badge": {"color": null, "content": {"kind": "initials"}},
+            "short_name": null,
+            "link": "ready",
+            "last_connected": null,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_radio_is_found_by_its_number_in_the_list_or_its_name() {
+        let radios = [
+            radio(7, "Usuario = Problema 📟"),
+            radio(12, "Solo probando"),
+            radio(3, "Probando otra"),
+        ];
+        assert_eq!(radio_named(&radios, "1").unwrap().id, 7);
+        assert_eq!(radio_named(&radios, "2").unwrap().id, 12);
+        assert!(radio_named(&radios, "0").is_err());
+        assert!(radio_named(&radios, "7").is_err());
+        assert_eq!(radio_named(&radios, "usuario").unwrap().id, 7);
+        assert_eq!(radio_named(&radios, "solo probando").unwrap().id, 12);
+        let both = radio_named(&radios, "probando").unwrap_err().to_string();
+        assert!(
+            both.contains("2 (Solo probando)") && both.contains("3 (Probando otra)"),
+            "{both}"
+        );
+        assert!(super::radio(&radios, None).is_err());
+        assert_eq!(super::radio(&radios[..1], None).unwrap().id, 7);
+        assert_eq!(super::radios(&radios, None).unwrap().len(), 3);
     }
 
     #[test]

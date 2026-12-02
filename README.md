@@ -199,17 +199,21 @@ SSH to a Raspberry Pi, say, or from a script. It shares the daemon's link to
 the radios, never takes it, and finds what was heard while it was away.
 
 ```sh
-meshctl radios                       # the radios, and how each is doing
-meshctl -r Home chats                # a radio's conversations
-meshctl -r Home nodes tower          # its nodes, those named so
-meshctl -r Home messages 0           # a channel's last messages, by slot…
-meshctl -r Home messages Óscar       # …or a node's, by name or !id
-meshctl -r Home send -w 0 hello all  # send, and wait until it goes
-meshctl follow                       # messages as they come, every radio
-meshctl -r Home trace !0badcafe      # the route to a node and back
+meshctl radios                    # the radios, numbered, and how each is
+meshctl chats                     # the conversations, of every radio
+meshctl nodes tower               # the nodes, those named so
+meshctl messages 0                # a channel's last messages, by slot…
+meshctl messages Óscar            # …or a node's, by name or !id
+meshctl -r 2 send -w 0 hello all  # send, from radio 2, and wait
+meshctl follow                    # messages as they come, every radio
+meshctl -r home trace !0badcafe   # the route to a node and back
 ```
 
-With a single radio, `-r` is not needed. It reaches the daemon at
+A radio is said with `-r` by its number in `radios`, or by its name or a part
+of it, which saves writing its spaces and emoji. What only reads, with no
+radio said, looks in every one; what sends or asks needs it said, unless
+there is only one. Colour is left out when the output is no terminal, or with
+`NO_COLOR`. It reaches the daemon at
 `http://127.0.0.1:7434` unless told otherwise, with `--url` or `MESHCTL_URL`,
 and the token in `--token` or `MESHCTL_TOKEN`, the daemon's own variable.
 Those, and the radio, may go in `~/.config/meshctl/cli.toml`:
