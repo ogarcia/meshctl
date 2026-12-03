@@ -3302,10 +3302,38 @@
         .log-tools input { grid-area: search; width: 100%; }
         .log-tools .log-actions { grid-area: actions; display: grid; grid-template-columns: 1fr 1fr; }
       }
+      /* Who speaks in the log, a colour per name: neither red nor amber,
+         which are its warnings' and errors'. Each readable on its box. */
+      .radio-log {
+        --log-hue-0: #0b7285;
+        --log-hue-1: #1864ab;
+        --log-hue-2: #6741d9;
+        --log-hue-3: #c2255c;
+        --log-hue-4: #2b7a3b;
+        --log-hue-5: #9c36b5;
+      }
+      :root[data-theme="dark"] .radio-log {
+        --log-hue-0: #66d9e8;
+        --log-hue-1: #74c0fc;
+        --log-hue-2: #b197fc;
+        --log-hue-3: #faa2c1;
+        --log-hue-4: #8ce99a;
+        --log-hue-5: #e599f7;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) .radio-log {
+          --log-hue-0: #66d9e8;
+          --log-hue-1: #74c0fc;
+          --log-hue-2: #b197fc;
+          --log-hue-3: #faa2c1;
+          --log-hue-4: #8ce99a;
+          --log-hue-5: #e599f7;
+        }
+      }
       .log-lines {
         height: min(60vh, 560px);
         overflow-y: auto;
-        padding: 8px 10px;
+        padding: 8px 10px 8px 4px;
         border: 1px solid var(--mc-border);
         border-radius: 8px;
         background: var(--mc-page);
@@ -3313,20 +3341,47 @@
         font-size: 12px;
         line-height: 1.5;
       }
-      .log-line { display: grid; grid-template-columns: max-content 7ch 12ch minmax(0, 1fr); gap: 10px; }
-      .log-line .log-when, .log-line .log-source { color: var(--mc-muted); }
+      /* Each line a stripe of its level's colour on its left: none for
+         debug, the border's for information. */
+      .log-line {
+        display: grid;
+        grid-template-columns: max-content 8ch 12ch minmax(0, 1fr);
+        gap: 10px;
+        padding-left: 6px;
+        border-left: 3px solid transparent;
+        border-radius: 2px;
+      }
+      .log-line .log-when { color: var(--mc-muted); }
+      .log-line .log-source { color: var(--mc-muted); font-weight: 600; }
+      .log-line .log-source.hue-0 { color: var(--log-hue-0); }
+      .log-line .log-source.hue-1 { color: var(--log-hue-1); }
+      .log-line .log-source.hue-2 { color: var(--log-hue-2); }
+      .log-line .log-source.hue-3 { color: var(--log-hue-3); }
+      .log-line .log-source.hue-4 { color: var(--log-hue-4); }
+      .log-line .log-source.hue-5 { color: var(--log-hue-5); }
+      .log-line.info { border-left-color: var(--mc-border); }
       .log-line .log-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .log-line .log-text { white-space: pre-wrap; overflow-wrap: anywhere; }
       .log-line .log-level { font-weight: 600; }
       /* Narrow, what it says below when, how and who: as wide as the box. */
       @container radio-log (max-width: 560px) {
-        .log-line { grid-template-columns: max-content 7ch minmax(0, 1fr); column-gap: 10px; row-gap: 0; padding: 3px 0; }
+        .log-line { grid-template-columns: max-content 8ch minmax(0, 1fr); column-gap: 10px; row-gap: 0; padding: 3px 0 3px 6px; }
         .log-line + .log-line { border-top: 1px solid var(--mc-border); }
         .log-line .log-text { grid-column: 1 / -1; }
       }
       .log-line.debug .log-level, .log-line.debug .log-text { color: var(--mc-muted); }
+      .log-line.debug .log-source { opacity: 0.75; }
+      .log-line.warning {
+        border-left-color: var(--mc-warn);
+        background: color-mix(in srgb, var(--mc-warn) 9%, transparent);
+      }
       .log-line.warning .log-level { color: var(--mc-warn); }
+      .log-line.error, .log-line.critical {
+        border-left-color: var(--mc-danger);
+        background: color-mix(in srgb, var(--mc-danger) 10%, transparent);
+      }
       .log-line.error .log-level, .log-line.critical .log-level { color: var(--mc-danger); }
+      .log-line.critical .log-text { font-weight: 600; }
       .log-empty { margin: 0; }
       .packet-tools {
         display: grid;

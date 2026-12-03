@@ -69,6 +69,19 @@ fn clock(at: i64) -> String {
     )
 }
 
+/// How many colours the parts of the firmware that speak are told apart by.
+const HUES: u32 = 6;
+
+/// The colour a part of the firmware speaks in: the same for each name,
+/// whenever and on whichever radio.
+fn hue(source: &str) -> u32 {
+    // FNV-1a: steady across builds, unlike the standard library's hasher.
+    let hash = source.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    hash % HUES
+}
+
 /// A line as it is written to a file.
 fn as_text(line: &LogLine) -> String {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(
@@ -423,11 +436,12 @@ pub fn RadioLogPanel() -> impl IntoView {
                         key=|(n, _)| *n
                         children=|(_, line)| {
                             let level = line.level.to_lowercase();
+                            let source = format!("log-source hue-{}", hue(&line.source));
                             view! {
                                 <div class=format!("log-line {level}")>
                                     <span class="log-when">{clock(line.at)}</span>
                                     <span class="log-level">{line.level}</span>
-                                    <span class="log-source">{line.source}</span>
+                                    <span class=source>{line.source}</span>
                                     <span class="log-text">{line.text}</span>
                                 </div>
                             }
