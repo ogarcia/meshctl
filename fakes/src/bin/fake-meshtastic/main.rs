@@ -24,6 +24,7 @@ mod nodes;
 mod radio;
 mod scenarios;
 mod schema;
+mod syslog;
 mod talk;
 
 use crate::file::NodeFile;
@@ -89,6 +90,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(learn(Arc::clone(&radio), events.subscribe()));
     // Its broker read, as its MQTT module and channels are set.
     tokio::spawn(mqtt::run(Arc::clone(&radio), events.clone()));
+    // Its log, by syslog, where its network settings say.
+    tokio::spawn(syslog::run(Arc::clone(&radio)));
     // The radio as its API and commands reach it.
     let fake: Arc<dyn meshctl_fakes::api::Fake> = Arc::new(api::Api {
         radio: Arc::clone(&radio),

@@ -359,6 +359,16 @@ And its own commands, done at once, with no undo:
 | `trace <node> [via <nodes>]` | A node traces its way to the radio, as a traceroute does, through the nodes given or the nearer ones, as many as it is hops away; the radio's clients hear it. |
 | `drop` | The link to every client drops, which reads it all anew. |
 
+It sends its log by syslog as a radio on Wi-Fi does, where its network
+settings' `rsyslog_server` says (`host` or `host:port`, 514 if none), set
+in its file's `[config.network]` or by any client: a line of RFC 5424 by
+UDP as the firmware writes it, named as it names itself (its short name
+and the last two bytes of its number, `ZERO_cafe`), of what it says, of
+whatever kind, by a thread as the firmware's (`PhoneAPI`, `Router`,
+`Main`), and every 20 seconds how its battery is, from `Power`, as debug.
+A real radio starts sending it only once it starts again; this one, at
+once.
+
 ## fake-meshcore
 
 A companion radio, a ship of Iain M. Banks' Culture, picked at random as
