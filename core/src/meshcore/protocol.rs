@@ -157,10 +157,12 @@ pub mod command {
         vec![SYNC_NEXT_MESSAGE]
     }
 
-    /// A direct message to the contact the key prefix names. Answered with
-    /// `MessageSent`, whose tag the `Ack` that delivers it carries.
-    pub fn send_text(prefix: &[u8; 6], timestamp: u32, text: &str) -> Vec<u8> {
-        let mut payload = vec![SEND_TEXT, TEXT_PLAIN, 0];
+    /// A direct message to the contact the key prefix names, its try
+    /// `attempt` of the same: the same timestamp each time, the try making
+    /// each packet another, which the firmware keeps two bits of. Answered
+    /// with `MessageSent`, whose tag the `Ack` that delivers it carries.
+    pub fn send_text(prefix: &[u8; 6], timestamp: u32, attempt: u8, text: &str) -> Vec<u8> {
+        let mut payload = vec![SEND_TEXT, TEXT_PLAIN, attempt];
         payload.extend_from_slice(&timestamp.to_le_bytes());
         payload.extend_from_slice(prefix);
         payload.extend_from_slice(text.as_bytes());
@@ -651,11 +653,13 @@ pub enum Response {
     /// The latest change among the contacts sent.
     ContactEnd(u32),
     SelfInfo(SelfInfo),
-    /// A direct message taken: the tag its acknowledgement will carry, and how
-    /// long to wait for one, in milliseconds.
+    /// A direct message taken: the tag its acknowledgement will carry, how
+    /// long to wait for one, in milliseconds, and whether it was flooded,
+    /// with no path known to its contact, or sent along the one known.
     MessageSent {
         tag: [u8; 4],
         timeout_ms: u32,
+        flood: bool,
     },
     ContactMessage(ContactMessage),
     ChannelMessage(ChannelMessage),
@@ -782,6 +786,7 @@ impl Response {
             0x06 => Self::MessageSent {
                 tag: bytes_at(data, 1)?,
                 timeout_ms: u32_at(data, 5)?,
+                flood: data.first() == Some(&1),
             },
             0x07 => Self::ContactMessage(contact_message(data, false)?),
             0x08 => Self::ChannelMessage(channel_message(data, false)?),
@@ -1150,11 +1155,11 @@ mod tests {
 
     #[test]
     fn a_direct_message_is_laid_out_as_the_firmware_reads_it() {
-        let sent = command::send_text(&[1, 2, 3, 4, 5, 6], 0x0102_0304, "hola");
+        let sent = command::send_text(&[1, 2, 3, 4, 5, 6], 0x0102_0304, 2, "hola");
         assert_eq!(
             sent,
             [
-                2, 0, 0, 4, 3, 2, 1, 1, 2, 3, 4, 5, 6, b'h', b'o', b'l', b'a'
+                2, 0, 2, 4, 3, 2, 1, 1, 2, 3, 4, 5, 6, b'h', b'o', b'l', b'a'
             ]
         );
         let channel = command::send_channel_text(4, 1, "hi");
@@ -1328,9 +1333,15 @@ mod tests {
             Response::parse(&sent),
             Some(Response::MessageSent {
                 tag: [1, 2, 3, 4],
-                timeout_ms: 5_000
+                timeout_ms: 5_000,
+                flood: false,
             })
         );
+        sent[1] = 1;
+        assert!(matches!(
+            Response::parse(&sent),
+            Some(Response::MessageSent { flood: true, .. })
+        ));
         let ack = Response::parse(&[0x82, 1, 2, 3, 4]).unwrap();
         assert_eq!(ack, Response::Ack([1, 2, 3, 4]));
         assert!(ack.is_push());

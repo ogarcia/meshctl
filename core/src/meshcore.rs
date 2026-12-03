@@ -883,6 +883,22 @@ pub enum Asking {
     Series(u32),
 }
 
+/// A try of a direct message, waiting for its acknowledgement.
+#[derive(Debug, Clone, Copy)]
+struct Pending {
+    /// Who it went to.
+    to: u32,
+    /// The tag of the message's first try: the id it is known by.
+    id: [u8; 4],
+}
+
+/// How many times a direct message goes along the path the radio keeps to
+/// its contact, and then flooded, the path forgotten, before it is given up
+/// on: as MeshCore's own app tries with a path, the flood's
+/// acknowledgement bringing the radio a new one.
+const DIRECT_TRIES: u8 = 3;
+const FLOOD_TRIES: u8 = 2;
+
 /// The open session with a radio: what sending needs.
 #[derive(Clone)]
 pub(crate) struct Session {
@@ -890,8 +906,8 @@ pub(crate) struct Session {
     /// Every contact's whole public key, by the node number it stands for.
     keys: Arc<Mutex<HashMap<u32, [u8; 32]>>>,
     /// Direct messages waiting for their acknowledgement: the tag the radio
-    /// gave, and who they went to.
-    pending: Arc<Mutex<HashMap<[u8; 4], u32>>>,
+    /// gave each try, and the message it is a try of.
+    pending: Arc<Mutex<HashMap<[u8; 4], Pending>>>,
     /// Every contact's path out, its length byte and its hashes, by its node
     /// number.
     paths: Arc<Mutex<HashMap<u32, Path>>>,
@@ -1328,10 +1344,19 @@ impl Session {
         mesh: &Mesh,
         outgoing: &OutgoingText,
     ) -> Result<Sent, SendError> {
+        self.scoped(outgoing.scope, self.send_now(mesh, outgoing))
+            .await
+    }
+
+    /// Something sent, one thing at a time, in a region of its own if given:
+    /// set just before, and back just after, sent or not.
+    async fn scoped<T>(
+        &self,
+        scope: Option<crate::mesh::Scope>,
+        send: impl std::future::Future<Output = Result<T, SendError>>,
+    ) -> Result<T, SendError> {
         let _sending = self.sending.lock().await;
-        // A region of its own: set just before, and back just after, sent
-        // or not.
-        if let Some(scope) = outgoing.scope {
+        if let Some(scope) = scope {
             let set = match scope {
                 crate::mesh::Scope::Region(key) => command::set_flood_scope(Some(&key)),
                 crate::mesh::Scope::Unscoped => command::set_flood_unscoped(),
@@ -1341,13 +1366,153 @@ impl Session {
                 .await
                 .map_err(|_| SendError::Refused)?;
         }
-        let sent = self.send_now(mesh, outgoing).await;
-        if outgoing.scope.is_some()
+        let sent = send.await;
+        if scope.is_some()
             && let Err(error) = self.client.done(command::set_flood_scope(None)).await
         {
             tracing::warn!(?error, "the radio's region not set back");
         }
         sent
+    }
+
+    /// A try of a direct message: the tag its acknowledgement will carry,
+    /// how long to wait for it, twice what the radio suggests, and whether
+    /// it was flooded.
+    async fn try_text(
+        &self,
+        prefix: &[u8; 6],
+        stamp: u32,
+        attempt: u8,
+        text: &str,
+    ) -> Result<([u8; 4], Duration, bool), SendError> {
+        let answer = self
+            .client
+            .ask_one(command::send_text(prefix, stamp, attempt, text), |r| {
+                matches!(r, Response::MessageSent { .. })
+            })
+            .await
+            .map_err(|_| SendError::NotConnected)?;
+        let Response::MessageSent {
+            tag,
+            timeout_ms,
+            flood,
+        } = answer
+        else {
+            return Err(SendError::Refused);
+        };
+        let wait = Duration::from_millis(u64::from(timeout_ms).max(5_000) * 2);
+        Ok((tag, wait, flood))
+    }
+
+    /// Whether any try of a direct message still waits for its
+    /// acknowledgement: none, once one came.
+    fn awaiting(&self, id: [u8; 4]) -> bool {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .any(|p| p.id == id)
+    }
+
+    /// Has the radio forget its path to a contact: what goes to it floods
+    /// next, and finds another.
+    async fn forget_path(&self, mesh: &Mesh, num: u32, key: &[u8; 32]) -> Result<(), AdminError> {
+        forgotten(self.client.done(command::reset_path(key)).await)?;
+        self.paths
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(num, (NO_PATH, Vec::new()));
+        mesh.update(|state| match state.nodes.get_mut(&num) {
+            Some(node) => {
+                node.hops_away = None;
+                node.route = None;
+                vec![Event::Node(node.clone())]
+            }
+            None => Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// A direct message tried again while none of its tries is
+    /// acknowledged: along the path known, up to [`DIRECT_TRIES`] in all;
+    /// then, the path forgotten, flooded, up to [`FLOOD_TRIES`]; each with
+    /// the same timestamp, another try. Given up on after the last, as timed
+    /// out.
+    async fn retry(&self, mesh: &Mesh, first: Tried, outgoing: OutgoingText) {
+        let Tried {
+            key,
+            stamp,
+            id,
+            mut wait,
+            mut flood,
+        } = first;
+        let mut prefix = [0u8; 6];
+        prefix.copy_from_slice(&key[..6]);
+        let (mut direct, mut flooded) = if flood { (0, 1) } else { (1, 0) };
+        let mut attempt = 0u8;
+        loop {
+            tokio::time::sleep(wait).await;
+            if !self.awaiting(id) {
+                return;
+            }
+            if direct + flooded >= DIRECT_TRIES + FLOOD_TRIES
+                || (flood || direct >= DIRECT_TRIES) && flooded >= FLOOD_TRIES
+            {
+                break;
+            }
+            if !flood && direct >= DIRECT_TRIES {
+                tracing::info!(
+                    node = outgoing.to,
+                    "a direct message unanswered on its path, flooded"
+                );
+                if let Err(error) = self.forget_path(mesh, outgoing.to, &key).await {
+                    tracing::warn!(node = outgoing.to, ?error, "a path not forgotten to flood");
+                    break;
+                }
+            }
+            attempt = attempt.wrapping_add(1);
+            let tried = self
+                .scoped(
+                    outgoing.scope,
+                    self.try_text(&prefix, stamp, attempt & 3, &outgoing.text),
+                )
+                .await;
+            let Ok((tag, next, now_flood)) = tried else {
+                break;
+            };
+            self.pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(
+                    tag,
+                    Pending {
+                        to: outgoing.to,
+                        id,
+                    },
+                );
+            (wait, flood) = (next, now_flood);
+            if flood {
+                flooded += 1;
+            } else {
+                direct += 1;
+            }
+        }
+        // None acknowledged: its tries waited for no longer.
+        let gone = {
+            let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            let before = pending.len();
+            pending.retain(|_, p| p.id != id);
+            pending.len() != before
+        };
+        if gone {
+            mesh.update(|_| {
+                vec![Event::Ack(Ack {
+                    packet_id: u32::from_le_bytes(id),
+                    from: outgoing.to,
+                    error: Some("TIMEOUT".to_owned()),
+                })]
+            });
+        }
     }
 
     async fn send_now(&self, mesh: &Mesh, outgoing: &OutgoingText) -> Result<Sent, SendError> {
@@ -1388,41 +1553,26 @@ impl Session {
             .ok_or(SendError::Refused)?;
         let mut prefix = [0u8; 6];
         prefix.copy_from_slice(&key[..6]);
-        let answer = self
-            .client
-            .ask_one(command::send_text(&prefix, stamp, &outgoing.text), |r| {
-                matches!(r, Response::MessageSent { .. })
-            })
-            .await
-            .map_err(|_| SendError::NotConnected)?;
-        let Response::MessageSent { tag, timeout_ms } = answer else {
-            return Err(SendError::Refused);
-        };
+        let (tag, wait, flood) = self.try_text(&prefix, stamp, 0, &outgoing.text).await?;
         self.pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(tag, outgoing.to);
-        // Given up on if no acknowledgement comes in twice what the radio
-        // suggests waiting.
-        let timeout = Duration::from_millis(u64::from(timeout_ms).max(5_000) * 2);
-        let pending = Arc::clone(&self.pending);
-        let mesh = mesh.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(timeout).await;
-            let to = pending
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&tag);
-            if let Some(to) = to {
-                mesh.update(|_| {
-                    vec![Event::Ack(Ack {
-                        packet_id: u32::from_le_bytes(tag),
-                        from: to,
-                        error: Some("TIMEOUT".to_owned()),
-                    })]
-                });
-            }
-        });
+            .insert(
+                tag,
+                Pending {
+                    to: outgoing.to,
+                    id: tag,
+                },
+            );
+        let first = Tried {
+            key,
+            stamp,
+            id: tag,
+            wait,
+            flood,
+        };
+        let (session, mesh, outgoing) = (self.clone(), mesh.clone(), outgoing.clone());
+        tokio::spawn(async move { session.retry(&mesh, first, outgoing).await });
         Ok(Sent {
             packet_id: u32::from_le_bytes(tag),
             acknowledged: true,
@@ -1827,21 +1977,7 @@ impl Mesh {
     pub async fn meshcore_reset_path(&self, num: u32) -> Result<(), AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
-        forgotten(session.client.done(command::reset_path(&key)).await)?;
-        session
-            .paths
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(num, (NO_PATH, Vec::new()));
-        self.update(|state| match state.nodes.get_mut(&num) {
-            Some(node) => {
-                node.hops_away = None;
-                node.route = None;
-                vec![Event::Node(node.clone())]
-            }
-            None => Vec::new(),
-        });
-        Ok(())
+        session.forget_path(self, num, &key).await
     }
 
     /// Has the radio go to a contact along a route given by hand: through
@@ -2016,7 +2152,9 @@ impl Mesh {
             .ask_one(command, |r| matches!(r, Response::MessageSent { .. }))
             .await;
         let (tag, timeout_ms) = match answer {
-            Ok(Response::MessageSent { tag, timeout_ms }) => (tag, timeout_ms),
+            Ok(Response::MessageSent {
+                tag, timeout_ms, ..
+            }) => (tag, timeout_ms),
             Ok(Response::Error(code)) => {
                 return Err(AdminError::Refused(error_name(code).to_owned()));
             }
@@ -2714,21 +2852,35 @@ async fn drain(mesh: &Mesh, client: &Client, session: &Session) -> Result<(), &'
     Ok(())
 }
 
+/// A direct message acknowledged, by any of its tries: as delivered, by the
+/// tag of its first, its other tries waited for no longer.
 fn acknowledged(mesh: &Mesh, session: &Session, tag: [u8; 4]) {
-    let to = session
-        .pending
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&tag);
-    if let Some(to) = to {
+    let found = {
+        let mut pending = session.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let found = pending.remove(&tag);
+        if let Some(found) = found {
+            pending.retain(|_, p| p.id != found.id);
+        }
+        found
+    };
+    if let Some(Pending { to, id }) = found {
         mesh.update(|_| {
             vec![Event::Ack(Ack {
-                packet_id: u32::from_le_bytes(tag),
+                packet_id: u32::from_le_bytes(id),
                 from: to,
                 error: None,
             })]
         });
     }
+}
+
+/// A direct message's first try, for those after it.
+struct Tried {
+    key: [u8; 32],
+    stamp: u32,
+    id: [u8; 4],
+    wait: Duration,
+    flood: bool,
 }
 
 /// A login sent, its answer still to come.

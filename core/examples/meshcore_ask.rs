@@ -56,7 +56,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             |r| matches!(r, Response::MessageSent { .. }),
         )
         .await?;
-    let Response::MessageSent { tag, timeout_ms } = sent else {
+    let Response::MessageSent {
+        tag, timeout_ms, ..
+    } = sent
+    else {
         println!("refused: {sent:?}");
         return Ok(());
     };
