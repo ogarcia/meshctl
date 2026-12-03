@@ -319,6 +319,11 @@ pub async fn serve(
     sender: broadcast::Sender<Event>,
 ) -> std::io::Result<()> {
     let mut events = sender.subscribe();
+    // What it says, for its debug logs, when they are on.
+    // From now on, which nothing is too old for.
+    let Ok((_, mut said)) = meshctl_fakes::following(None) else {
+        return Ok(());
+    };
     let (mut reader, mut writer) = stream.into_split();
     let mut parser = FrameParser::new();
     let mut buf = [0u8; 1024];
@@ -326,6 +331,17 @@ pub async fn serve(
     loop {
         let n = tokio::select! {
             n = reader.read(&mut buf) => n?,
+            one = said.recv() => {
+                // Its debug logs, as its serial console sends them: here
+                // over TCP too, where a real radio's never does.
+                if let Ok(one) = one
+                    && crate::syslog::to_clients(&radio.lock().unwrap())
+                {
+                    let record = crate::syslog::record(&one);
+                    write(&mut writer, from_radio::PayloadVariant::LogRecord(record), meshctl_fakes::Kind::Note).await?;
+                }
+                continue;
+            }
             event = events.recv() => {
                 match event {
                     Ok(Event::Heard(packet)) => {

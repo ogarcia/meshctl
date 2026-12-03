@@ -9,6 +9,7 @@
 
 use crate::radio::{Radio, me};
 use meshctl_fakes::{Kind, Said};
+use meshctl_proto::meshtastic as pb;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::UdpSocket;
@@ -93,7 +94,7 @@ pub fn datagram(level: u8, host: &str, thread: &str, text: &str) -> String {
 }
 
 /// What it said, as a radio's log would have it: of a level, by a thread.
-fn line(said: &Said) -> (u8, &'static str, String) {
+pub fn line(said: &Said) -> (u8, &'static str, String) {
     let (level, thread) = match said.kind {
         Kind::Refused => (WARNING, "PhoneAPI"),
         Kind::Closed | Kind::Connected | Kind::ConfigAsked => (INFO, "PhoneAPI"),
@@ -105,6 +106,37 @@ fn line(said: &Said) -> (u8, &'static str, String) {
         Kind::Note | Kind::Ready | Kind::StateChanged => (INFO, "Main"),
     };
     (level, thread, said.text.clone())
+}
+
+/// Its log as a record on its API's stream, as its serial console sends
+/// it with debug logs on: of a level, by a thread, and when.
+pub fn record(said: &Said) -> pb::LogRecord {
+    use pb::log_record::Level;
+    let (level, source, text) = line(said);
+    let level = match level {
+        ERROR => Level::Error,
+        WARNING => Level::Warning,
+        INFO => Level::Info,
+        _ => Level::Debug,
+    };
+    pb::LogRecord {
+        message: text,
+        time: said.at,
+        source: source.to_owned(),
+        level: level as i32,
+    }
+}
+
+/// Whether its debug logs go to its clients on their stream, as its
+/// security settings say.
+pub fn to_clients(radio: &Radio) -> bool {
+    use meshctl_proto::meshtastic::config::PayloadVariant;
+    radio.configs.get("security").is_some_and(|security| {
+        matches!(
+            &security.payload_variant,
+            Some(PayloadVariant::Security(security)) if security.debug_log_api_enabled
+        )
+    })
 }
 
 /// How its power is, as a radio says it.

@@ -367,7 +367,10 @@ and the last two bytes of its number, `ZERO_cafe`), of what it says, of
 whatever kind, by a thread as the firmware's (`PhoneAPI`, `Router`,
 `Main`), and every 20 seconds how its battery is, from `Power`, as debug.
 A real radio starts sending it only once it starts again; this one, at
-once.
+once. With its security settings' `debug_log_api_enabled` on, it sends the
+same to its clients too, as LogRecords on their stream, as a radio's
+serial console does: over TCP, where a real radio's never does, to try a
+client with; reached through a pty, as by serial.
 
 ## fake-meshcore
 
