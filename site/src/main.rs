@@ -130,7 +130,12 @@ impl Site {
                 })
                 .collect(),
             "code" => vec![info.code.to_uppercase()],
-            "languages" => others()
+            // The one being read first, the rest by their names, for each to
+            // find their own at a glance.
+            "languages" => {
+                let mut menu: Vec<&Info> = others().collect();
+                menu.sort_by_key(|other| (other.code != info.code, other.name.to_lowercase()));
+                menu.into_iter()
                 .map(|other| {
                     let current = if other.code == info.code {
                         r#" aria-current="page""#
@@ -145,7 +150,8 @@ impl Site {
                         code = other.code,
                     )
                 })
-                .collect(),
+                .collect()
+            }
             "shots" => {
                 let own = self.root.join(format!("shots/{}-map.webp", info.code));
                 vec![if own.exists() { info.code } else { "en" }.to_owned()]
@@ -385,6 +391,33 @@ mod tests {
             r#"<a href="../es/guide.html" hreflang="es" lang="es" aria-current="page">Español</a>"#
         ));
         assert!(spanish.contains(r#"<span class="mc-lang-code">ES</span>"#));
+        // The menu: the language being read first, the rest by their names.
+        let menu: Vec<&str> = spanish
+            .split(r#"<details class="mc-lang">"#)
+            .nth(1)
+            .and_then(|after| after.split("</details>").next())
+            .unwrap()
+            .split(r#"<li><a href=""#)
+            .skip(1)
+            .map(|entry| {
+                entry
+                    .split("</a>")
+                    .next()
+                    .unwrap()
+                    .rsplit('>')
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        let mut rest: Vec<&str> = site
+            .languages
+            .iter()
+            .map(|(info, _)| info.name)
+            .filter(|name| *name != "Español")
+            .collect();
+        rest.sort_by_key(|name| name.to_lowercase());
+        assert_eq!(menu[0], "Español");
+        assert_eq!(menu[1..], rest);
         assert!(spanish.contains(
             r#"<link rel="canonical" href="https://meshctl.ogarcia.me/es/guide.html" />"#
         ));
