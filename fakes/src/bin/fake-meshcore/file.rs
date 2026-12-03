@@ -131,6 +131,9 @@ pub struct Fake {
     pub model: Option<String>,
     /// The firmware it says it runs.
     pub firmware: Option<String>,
+    /// Whether it is built with Wi-Fi, as it is unless set: its console's
+    /// wifi commands. With no network, as built.
+    pub wifi: Option<bool>,
     /// What is done to it as it starts, before any client is there: each
     /// an action, as the API takes it, `action` its name.
     #[serde(default)]
@@ -293,6 +296,9 @@ impl NodeFile {
         if let Some(firmware) = &self.fake.firmware {
             radio.firmware.clone_from(firmware);
         }
+        if self.fake.wifi == Some(false) {
+            radio.wifi = None;
+        }
         Ok(())
     }
 }
@@ -340,6 +346,7 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
     }
     fake.insert("model".into(), radio.model.clone().into());
     fake.insert("firmware".into(), radio.firmware.clone().into());
+    fake.insert("wifi".into(), radio.wifi.is_some().into());
     // Its contacts, but the crowd's, which the scenario makes again.
     fake.insert(
         "node".into(),
@@ -434,6 +441,7 @@ pub fn schema() -> serde_json::Value {
                 range("battery", "Battery, in millivolts", "integer", 0.0, 5000.0),
                 field("model", "Model it says it is", "string", json!("")),
                 field("firmware", "Firmware it says it runs", "string", json!("")),
+                field("wifi", "Built with Wi-Fi", "boolean", json!(true)),
             ]},
         ],
     })
@@ -520,6 +528,7 @@ name = "#Galicia"
 battery = 3700
 model = "Heltec V3"
 firmware = "v1.19.0"
+wifi = false
 "##,
         )
         .unwrap();
@@ -550,6 +559,7 @@ firmware = "v1.19.0"
         assert_eq!(radio.battery_mv, Some(3700));
         assert_eq!(radio.model, "Heltec V3");
         assert_eq!(radio.firmware, "v1.19.0");
+        assert!(radio.wifi.is_none());
     }
 
     #[test]

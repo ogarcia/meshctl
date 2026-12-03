@@ -194,6 +194,36 @@ pub struct Radio {
     pub model: String,
     /// The firmware it says it runs.
     pub firmware: String,
+    /// Its Wi-Fi, as a Heltec V4 built with it keeps it: the network and
+    /// its password, both empty until set, and whether it uses it. None,
+    /// built without it, as most radios are.
+    pub wifi: Option<Wifi>,
+}
+
+/// A radio's Wi-Fi, as its console sets and tells it.
+#[derive(Debug, Clone)]
+pub struct Wifi {
+    pub ssid: String,
+    pub password: String,
+    pub enabled: bool,
+}
+
+impl Default for Wifi {
+    /// As built: no network, and on, to join one once it has it.
+    fn default() -> Self {
+        Self {
+            ssid: String::new(),
+            password: String::new(),
+            enabled: true,
+        }
+    }
+}
+
+impl Wifi {
+    /// Whether it has joined its network: as soon as it has one, here.
+    pub fn connected(&self) -> bool {
+        self.enabled && !self.ssid.is_empty()
+    }
 }
 
 /// A key told apart by its first byte, the rest made up from it.
@@ -449,6 +479,7 @@ impl Radio {
             adverts: 0,
             model: "Heltec V4".into(),
             firmware: "v1.18.0-fake".into(),
+            wifi: Some(Wifi::default()),
         }
     }
 

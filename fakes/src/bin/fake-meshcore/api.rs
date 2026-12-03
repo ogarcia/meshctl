@@ -189,6 +189,7 @@ impl Fake for Api {
             "busy": busy,
             "busy_secs": crate::control::busy_secs(&mut radio),
             "echoes": radio.echoes,
+            "wifi": radio.wifi.is_some(),
             "stall": radio.stalls.iter().map(|stall| json!({
                 "code": stall.code.map(crate::link::command_name),
                 "raw_prefix": crate::frames::hex_of(&stall.raw_prefix),
@@ -247,6 +248,9 @@ impl Fake for Api {
              "min": 0, "max": 95, "default": 0, "secret": false, "repeated": false},
             {"key": "echoes", "label": "Repeaters heard passing on what it sends on a channel",
              "type": "boolean", "default": true, "secret": false, "repeated": false},
+            {"key": "wifi", "label": "Built with Wi-Fi", "type": "boolean", "default": true,
+             "secret": false, "repeated": false,
+             "help": "its console's wifi commands, as firmware 1.18.0 built with it; off, it knows none of them, as most radios; on again, with no network"},
             {"key": "stall", "label": "Commands held before they are answered", "type": "json",
              "default": [], "secret": false, "repeated": false,
              "help": "each {code: CMD_… or its number, raw_prefix: hex, ms, times}, or in short, a comma between, CMD_GET_CONTACT_BY_KEY/1e41:17000*1: those of the code, or starting so, held so long, so many times (none, always), nothing else done meanwhile; [] or null, none"},
@@ -259,7 +263,7 @@ impl Fake for Api {
         };
         if let Some(key) = given
             .keys()
-            .find(|k| !["battery", "busy", "echoes", "stall"].contains(&k.as_str()))
+            .find(|k| !["battery", "busy", "echoes", "wifi", "stall"].contains(&k.as_str()))
         {
             return Err(format!("unknown field `{key}`"));
         }
@@ -287,6 +291,10 @@ impl Fake for Api {
         let echoes = match given.get("echoes") {
             None => None,
             Some(value) => Some(value.as_bool().ok_or("echoes: true or false")?),
+        };
+        let wifi = match given.get("wifi") {
+            None => None,
+            Some(value) => Some(value.as_bool().ok_or("wifi: true or false")?),
         };
         let stalls = match given.get("stall") {
             None => None,
@@ -316,6 +324,12 @@ impl Fake for Api {
         }
         if let Some(echoes) = echoes {
             radio.echoes = echoes;
+        }
+        // What it has kept stays, as long as it is built with it.
+        match wifi {
+            Some(false) => radio.wifi = None,
+            Some(true) if radio.wifi.is_none() => radio.wifi = Some(Default::default()),
+            _ => {}
         }
         Ok(())
     }

@@ -286,8 +286,19 @@ pub fn answer(
         // RUN_CLI_COMMAND: its own console, answered at once with what it
         // says, as firmware 14 does.
         0x42 => {
-            let command = String::from_utf8_lossy(data).trim().to_owned();
+            // Only what goes before it is skipped, as the firmware does: a
+            // value goes to the line's end, spaces and all.
+            let command = String::from_utf8_lossy(data).trim_start().to_owned();
             meshctl_fakes::say!("own console: {command:?}");
+            if let Some(answer) = wifi_console(&mut radio, &command) {
+                let mut reply = vec![0x1d];
+                reply.extend(answer.as_bytes());
+                return vec![reply];
+            }
+            // It starts again, saying nothing.
+            if command == "reboot" {
+                return Vec::new();
+            }
             let mut words = command.split_whitespace();
             let answer = match (words.next(), words.next()) {
                 (Some("ver"), _) => "v1.18.0-fake (Build: 24-Nov-2026)".to_owned(),
@@ -1092,4 +1103,52 @@ mod as_the_firmware {
         let (name, said, _) = radio.said.get(&0).unwrap();
         assert_eq!(name.len() + 2 + said.len(), MAX_TEXT_LEN);
     }
+}
+
+/// The console's Wi-Fi commands, as firmware 1.18.0 answers them: built
+/// without it, as one it does not know. None for any other command.
+fn wifi_console(radio: &mut Radio, command: &str) -> Option<String> {
+    let ours = ["set wifi.", "get wifi."]
+        .iter()
+        .any(|start| command.starts_with(start));
+    if !ours {
+        return None;
+    }
+    let Some(wifi) = radio.wifi.as_mut() else {
+        return Some("Unknown command".to_owned());
+    };
+    if let Some(ssid) = command.strip_prefix("set wifi.ssid ") {
+        wifi.ssid = ssid.chars().take(32).collect();
+        return Some(format!(
+            "> wifi.ssid is now {} (set wifi.pwd too, then reboot)",
+            wifi.ssid
+        ));
+    }
+    if let Some(password) = command.strip_prefix("set wifi.pwd ") {
+        wifi.password = password.chars().take(63).collect();
+        return Some("> wifi.pwd updated (reboot to apply)".to_owned());
+    }
+    if let Some(enabled) = command.strip_prefix("set wifi.enabled ") {
+        wifi.enabled = enabled.trim().parse::<i32>().unwrap_or(0) != 0;
+        return Some(format!(
+            "> wifi.enabled is now {} (reboot to apply)",
+            u8::from(wifi.enabled)
+        ));
+    }
+    Some(match command {
+        "set wifi.clear" => {
+            wifi.ssid.clear();
+            wifi.password.clear();
+            "> wifi config cleared (reboot to apply)".to_owned()
+        }
+        "get wifi.ssid" if wifi.ssid.is_empty() => "> (not set)".to_owned(),
+        "get wifi.ssid" => format!("> {}", wifi.ssid),
+        "get wifi.pwd" => format!("> {}", wifi.password),
+        "get wifi.enabled" => format!("> {}", u8::from(wifi.enabled)),
+        "get wifi.status" if wifi.connected() => "> connected".to_owned(),
+        "get wifi.status" => "> disconnected".to_owned(),
+        "get wifi.ip" if wifi.connected() => "> 192.168.1.77".to_owned(),
+        "get wifi.ip" => "> (not connected)".to_owned(),
+        _ => "Unknown command".to_owned(),
+    })
 }
