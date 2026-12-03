@@ -101,7 +101,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
 
 fn main() -> ExitCode {
     // The event stream's TLS, when the daemon is reached so, with ring as
-    // the API's own requests have it.
+    // the API's own requests have it: deprecated by rustls for lacking
+    // post-quantum key exchange, and kept on purpose, as `tls_config` in
+    // core's mqtt_proxy.rs tells, with what to change should rustls drop it.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let matches = i18n::localize(Cli::command()).get_matches();
     let cli = match Cli::from_arg_matches(&matches) {

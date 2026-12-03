@@ -413,6 +413,21 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
 /// itself. Encrypted all the same, but anyone in the way could pass for
 /// the broker then.
 fn tls_config(checked: bool) -> Arc<rustls::ClientConfig> {
+    // ring on purpose, though rustls 0.23.48 deprecates its provider: ring
+    // has no post-quantum key exchange, nor plans one (its ML-KEM issue,
+    // briansmith/ring#1685, closed as not planned). Decided December 2026:
+    // it is still maintained, what meshctl encrypts (a radio's MQTT to its
+    // broker, the command line to the daemon) is not worth harvesting now
+    // to break later, ureq's `rustls` feature brings ring anyway, and the
+    // other provider, aws-lc-rs, would build C (aws-lc-sys) for every
+    // target released: static musl, Android, Windows, macOS.
+    //
+    // Should rustls drop ring, the provider changes here, in the command
+    // line's main, in core's and the command line's rustls features, and
+    // ureq goes to `rustls-no-provider` (daemon and command line) with the
+    // provider given; one in pure Rust, if there is one by then, rather
+    // than aws-lc-rs.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()
