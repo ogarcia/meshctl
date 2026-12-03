@@ -1,0 +1,32 @@
+{
+  "es": {
+    "export.readme.end": "599fd1fb/9b196e62",
+    "export.readme.node_json": "2e3dbc3e/f21ff364",
+    "export.readme.requests_csv": "0c16b191/1c48edeb",
+    "export.readme.telemetry_csv": "9695d5af/7d5a81bf",
+    "export.readme.title": "3af230e2/c5c4d198",
+    "export.readme.traceroutes_csv": "613900fd/4ac0ea3a",
+    "tray.quit": "f5ee4185/8aebc733",
+    "tray.show": "2addfe5d/ac7c5f5e"
+  },
+  "gl": {
+    "export.readme.end": "599fd1fb/80d03e73",
+    "export.readme.node_json": "2e3dbc3e/4f31632a",
+    "export.readme.requests_csv": "0c16b191/7ef67a52",
+    "export.readme.telemetry_csv": "9695d5af/4ba3bb95",
+    "export.readme.title": "3af230e2/020f01d2",
+    "export.readme.traceroutes_csv": "613900fd/1f956bf1",
+    "tray.quit": "f5ee4185/246d2483",
+    "tray.show": "2addfe5d/72d9c87c"
+  },
+  "pt": {
+    "export.readme.end": "599fd1fb/678eb041",
+    "export.readme.node_json": "2e3dbc3e/4d565043",
+    "export.readme.requests_csv": "0c16b191/5ba9bf30",
+    "export.readme.telemetry_csv": "9695d5af/329ce863",
+    "export.readme.title": "3af230e2/c8a4d586",
+    "export.readme.traceroutes_csv": "613900fd/d7388a64",
+    "tray.quit": "f5ee4185/f30cd642",
+    "tray.show": "2addfe5d/4467a33b"
+  }
+}

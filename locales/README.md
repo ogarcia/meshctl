@@ -22,6 +22,24 @@ Change it in its language's file, and nowhere else. Keep the keys and the
 values in braces as they are; their order, and the words around them, are
 the language's own.
 
+## Keeping up with English
+
+Each catalog's `checked.json` keeps, for every translation, a print of the
+English text it was checked against and one of itself. `cargo test -p
+meshctl-locales` fails when they no longer match, and says which:
+
+- **Behind English**: English changed, the translation did not. Say it again
+  and record it, below; or, if it still holds as it is, record it by its key:
+  `MESHCTL_LOCALES_CHECKED=key,key cargo test -p meshctl-locales`.
+- **Changed since recorded**: a translation corrected, or new. Record it.
+
+`MESHCTL_LOCALES_CHECKED=1 cargo test -p meshctl-locales` records every
+translation changed since, as looked at when it was changed; one behind it
+leaves behind. So, changing an English text, change its translations in the
+same go and record them; a mere slip in English is told by its key.
+
+`checked.json` is written by the test, never by hand.
+
 ## The codes
 
 The radios name things by codes, which `codes/` puts in words, by kind:
@@ -47,7 +65,8 @@ A code with no words shows as it is, the code itself.
    keep it, and its row to `languages!` in `locales/src/lib.rs`: its code,
    its name in its own words, its BCP 47 tag, how it writes decimals and
    thousands, and the language of Emojibase's emoji names nearest to it.
-2. Copy each catalog's `en.json` to `<code>.json` and translate it.
+2. Copy each catalog's `en.json` to `<code>.json`, translate it, and record
+   it: `MESHCTL_LOCALES_CHECKED=1 cargo test -p meshctl-locales`.
 3. The Android app and the Linux desktop entry keep their own few words
    where their platforms want them: `desktop/gen/android/app/src/main/res/
    values-<code>/strings.xml`, and `desktop/flatpak/`.

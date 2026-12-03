@@ -185,7 +185,30 @@ catalogs! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::PathBuf;
+
+    /// What each translation was last checked against, in a catalog's
+    /// `checked.json`: by language and key, the prints of English's text and
+    /// of the translation, as `english/translation`.
+    type Checked = BTreeMap<String, BTreeMap<String, String>>;
+
+    /// A text's print: FNV-1a, folded to 32 bits, in hex. Only ever compared
+    /// with the same key's, so short is enough.
+    fn print(text: &str) -> String {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in text.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{:08x}", (hash ^ (hash >> 32)) as u32)
+    }
+
+    fn checked_file(folder: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(folder)
+            .join("checked.json")
+    }
 
     /// The names of the values a text takes, as `{name}` or as the panel's
     /// `{{ name }}`.
@@ -247,6 +270,88 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A translation whose English text changed after it was checked is
+    /// behind: it says what English said before. Checked, each is kept in
+    /// `checked.json` with its prints, which `MESHCTL_LOCALES_CHECKED=1`
+    /// records for every translation changed since, as it was looked at
+    /// then; a translation that holds as it is for a new English text is
+    /// told by its key instead: `MESHCTL_LOCALES_CHECKED=key,key`.
+    #[test]
+    fn no_translation_is_behind_english() {
+        let asked = std::env::var("MESHCTL_LOCALES_CHECKED").ok();
+        let still_right: BTreeSet<&str> = asked
+            .as_deref()
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|key| !key.is_empty() && *key != "1")
+            .collect();
+        let mut behind = Vec::new();
+        let mut unrecorded = Vec::new();
+        for (folder, catalog) in catalogs() {
+            let file = checked_file(folder);
+            let mut before: Checked = std::fs::read_to_string(&file)
+                .map(|json| serde_json::from_str(&json).expect("checked.json is read"))
+                .unwrap_or_default();
+            let mut now = Checked::new();
+            for info in &LANGUAGES[1..] {
+                let was = before.remove(info.code).unwrap_or_default();
+                let mut kept = BTreeMap::new();
+                // Only what English says: the settings' words are the
+                // protobufs', not English's.
+                for (key, english) in &catalog.texts[0] {
+                    let Some(own) = catalog.of(info.language).get(key) else {
+                        continue;
+                    };
+                    let (english, own) = (print(english), print(own));
+                    let prints = format!("{english}/{own}");
+                    let recorded = was.get(key);
+                    if recorded == Some(&prints) {
+                        kept.insert(key.clone(), prints);
+                        continue;
+                    }
+                    // English changed, and the translation not with it.
+                    let english_moved = recorded
+                        .and_then(|recorded| recorded.split_once('/'))
+                        .is_some_and(|(then, own_then)| then != english && own_then == own);
+                    let place = format!("{folder}/{}: {key}", info.code);
+                    if asked.is_some() && (!english_moved || still_right.contains(key.as_str())) {
+                        kept.insert(key.clone(), prints);
+                    } else {
+                        if let Some(recorded) = recorded {
+                            kept.insert(key.clone(), recorded.clone());
+                        }
+                        if english_moved {
+                            behind.push(place);
+                        } else if asked.is_none() {
+                            unrecorded.push(place);
+                        }
+                    }
+                }
+                now.insert(info.code.to_owned(), kept);
+            }
+            if asked.is_some() {
+                let json = serde_json::to_string_pretty(&now).unwrap() + "\n";
+                std::fs::write(&file, json).expect("checked.json is written");
+            }
+        }
+        behind.sort();
+        unrecorded.sort();
+        let mut told = String::new();
+        if !behind.is_empty() {
+            told += "\nBehind English: say them again, then record them with \
+                     MESHCTL_LOCALES_CHECKED=1, or, if they still hold, with \
+                     their keys, MESHCTL_LOCALES_CHECKED=key,key:\n  ";
+            told += &behind.join("\n  ");
+        }
+        if !unrecorded.is_empty() {
+            told += "\nChanged since they were recorded: record them with \
+                     MESHCTL_LOCALES_CHECKED=1:\n  ";
+            told += &unrecorded.join("\n  ");
+        }
+        assert!(told.is_empty(), "{told}\n");
     }
 
     #[test]
