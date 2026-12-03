@@ -1231,10 +1231,11 @@ pub struct Radios {
     /// What other nodes answered each radio of their settings, asked as
     /// their admin. In memory only, secrets and all, as the radio's own.
     remote: Arc<Mutex<HashMap<(RadioId, u32), meshctl_core::mesh::Settings>>>,
-    /// Held while a radio's channels, or another node's, are moved or one is
-    /// taken off, from reading them to sending them: another move, read from
-    /// before this one is sent, would put back what it moved.
-    channel_moves: Arc<Mutex<HashMap<(RadioId, Whose), Turn>>>,
+    /// Held while a radio's settings, or another node's, are changed, from
+    /// reading them to sending them: a section goes whole to the node, and
+    /// another change, read from before this one is sent, would put back
+    /// what this one changed. Over the mesh, that is minutes.
+    settings_turns: Arc<Mutex<HashMap<(RadioId, Whose), Turn>>>,
     /// The nodes asked for their status message that said nothing of it:
     /// not asked again, which takes a minute over the mesh each time.
     statusless: Arc<Mutex<std::collections::HashSet<(RadioId, u32)>>>,
@@ -1268,7 +1269,7 @@ impl Radios {
             login_failed: Arc::default(),
             busy: Arc::default(),
             remote: Arc::default(),
-            channel_moves: Arc::default(),
+            settings_turns: Arc::default(),
             statusless: Arc::default(),
             host: Arc::default(),
             viewing: Arc::default(),
@@ -2959,11 +2960,11 @@ impl Radios {
         Ok(SettingsApplied { reboots: false })
     }
 
-    /// The turn to move the channels of a radio, or of another node: one
-    /// move after another, each from the slots as the last left them.
-    async fn channel_turn(&self, id: RadioId, whose: Whose) -> tokio::sync::OwnedMutexGuard<()> {
+    /// The turn to change the settings of a radio, or of another node: one
+    /// change after another, each from the settings as the last left them.
+    async fn settings_turn(&self, id: RadioId, whose: Whose) -> tokio::sync::OwnedMutexGuard<()> {
         let turn = Arc::clone(
-            self.channel_moves
+            self.settings_turns
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .entry((id, whose))
@@ -2980,7 +2981,7 @@ impl Radios {
         whose: Whose,
         order: &[u32],
     ) -> Result<SettingsApplied, SettingsFailure> {
-        let _turn = self.channel_turn(id, whose).await;
+        let _turn = self.settings_turn(id, whose).await;
         let have = self
             .with_settings(id, whose, &CHANNEL_PARTS, false, |settings| {
                 crate::channels::slots(settings).len()
@@ -3001,7 +3002,7 @@ impl Radios {
         index: u32,
         forget: bool,
     ) -> Result<SettingsApplied, SettingsFailure> {
-        let _turn = self.channel_turn(id, whose).await;
+        let _turn = self.settings_turn(id, whose).await;
         let have: Vec<u32> = self
             .with_settings(id, whose, &CHANNEL_PARTS, false, |settings| {
                 crate::channels::slots(settings)
@@ -3766,6 +3767,8 @@ impl Radios {
                 mesh.add_contact(contact).await.map_err(LinkFailure::Admin)
             }
             crate::links::Parsed::Channels(set, _) => {
+                // The free slots read in the same turn they are taken in.
+                let _turn = self.settings_turn(id, Whose::Radio).await;
                 let wanted = match link.mode {
                     meshctl_api::LinkMode::Add => {
                         let channels = mesh
@@ -3790,7 +3793,7 @@ impl Radios {
                         ..Default::default()
                     },
                 };
-                self.change_settings(id, Whose::Radio, &wanted)
+                self.change_settings_in_turn(id, Whose::Radio, &wanted)
                     .await
                     .map(|_| ())
                     .map_err(LinkFailure::Settings)
@@ -3801,6 +3804,17 @@ impl Radios {
     /// Changes a radio's own settings. Returns whether it reboots to apply
     /// them.
     pub async fn change_settings(
+        &self,
+        id: RadioId,
+        whose: Whose,
+        wanted: &NodeSettingsChange,
+    ) -> Result<SettingsApplied, SettingsFailure> {
+        let _turn = self.settings_turn(id, whose).await;
+        self.change_settings_in_turn(id, whose, wanted).await
+    }
+
+    /// [`Self::change_settings`], its turn taken.
+    async fn change_settings_in_turn(
         &self,
         id: RadioId,
         whose: Whose,
@@ -3994,6 +4008,7 @@ impl Radios {
         if decoded.len() > 3 {
             return Err(SettingsFailure::Invalid("admin_key".into()));
         }
+        let _turn = self.settings_turn(id, whose).await;
         let security = self
             .with_settings(id, whose, &[SECURITY], false, |settings| {
                 settings.config.security.clone()
@@ -4041,6 +4056,7 @@ impl Radios {
         if values.is_empty() && at.is_none() {
             return Err(SettingsFailure::Invalid(section.to_owned()));
         }
+        let _turn = self.settings_turn(id, whose).await;
         let change = self
             .with_settings(id, whose, &[section], false, |settings| {
                 let mut change = if values.is_empty() {
