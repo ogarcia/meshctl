@@ -45,8 +45,8 @@ puts no straight quote outside it, as some go in an attribute.
 The screenshots in `shots/` are WebP, from the panel in its dark theme: the
 desktop ones 1600×900, the phone ones twice a 393-pixel-wide screen. The mesh
 is the one around A Coruña that a radio there hears, its map light; the chat,
-the link window and the repeater's page come from the fake MeshCore radio in
-`core/examples/`, its channels Galicia's and its messages written for them,
+the link window and the repeater's page come from fake-meshcore, its channels
+Galicia's, its contacts given in its file and its messages written for them,
 in each language that has its own: `shots/<code>-*.webp`, English's where it
 has none. Those of the fake radios, `fakes-*.webp`, are of their panel, in
 English, so every language shows the same ones: the radios started from
