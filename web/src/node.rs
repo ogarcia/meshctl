@@ -19,8 +19,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_i18n::I18nContext;
 use meshctl_api::{
-    ErrorCode, LinkState, MqttProxy, MqttProxyState, NodeCheck, NodeLatest, Pace, Packet, Peer,
-    PositionSource, RadioKind, Request, RequestKind, RequestStatus, SettingsSection,
+    ErrorCode, LinkState, MqttProxy, MqttProxyState, NodeCheck, NodeLatest, NodeRoute, Pace,
+    Packet, Peer, PositionSource, RadioKind, Request, RequestKind, RequestStatus, SettingsSection,
 };
 use serde_json::{Map, Value};
 use std::time::Duration;
@@ -1475,11 +1475,59 @@ fn MeshcorePath() -> impl IntoView {
             })
         })
     };
+    // What a route found would be as the radio keeps it: each hop's hash,
+    // their size; straight, the size of the one it has, or a byte.
+    let as_kept = move |there: &[meshctl_api::RouteHop]| {
+        let size = there
+            .first()
+            .map(|hop| u8::try_from(hop.hash.len() / 2).unwrap_or(1))
+            .or_else(|| {
+                live.nodes.with(|nodes| {
+                    nodes
+                        .get(&asking.num)
+                        .and_then(|n| n.route.as_ref().map(|r| r.hash_size))
+                })
+            })
+            .unwrap_or(1);
+        NodeRoute {
+            hash_size: size,
+            hops: there.iter().map(|hop| hop.hash.to_lowercase()).collect(),
+        }
+    };
+    // Whether the radio keeps another way to it than the one found.
+    let kept_differs = move |route: &NodeRoute| {
+        live.nodes.with(|nodes| {
+            let kept = nodes.get(&asking.num).and_then(|n| n.route.as_ref());
+            kept.is_none_or(|kept| {
+                kept.hops.len() != route.hops.len()
+                    || kept
+                        .hops
+                        .iter()
+                        .zip(&route.hops)
+                        .any(|(a, b)| !a.eq_ignore_ascii_case(b))
+            })
+        })
+    };
+    let using = RwSignal::new(false);
+    let used = RwSignal::new(None::<Result<(), Failure>>);
+    let use_route = move |route: NodeRoute| {
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        using.set(true);
+        used.set(None);
+        spawn_local(async move {
+            let done = daemon::set_route(radio, asking.num, &route).await;
+            let _ = used.try_set(Some(done));
+            let _ = using.try_set(false);
+        });
+    };
     let ways = move || {
         if searching() {
             return None;
         }
-        let (ways, _) = found()?;
+        let (ways, at) = found()?;
+        let when = ago(live.now.get(), u32::try_from(at).unwrap_or_default());
         let line = |label: AnyView, hops: Vec<meshctl_api::RouteHop>| {
             let way = if hops.is_empty() {
                 view! { <span class="way">{t!(i18n, route_straight)}</span> }.into_any()
@@ -1496,18 +1544,60 @@ fn MeshcorePath() -> impl IntoView {
         Some(match ways {
             Some((there, back)) => {
                 let guessed = crate::chat::any_guessed(&there) || crate::chat::any_guessed(&back);
+                let route = as_kept(&there);
+                let contact = node().is_some_and(|(_, contact)| contact);
+                // Offered while the radio keeps another, or none; the one
+                // it keeps, said beside when it was found.
+                let offer = {
+                    let route = route.clone();
+                    move || {
+                        kept_differs(&route).then(|| {
+                            let route = route.clone();
+                            view! {
+                                <div class="path-actions">
+                                    <button
+                                        type="button"
+                                        disabled=move || using.get() || !connected(live)
+                                        on:click=move |_| use_route(route.clone())
+                                    >
+                                        {t!(i18n, mc_route_use)}
+                                    </button>
+                                    {move || matches!(used.get(), Some(Err(_))).then(|| view! {
+                                        <span class="problem">{t!(i18n, error_failed)}</span>
+                                    })}
+                                </div>
+                            }
+                        })
+                    }
+                };
+                let found_at = {
+                    let route = route.clone();
+                    move || {
+                        let text = if kept_differs(&route) {
+                            t_string!(i18n, mc_route_found)
+                        } else {
+                            t_string!(i18n, mc_route_found_kept)
+                        };
+                        text.replace("{ago}", &when)
+                    }
+                };
                 view! {
                     <div class="routes found-route">
+                        <p class="hint dim found-at">{found_at}</p>
                         <ol>
                             {line(t!(i18n, mc_route_there).into_any(), there)}
                             {line(t!(i18n, mc_route_back).into_any(), back)}
                         </ol>
                         {guessed.then(|| view! { <p class="hint dim guessed">{t!(i18n, route_guess_hint)}</p> })}
+                        {contact.then_some(offer)}
                     </div>
                 }
                 .into_any()
             }
-            None => view! { <p class="hint dim">{t!(i18n, mc_route_lost)}</p> }.into_any(),
+            None => view! {
+                <p class="hint dim">{t_string!(i18n, mc_route_lost).replace("{ago}", &when)}</p>
+            }
+            .into_any(),
         })
     };
     let body = move || {
@@ -1563,7 +1653,6 @@ fn MeshcorePath() -> impl IntoView {
             <Section
                 title=t!(i18n, mc_path).into_any()
                 class="mc-path"
-                at=found().map(|(_, at)| at)
                 asked=contact.then_some(Asked::Request(RequestKind::Route))
             >
                 {body}
