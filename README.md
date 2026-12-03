@@ -288,6 +288,10 @@ meshctl tells the radio the address of its own on the way to it. Behind a
 container's or a router's NAT, that is not the one the radio reaches: give
 that one in `MESHCTL_SYSLOG_HOST`, and publish the port, `-p 5514:5514/udp`.
 
+A radio plugged in, by serial or USB, sends it on its cable instead: meshctl
+turns its debug logs on, in its security settings, and back as they were
+once turned off. By Bluetooth, not yet.
+
 ## Using it
 
 The [guide](https://meshctl.ogarcia.me/guide.html) tells what the panel does

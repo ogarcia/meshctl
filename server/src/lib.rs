@@ -15,6 +15,7 @@ mod lora;
 mod meshcore;
 mod notifications;
 mod packets;
+mod radio_log;
 mod radios;
 mod reactions;
 mod routes;
@@ -22,8 +23,7 @@ mod sections;
 mod sending;
 mod settings;
 mod store;
-mod syslog;
-pub use syslog::{DEFAULT_PORT as DEFAULT_SYSLOG_PORT, Settings as SyslogSettings};
+pub use radio_log::{DEFAULT_PORT as DEFAULT_SYSLOG_PORT, Settings as SyslogSettings};
 mod waypoints;
 mod web;
 

@@ -193,7 +193,8 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
             | mesh::Event::RawHeard(_)
             | mesh::Event::Unanswered { .. }
             | mesh::Event::Traced { .. }
-            | mesh::Event::Queue(_),
+            | mesh::Event::Queue(_)
+            | mesh::Event::Log(_),
         ) => return None,
         Change::MessageHeard {
             radio,

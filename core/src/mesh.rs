@@ -254,6 +254,9 @@ pub enum Event {
     /// What a Meshtastic radio told its client of its own: why it would not
     /// send something, or how long until it can.
     Notice(Notice),
+    /// A line of a Meshtastic radio's own log, as its API sends it with
+    /// debug logs on: over serial, and by Bluetooth on a channel of its own.
+    Log(LogRecord),
     /// How a Meshtastic radio took a packet its client sent, or, unasked,
     /// that its queue to the air has room again after it was full.
     Queue(QueueState),
@@ -307,6 +310,32 @@ impl QueueState {
 }
 
 /// A Meshtastic radio's ClientNotification: what it says, its kind, by the
+/// A line of a radio's own log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogRecord {
+    /// As the protobufs name it: `CRITICAL`, `ERROR`, `WARNING`, `INFO`,
+    /// `DEBUG`, `TRACE`; `UNSET` when it says none.
+    pub level: String,
+    /// The part of its firmware that said it, its thread.
+    pub source: String,
+    pub message: String,
+    /// When, by its clock, in seconds since the epoch: 0 if it knows not.
+    pub time: u32,
+}
+
+impl From<pb::LogRecord> for LogRecord {
+    fn from(record: pb::LogRecord) -> Self {
+        Self {
+            level: pb::log_record::Level::try_from(record.level)
+                .map_or("UNSET", |level| level.as_str_name())
+                .to_owned(),
+            source: record.source,
+            message: record.message,
+            time: record.time,
+        }
+    }
+}
+
 /// name the protobufs give it (`DUTY_CYCLE_LIMIT_EXCEEDED`; `UNSET` from
 /// older firmware), how much it matters, and the packet it is about.
 #[derive(Debug, Clone, PartialEq)]
@@ -997,6 +1026,9 @@ impl MeshState {
             }
             Some(V::ClientNotification(told)) => {
                 return vec![Event::Notice(Notice::from(told))];
+            }
+            Some(V::LogRecord(record)) => {
+                return vec![Event::Log(LogRecord::from(record))];
             }
             Some(V::QueueStatus(status)) => {
                 self.queue_free = Some(status.free);

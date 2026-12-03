@@ -11,7 +11,7 @@ use crate::daemon::{self, Failure};
 use crate::i18n::{t, t_string, use_i18n};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use meshctl_api::{ErrorCode, LogLine, RadioLog, RadioLogState};
+use meshctl_api::{ErrorCode, LogLine, RadioLog, RadioLogState, RadioLogWay};
 
 /// The lines of the log of the radio whose log is open, numbered as they
 /// came: none, while none is.
@@ -151,7 +151,16 @@ pub fn RadioLogPanel() -> impl IntoView {
             return;
         };
         let mut asked = String::new();
-        if enabled {
+        let syslog = now.way == RadioLogWay::Syslog;
+        if !syslog {
+            // On its link: its debug logs, on, or back as they were.
+            asked.push_str(if enabled {
+                t_string!(i18n, log_confirm_api)
+            } else {
+                t_string!(i18n, log_confirm_api_off)
+            });
+            asked.push_str("\n\n");
+        } else if enabled {
             asked.push_str(t_string!(i18n, log_confirm_take));
             asked.push_str("\n\n    ");
             asked.push_str(now.ours.as_deref().unwrap_or("?"));
@@ -218,13 +227,24 @@ pub fn RadioLogPanel() -> impl IntoView {
         };
         view! { <span class=class>{label}</span> }
     };
-    let hint = move || match state() {
-        Some(RadioLogState::Waiting) => t_string!(i18n, log_waiting_hint),
-        Some(RadioLogState::Elsewhere) => t_string!(i18n, log_elsewhere_hint),
-        Some(RadioLogState::Receiving) => t_string!(i18n, log_receiving_hint),
-        _ => t_string!(i18n, log_about),
+    let way = move || log.with(|l| l.as_ref().map_or(RadioLogWay::Syslog, |l| l.way));
+    let syslog = move || way() == RadioLogWay::Syslog;
+    let hint = move || match (state(), syslog()) {
+        (Some(RadioLogState::Waiting), _) => t_string!(i18n, log_waiting_hint),
+        (Some(RadioLogState::Elsewhere), true) => t_string!(i18n, log_elsewhere_hint),
+        (Some(RadioLogState::Elsewhere), false) => t_string!(i18n, log_elsewhere_api_hint),
+        (Some(RadioLogState::Receiving), _) => t_string!(i18n, log_receiving_hint),
+        (_, true) => t_string!(i18n, log_about),
+        (_, false) => t_string!(i18n, log_about_api),
     };
-    let networked = move || log.with(|l| l.as_ref().is_none_or(|l| l.networked));
+    let possible = move || log.with(|l| l.as_ref().is_none_or(|l| l.possible));
+    // Why not, if it cannot be.
+    let impossible = move || {
+        (!possible()).then(|| match way() {
+            RadioLogWay::Bluetooth => t_string!(i18n, log_no_bluetooth),
+            _ => t_string!(i18n, log_no_network),
+        })
+    };
     let connected = move || {
         live.selected_radio()
             .is_some_and(|r| r.link == meshctl_api::LinkState::Ready)
@@ -238,7 +258,7 @@ pub fn RadioLogPanel() -> impl IntoView {
                 <button
                     type="button"
                     class="primary"
-                    disabled=move || disabled() || !networked()
+                    disabled=move || disabled() || !possible()
                     on:click=move |_| change(true)
                 >
                     {move || if elsewhere { t_string!(i18n, log_enable_again) } else { t_string!(i18n, log_enable) }}
@@ -347,20 +367,23 @@ pub fn RadioLogPanel() -> impl IntoView {
                     <div class="pref-what">
                         <span class="pref-title">{t!(i18n, log_title)}</span>
                         <span class="dim">{hint}</span>
-                        {move || (!networked()).then(|| view! { <span class="dim">{t!(i18n, log_no_network)}</span> })}
+                        {move || impossible().map(|why| view! { <span class="dim">{why}</span> })}
                     </div>
                     <div class="pref-control log-buttons">
                         {badge}
                         {buttons}
                     </div>
                 </div>
-                <div class="pref-row">
-                    <div class="pref-what">
-                        <span class="pref-title">{t!(i18n, log_sends_to)}</span>
-                        <span class="dim">{t!(i18n, log_sends_to_hint)}</span>
+                // By syslog, where it goes; on its link, nowhere else.
+                {move || syslog().then(|| view! {
+                    <div class="pref-row">
+                        <div class="pref-what">
+                            <span class="pref-title">{t!(i18n, log_sends_to)}</span>
+                            <span class="dim">{t!(i18n, log_sends_to_hint)}</span>
+                        </div>
+                        <div class="pref-control"><code>{sends_to}</code></div>
                     </div>
-                    <div class="pref-control"><code>{sends_to}</code></div>
-                </div>
+                })}
                 {move || before().map(|before| view! {
                     <div class="pref-row">
                         <div class="pref-what">

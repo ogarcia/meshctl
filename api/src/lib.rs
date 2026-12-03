@@ -1153,9 +1153,24 @@ pub enum RadioLogState {
     Waiting,
     /// It comes.
     Receiving,
-    /// The radio was set to send it here, and something set it to send it
-    /// elsewhere since.
+    /// The radio was set to send it here, and something set it otherwise
+    /// since: to send it elsewhere by syslog, or its debug logs off.
     Elsewhere,
+}
+
+/// How a Meshtastic radio sends meshctl its log, as meshctl reaches it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RadioLogWay {
+    /// By syslog, over its Wi-Fi or Ethernet: a radio reached over the
+    /// network, whose API never sends it there.
+    Syslog,
+    /// On its link to meshctl, its debug logs on: a radio plugged in, by
+    /// serial or USB.
+    Api,
+    /// By Bluetooth, not yet.
+    Bluetooth,
 }
 
 /// A Meshtastic radio's log, as meshctl takes it by syslog, and where the
@@ -1164,10 +1179,13 @@ pub enum RadioLogState {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RadioLog {
     pub state: RadioLogState,
-    /// Whether the radio can send it: only by Wi-Fi or Ethernet.
-    pub networked: bool,
-    /// Where the radio sends it now, as its settings say: none if nowhere,
-    /// or if they are not known, the radio not connected.
+    /// How: as it was taken, or as it would be.
+    pub way: RadioLogWay,
+    /// Whether the radio can send it so: by syslog, only with Wi-Fi or
+    /// Ethernet; not yet by Bluetooth.
+    pub possible: bool,
+    /// By syslog, where the radio sends it now, as its settings say: none
+    /// if nowhere, or if they are not known, the radio not connected.
     pub sends_to: Option<String>,
     /// Where meshctl has the radio send it, `host:port`: this daemon, as the
     /// radio reaches it. None if that is not known.
@@ -1181,7 +1199,8 @@ pub struct RadioLog {
 }
 
 /// Whether meshctl is to take a Meshtastic radio's log: the radio is set to
-/// send it here, or as it was before, and starts again either way.
+/// send it, by syslog here or on its link with its debug logs on, or as it
+/// was before, and starts again either way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RadioLogChange {

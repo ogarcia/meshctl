@@ -1256,7 +1256,7 @@ pub struct Radios {
     /// Each radio's line of messages to send, one after another.
     lines: Arc<crate::sending::Lines>,
     /// The radios that send meshctl their log, and what each said.
-    pub(crate) logs: Arc<crate::syslog::Logs>,
+    pub(crate) logs: Arc<crate::radio_log::Logs>,
     changes: broadcast::Sender<Change>,
     stopped: watch::Sender<bool>,
 }
@@ -4113,6 +4113,38 @@ impl Radios {
         Ok(SettingsApplied { reboots: true })
     }
 
+    /// Turns a radio's debug logs to its clients on or off, the rest of its
+    /// security as it has it: its keys, admin keys and managed mode
+    /// untouched. It starts again for it.
+    pub(crate) async fn set_debug_logs(
+        &self,
+        id: RadioId,
+        on: bool,
+    ) -> Result<(), SettingsFailure> {
+        let _turn = self.settings_turn(id, Whose::Radio).await;
+        let security = self
+            .with_settings(id, Whose::Radio, &[SECURITY], false, |settings| {
+                settings.config.security.clone()
+            })
+            .await?
+            .ok_or(SettingsFailure::NotConnected)?;
+        let security = meshctl_proto::meshtastic::config::SecurityConfig {
+            debug_log_api_enabled: on,
+            ..security
+        };
+        let change = meshctl_core::radio::SettingsChange {
+            configs: vec![meshctl_proto::meshtastic::Config {
+                payload_variant: Some(meshctl_proto::meshtastic::config::PayloadVariant::Security(
+                    security,
+                )),
+            }],
+            ..Default::default()
+        };
+        self.apply(id, Whose::Radio, change).await?;
+        tracing::info!(radio = id, on, "debug logs changed");
+        Ok(())
+    }
+
     pub fn sections(&self, id: RadioId) -> Result<Vec<SettingsSection>, SettingsFailure> {
         Ok(self
             .configurable(id)?
@@ -4896,9 +4928,15 @@ impl Radios {
     fn forward(&self, id: RadioId, mesh: &Mesh) -> JoinHandle<()> {
         let mut events = mesh.subscribe();
         let changes = self.changes.clone();
+        let logs = Arc::clone(&self.logs);
         tokio::spawn(async move {
             loop {
                 let change = match events.recv().await {
+                    // Its own log, kept and told if it is taken.
+                    Ok(mesh::Event::Log(record)) => match logs.linked(id, record) {
+                        Some(line) => Change::RadioLog(id, line),
+                        None => continue,
+                    },
                     // These go out once kept, from `persist`.
                     Ok(
                         mesh::Event::Message(_)

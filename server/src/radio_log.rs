@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! Meshtastic radios' own logs, as they send them by syslog over their
-//! Wi-Fi or Ethernet: the only way a radio reached over the network gives
-//! it, its API sending it over serial and Bluetooth alone.
+//! Meshtastic radios' own logs, as meshctl takes them: by syslog, from a
+//! radio reached over the network, whose API never sends it there; or on
+//! its link, its debug logs on, from one plugged in by serial or USB.
 //!
-//! A radio sends it where its `network.rsyslog_server` says, and only one
-//! place: meshctl, asked to take it, sets it to itself, keeps where it went
-//! before, passes on there what comes, and puts it back once no longer
-//! asked. It listens only while some radio sends it its log.
-//!
-//! Each line is told apart by the name the radio gives itself in it, its
-//! short name and the last two bytes of its MAC address, which end its node
+//! By syslog, a radio sends it where its `network.rsyslog_server` says, and
+//! only one place: meshctl, asked to take it, sets it to itself, keeps
+//! where it went before, passes on there what comes, and puts it back once
+//! no longer asked. It listens only while some radio sends it its log. Each
+//! line is told apart by the name the radio gives itself in it, its short
+//! name and the last two bytes of its MAC address, which end its node
 //! number: a radio behind a splitter sends it from an address meshctl does
 //! not connect to. By where it comes from only when that says nothing.
+//!
+//! On its link, its `security.debug_log_api_enabled` turns them on, as it
+//! was kept, and put back as it was.
 
 use crate::radios::{Change, Radios, SettingsFailure, Whose};
-use meshctl_api::{LogLine, RadioId, RadioLog, RadioLogState};
+use crate::store::KeptLog;
+use meshctl_api::{LogLine, RadioId, RadioLog, RadioLogState, RadioLogWay};
 use meshctl_core::link::Transport;
 use meshctl_core::radio::Protocol;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -42,7 +45,11 @@ const QUIET: Duration = Duration::from_secs(5 * 60);
 /// The longest datagram taken: the firmware's lines are far shorter.
 const DATAGRAM: usize = 4_096;
 
-/// Where meshctl takes logs.
+/// How the ways are kept.
+const SYSLOG: &str = "syslog";
+const API: &str = "api";
+
+/// Where meshctl takes logs by syslog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// The port it listens on, on every address: the radios have to reach
@@ -74,7 +81,10 @@ pub struct Logs {
 /// A radio that sends meshctl its log.
 #[derive(Default)]
 struct Taken {
-    /// Where it sent it before: passed on there. Empty if nowhere.
+    /// Whether by syslog.
+    syslog: bool,
+    /// By syslog, where it sent it before: passed on there. Empty if
+    /// nowhere.
     before: String,
     /// The same, its address once looked up.
     relay: Option<SocketAddr>,
@@ -93,6 +103,37 @@ impl Logs {
 
     fn taken(&self) -> std::sync::MutexGuard<'_, HashMap<RadioId, Taken>> {
         self.taken.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps a line of a radio's, if its log is taken that way: whether it was.
+    fn keep(&self, radio: RadioId, syslog: bool, line: &LogLine) -> bool {
+        let mut taken = self.taken();
+        let Some(taken) = taken.get_mut(&radio).filter(|taken| taken.syslog == syslog) else {
+            return false;
+        };
+        if taken.lines.len() == KEPT {
+            taken.lines.pop_front();
+        }
+        taken.lines.push_back(line.clone());
+        taken.last = Some(Instant::now());
+        true
+    }
+
+    /// A line a radio's link brought, its debug logs on: kept if its log
+    /// is taken, and then to be told.
+    pub fn linked(&self, radio: RadioId, record: meshctl_core::mesh::LogRecord) -> Option<LogLine> {
+        let level = match record.level.as_str() {
+            "TRACE" => "DEBUG",
+            "UNSET" => "INFO",
+            level => level,
+        };
+        let line = LogLine {
+            at: crate::store::now(),
+            level: level.to_owned(),
+            source: record.source,
+            text: record.message.trim_end().to_owned(),
+        };
+        self.keep(radio, false, &line).then_some(line)
     }
 }
 
@@ -165,9 +206,27 @@ fn rsyslog_server(settings: &meshctl_core::mesh::Settings) -> Option<String> {
         .map(|network| network.rsyslog_server.trim().to_owned())
 }
 
+/// Whether a radio's debug logs go to its clients.
+fn debug_logs(settings: &meshctl_core::mesh::Settings) -> bool {
+    settings
+        .config
+        .security
+        .as_ref()
+        .is_some_and(|security| security.debug_log_api_enabled)
+}
+
+/// How a radio would send its log, as meshctl reaches it.
+fn way_of(address: &str) -> RadioLogWay {
+    match address.parse::<Transport>() {
+        Ok(Transport::Serial { .. } | Transport::Usb { .. }) => RadioLogWay::Api,
+        Ok(Transport::Ble { .. }) => RadioLogWay::Bluetooth,
+        _ => RadioLogWay::Syslog,
+    }
+}
+
 impl Radios {
     /// Takes the logs of the radios that send meshctl theirs, as kept: it
-    /// listens for them if there are any.
+    /// listens for them if any does by syslog.
     pub async fn take_logs(&self, settings: Settings) -> anyhow::Result<()> {
         *self
             .logs
@@ -175,22 +234,22 @@ impl Radios {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = settings;
         let kept = self.store.radio_logs().await?;
-        if kept.is_empty() {
-            return Ok(());
-        }
+        let by_syslog = kept.iter().any(|(_, kept)| kept.way == SYSLOG);
         {
             let mut taken = self.logs.taken();
-            for (radio, before) in kept {
+            for (radio, kept) in kept {
+                let syslog = kept.way == SYSLOG;
                 taken.insert(
                     radio,
                     Taken {
-                        before,
+                        syslog,
+                        before: if syslog { kept.before } else { String::new() },
                         ..Taken::default()
                     },
                 );
             }
         }
-        if let Err(why) = self.listen_for_logs().await {
+        if by_syslog && let Err(why) = self.listen_for_logs().await {
             tracing::warn!(%why, "cannot take the radios' logs");
         }
         Ok(())
@@ -227,8 +286,8 @@ impl Radios {
         Ok(())
     }
 
-    /// A line come, kept as the radio's that sent it, if it is one taken,
-    /// told, and passed on where it went before.
+    /// A line come by syslog, kept as the radio's that sent it, if it is one
+    /// taken, told, and passed on where it went before.
     async fn log_heard(&self, socket: &UdpSocket, datagram: &[u8], from: SocketAddr) {
         let Some(parsed) = std::str::from_utf8(datagram).ok().and_then(parse) else {
             return;
@@ -242,18 +301,12 @@ impl Radios {
             source: parsed.source,
             text: parsed.text,
         };
-        let relay = {
-            let mut taken = self.logs.taken();
-            let Some(taken) = taken.get_mut(&radio) else {
-                return;
-            };
-            if taken.lines.len() == KEPT {
-                taken.lines.pop_front();
-            }
-            taken.lines.push_back(line.clone());
-            taken.last = Some(Instant::now());
+        if !self.logs.keep(radio, true, &line) {
+            return;
+        }
+        let relay = self.logs.taken().get(&radio).and_then(|taken| {
             (!taken.before.is_empty()).then(|| (taken.before.clone(), taken.relay))
-        };
+        });
         self.tell(Change::RadioLog(radio, line));
         if let Some((before, relay)) = relay {
             let to = match relay {
@@ -289,10 +342,16 @@ impl Radios {
             && (to.ip().is_loopback() || to.ip().is_unspecified() || to.ip() == here.ip())
     }
 
-    /// The radio taken a line comes from: by the name it gives itself, and
-    /// where it comes from when that is not enough.
+    /// The radio taken by syslog a line comes from: by the name it gives
+    /// itself, and where it comes from when that is not enough.
     async fn log_sender(&self, host: &str, from: IpAddr) -> Option<RadioId> {
-        let taken: Vec<RadioId> = self.logs.taken().keys().copied().collect();
+        let taken: Vec<RadioId> = self
+            .logs
+            .taken()
+            .iter()
+            .filter(|(_, taken)| taken.syslog)
+            .map(|(radio, _)| *radio)
+            .collect();
         let tail = tail_of(host);
         let mut named = Vec::new();
         for radio in &taken {
@@ -358,58 +417,84 @@ impl Radios {
         })
     }
 
-    /// A Meshtastic radio's log, as meshctl takes it, and where the radio
+    /// How a radio sends its log, as kept, or as it would.
+    async fn log_way(&self, radio: RadioId, kept: Option<&KeptLog>) -> RadioLogWay {
+        match kept.map(|kept| kept.way.as_str()) {
+            Some(SYSLOG) => RadioLogWay::Syslog,
+            Some(_) => RadioLogWay::Api,
+            None => match self.store.radio(radio).await {
+                Ok(Some(record)) => way_of(&record.settings.address),
+                _ => RadioLogWay::Syslog,
+            },
+        }
+    }
+
+    /// A Meshtastic radio's log, as meshctl takes it, and how the radio
     /// sends it.
     pub async fn radio_log(&self, radio: RadioId) -> Result<RadioLog, SettingsFailure> {
         let mesh = self.mesh(radio).ok_or(SettingsFailure::NoSuchRadio)?;
         if self.protocol(radio) != Some(Protocol::Meshtastic) {
             return Err(SettingsFailure::Unsupported);
         }
-        let before = self
+        let kept = self
             .store
             .radio_log(radio)
             .await
             .map_err(SettingsFailure::Failed)?;
+        let way = self.log_way(radio, kept.as_ref()).await;
         let connected = self.link(radio) == meshctl_api::LinkState::Ready;
-        let (sends_to, networked) = mesh.read(|state| {
+        let (sends_to, networked, debug) = mesh.read(|state| {
             let networked = state
                 .settings
                 .metadata
                 .as_ref()
                 .is_none_or(|m| m.has_wifi || m.has_ethernet);
             let sends_to = connected.then(|| rsyslog_server(&state.settings)).flatten();
-            (sends_to, networked)
+            (sends_to, networked, debug_logs(&state.settings))
         });
-        let ours = self.log_address(radio).await;
         let (lines, last) = self
             .logs
             .taken()
             .get(&radio)
             .map(|taken| (taken.lines.iter().cloned().collect(), taken.last))
             .unwrap_or_default();
-        let state = match &before {
+        let syslog = way == RadioLogWay::Syslog;
+        let ours = if syslog {
+            self.log_address(radio).await
+        } else {
+            None
+        };
+        let elsewhere = connected
+            && if syslog {
+                ours.is_some() && sends_to.as_deref() != ours.as_deref()
+            } else {
+                !debug
+            };
+        let state = match &kept {
             None => RadioLogState::Off,
-            Some(_)
-                if connected
-                    && ours.is_some()
-                    && sends_to.as_deref().map(str::trim) != ours.as_deref() =>
-            {
-                RadioLogState::Elsewhere
-            }
+            Some(_) if elsewhere => RadioLogState::Elsewhere,
             Some(_) if last.is_some_and(|last| last.elapsed() < QUIET) => RadioLogState::Receiving,
             Some(_) => RadioLogState::Waiting,
         };
+        let before = kept
+            .filter(|kept| kept.way == SYSLOG && !kept.before.is_empty())
+            .map(|kept| kept.before);
         Ok(RadioLog {
             state,
-            networked,
-            sends_to: sends_to.filter(|s| !s.is_empty()),
+            way,
+            possible: match way {
+                RadioLogWay::Syslog => networked,
+                RadioLogWay::Api => true,
+                RadioLogWay::Bluetooth => false,
+            },
+            sends_to: sends_to.filter(|s| syslog && !s.is_empty()),
             ours,
-            before: before.filter(|b| !b.is_empty()),
+            before,
             lines,
         })
     }
 
-    /// Has a Meshtastic radio send meshctl its log, keeping where it sent it
+    /// Has a Meshtastic radio send meshctl its log, keeping what it had
     /// before, or puts that back: the radio starts again either way, if it
     /// is set anew.
     pub async fn change_radio_log(
@@ -423,6 +508,22 @@ impl Radios {
             .radio_log(radio)
             .await
             .map_err(SettingsFailure::Failed)?;
+        match self.log_way(radio, kept.as_ref()).await {
+            RadioLogWay::Syslog => self.change_syslog(radio, &mesh, kept, enabled).await,
+            RadioLogWay::Api => self.change_debug_logs(radio, &mesh, kept, enabled).await,
+            RadioLogWay::Bluetooth => Err(SettingsFailure::Unsupported),
+        }
+    }
+
+    /// By syslog: the radio set to send it to meshctl, where it sent it
+    /// before kept; or set back to send it there.
+    async fn change_syslog(
+        &self,
+        radio: RadioId,
+        mesh: &meshctl_core::radio::Mesh,
+        kept: Option<KeptLog>,
+        enabled: bool,
+    ) -> Result<(), SettingsFailure> {
         let (current, networked) = mesh.read(|state| {
             let networked = state
                 .settings
@@ -435,6 +536,7 @@ impl Radios {
             )
         });
         let ours = self.log_address(radio).await;
+        let kept = kept.map(|kept| kept.before);
         if enabled {
             if !networked {
                 return Err(SettingsFailure::Unsupported);
@@ -451,27 +553,11 @@ impl Radios {
             } else {
                 current.clone()
             };
-            self.store
-                .set_radio_log(radio, &before)
-                .await
-                .map_err(SettingsFailure::Failed)?;
-            {
-                let mut taken = self.logs.taken();
-                let taken = taken.entry(radio).or_default();
-                taken.before.clone_from(&before);
-                taken.relay = None;
-            }
+            self.keep_log(radio, SYSLOG, &before).await?;
             if current != ours
                 && let Err(failure) = self.set_rsyslog_server(radio, &ours).await
             {
-                // As it was.
-                let _ = match &kept {
-                    Some(kept) => self.store.set_radio_log(radio, kept).await,
-                    None => {
-                        self.logs.taken().remove(&radio);
-                        self.store.forget_radio_log(radio).await
-                    }
-                };
+                self.unkeep_log(radio, SYSLOG, kept.as_deref()).await;
                 return Err(failure);
             }
             tracing::info!(radio, to = %ours, before = %before, "radio sends its log to meshctl");
@@ -484,12 +570,88 @@ impl Radios {
         if ours.as_deref() == Some(current.as_str()) {
             self.set_rsyslog_server(radio, &before).await?;
         }
+        self.forget_log(radio).await?;
+        tracing::info!(radio, back_to = %before, "radio no longer sends its log to meshctl");
+        Ok(())
+    }
+
+    /// On its link: the radio's debug logs on, whether they were kept; or
+    /// back as they were.
+    async fn change_debug_logs(
+        &self,
+        radio: RadioId,
+        mesh: &meshctl_core::radio::Mesh,
+        kept: Option<KeptLog>,
+        enabled: bool,
+    ) -> Result<(), SettingsFailure> {
+        let on = mesh.read(|state| debug_logs(&state.settings));
+        let kept = kept.map(|kept| kept.before);
+        if enabled {
+            let before = kept.clone().unwrap_or_else(|| on.to_string());
+            self.keep_log(radio, API, &before).await?;
+            if !on && let Err(failure) = self.set_debug_logs(radio, true).await {
+                self.unkeep_log(radio, API, kept.as_deref()).await;
+                return Err(failure);
+            }
+            tracing::info!(radio, "radio sends its log to meshctl on its link");
+            return Ok(());
+        }
+        let Some(before) = kept else {
+            return Ok(());
+        };
+        if on && before == "false" {
+            self.set_debug_logs(radio, false).await?;
+        }
+        self.forget_log(radio).await?;
+        tracing::info!(
+            radio,
+            "radio no longer sends its log to meshctl on its link"
+        );
+        Ok(())
+    }
+
+    /// Keeps that a radio's log is taken, so, and what it had before.
+    async fn keep_log(
+        &self,
+        radio: RadioId,
+        way: &str,
+        before: &str,
+    ) -> Result<(), SettingsFailure> {
+        let kept = KeptLog {
+            way: way.to_owned(),
+            before: before.to_owned(),
+        };
+        self.store
+            .set_radio_log(radio, &kept)
+            .await
+            .map_err(SettingsFailure::Failed)?;
+        let mut taken = self.logs.taken();
+        let taken = taken.entry(radio).or_default();
+        taken.syslog = way == SYSLOG;
+        taken.before = if taken.syslog {
+            before.to_owned()
+        } else {
+            String::new()
+        };
+        taken.relay = None;
+        Ok(())
+    }
+
+    /// Puts back what was kept before taking it failed.
+    async fn unkeep_log(&self, radio: RadioId, way: &str, kept: Option<&str>) {
+        let _ = match kept {
+            Some(before) => self.keep_log(radio, way, before).await,
+            None => self.forget_log(radio).await,
+        };
+    }
+
+    /// Forgets that a radio's log is taken, and what it said.
+    async fn forget_log(&self, radio: RadioId) -> Result<(), SettingsFailure> {
         self.store
             .forget_radio_log(radio)
             .await
             .map_err(SettingsFailure::Failed)?;
         self.logs.taken().remove(&radio);
-        tracing::info!(radio, back_to = %before, "radio no longer sends its log to meshctl");
         Ok(())
     }
 
@@ -531,5 +693,40 @@ mod tests {
         assert_eq!(tail_of("Short_name_0a0b"), Some(0x0a0b));
         assert_eq!(tail_of("ZERO"), None);
         assert_eq!(tail_of("ZERO_abc"), None);
+    }
+
+    #[test]
+    fn the_way_follows_how_meshctl_reaches_it() {
+        assert_eq!(way_of("192.168.1.10:4403"), RadioLogWay::Syslog);
+        assert_eq!(way_of("/dev/ttyACM0"), RadioLogWay::Api);
+        assert_eq!(way_of("usb://"), RadioLogWay::Api);
+        assert_eq!(way_of("ble://AA:BB:CC:DD:EE:FF"), RadioLogWay::Bluetooth);
+    }
+
+    #[test]
+    fn a_record_on_the_link_is_kept_only_if_taken() {
+        let logs = Logs::default();
+        let record = meshctl_core::mesh::LogRecord {
+            level: "TRACE".into(),
+            source: "Router".into(),
+            message: "hello\n".into(),
+            time: 0,
+        };
+        assert_eq!(logs.linked(1, record.clone()), None);
+        // Taken by syslog, what its link brings is not its log.
+        logs.taken().insert(
+            1,
+            Taken {
+                syslog: true,
+                ..Taken::default()
+            },
+        );
+        assert_eq!(logs.linked(1, record.clone()), None);
+        logs.taken().insert(1, Taken::default());
+        let line = logs.linked(1, record).unwrap();
+        assert_eq!(
+            (line.level.as_str(), line.text.as_str()),
+            ("DEBUG", "hello")
+        );
     }
 }

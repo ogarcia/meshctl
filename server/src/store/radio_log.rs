@@ -1,42 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! The radios that send meshctl their log, and where they sent it before.
+//! The radios that send meshctl their log, how, and what they had before.
 
 use super::Store;
 use anyhow::Result;
 use meshctl_api::RadioId;
 
+/// How a radio sends meshctl its log, and what it had before meshctl took
+/// it: by `syslog`, where it sent it, empty if nowhere; by its `api`,
+/// whether its debug logs were on, `true` or `false`.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct KeptLog {
+    pub way: String,
+    pub before: String,
+}
+
 impl Store {
-    /// The radios that send meshctl their log, each with where it sent it
-    /// before: empty if nowhere.
-    pub async fn radio_logs(&self) -> Result<Vec<(RadioId, String)>> {
-        Ok(
-            sqlx::query_as("SELECT radio_id, before FROM radio_log ORDER BY radio_id")
+    /// The radios that send meshctl their log, each with how.
+    pub async fn radio_logs(&self) -> Result<Vec<(RadioId, KeptLog)>> {
+        let rows: Vec<(RadioId, String, String)> =
+            sqlx::query_as("SELECT radio_id, way, before FROM radio_log ORDER BY radio_id")
                 .fetch_all(&self.pool)
-                .await?,
-        )
+                .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(radio, way, before)| (radio, KeptLog { way, before }))
+            .collect())
     }
 
-    /// Where a radio sent its log before it sent it to meshctl: none if it
-    /// does not, empty if it sent it nowhere.
-    pub async fn radio_log(&self, radio: RadioId) -> Result<Option<String>> {
+    /// How a radio sends meshctl its log: none if it does not.
+    pub async fn radio_log(&self, radio: RadioId) -> Result<Option<KeptLog>> {
         Ok(
-            sqlx::query_scalar("SELECT before FROM radio_log WHERE radio_id = ?")
+            sqlx::query_as("SELECT way, before FROM radio_log WHERE radio_id = ?")
                 .bind(radio)
                 .fetch_optional(&self.pool)
                 .await?,
         )
     }
 
-    /// Keeps that a radio sends meshctl its log, and where it sent it before.
-    pub async fn set_radio_log(&self, radio: RadioId, before: &str) -> Result<()> {
+    /// Keeps that a radio sends meshctl its log, how, and what it had before.
+    pub async fn set_radio_log(&self, radio: RadioId, kept: &KeptLog) -> Result<()> {
         sqlx::query(
-            "INSERT INTO radio_log (radio_id, before) VALUES (?, ?)
-             ON CONFLICT (radio_id) DO UPDATE SET before = excluded.before",
+            "INSERT INTO radio_log (radio_id, way, before) VALUES (?, ?, ?)
+             ON CONFLICT (radio_id) DO UPDATE SET way = excluded.way, before = excluded.before",
         )
         .bind(radio)
-        .bind(before)
+        .bind(&kept.way)
+        .bind(&kept.before)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -54,11 +65,12 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    use super::KeptLog;
     use crate::store::Store;
     use meshctl_api::{RadioKind, RadioSettings};
 
     #[tokio::test]
-    async fn where_a_radio_sent_its_log_is_kept_until_forgotten() {
+    async fn how_a_radio_sends_its_log_is_kept_until_forgotten() {
         let store = Store::in_memory().await;
         let radio = store
             .add_radio(&RadioSettings {
@@ -73,13 +85,18 @@ mod tests {
             .unwrap()
             .id;
         assert_eq!(store.radio_log(radio).await.unwrap(), None);
-        store.set_radio_log(radio, "").await.unwrap();
-        assert_eq!(store.radio_log(radio).await.unwrap().as_deref(), Some(""));
-        store.set_radio_log(radio, "logs.home:514").await.unwrap();
-        assert_eq!(
-            store.radio_logs().await.unwrap(),
-            [(radio, "logs.home:514".to_owned())]
-        );
+        let syslog = KeptLog {
+            way: "syslog".into(),
+            before: "logs.home:514".into(),
+        };
+        store.set_radio_log(radio, &syslog).await.unwrap();
+        assert_eq!(store.radio_log(radio).await.unwrap(), Some(syslog));
+        let api = KeptLog {
+            way: "api".into(),
+            before: "false".into(),
+        };
+        store.set_radio_log(radio, &api).await.unwrap();
+        assert_eq!(store.radio_logs().await.unwrap(), [(radio, api)]);
         store.forget_radio_log(radio).await.unwrap();
         assert!(store.radio_logs().await.unwrap().is_empty());
     }
