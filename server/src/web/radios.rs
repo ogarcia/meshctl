@@ -767,7 +767,7 @@ async fn telemetry(
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 struct ExportLanguage {
-    /// The code of a language the interface speaks, `es` or `gl`, for its
+    /// The code of a language the interface speaks, as `es`, for its
     /// README in it; English for any other, or none, as the data's own
     /// names always are.
     lang: Option<String>,

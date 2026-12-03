@@ -118,7 +118,14 @@ pub async fn node(
     let files = [
         (
             "README.txt",
-            readme(&node, window, now, language).into_bytes(),
+            readme(
+                node.long_name.as_deref().unwrap_or(&node.id),
+                &node.id,
+                window,
+                now,
+                language,
+            )
+            .into_bytes(),
         ),
         ("node.json", serde_json::to_vec_pretty(&whole)?),
         ("telemetry.csv", points.done()),
@@ -158,21 +165,76 @@ fn word(what: &impl serde::Serialize) -> String {
     }
 }
 
-/// What is in the ZIP, in a language the interface speaks.
-fn readme(node: &Node, window: i64, now: i64, language: Language) -> String {
-    let name = node.long_name.clone().unwrap_or_else(|| node.id.clone());
-    let text = meshctl_locales::system()
-        .said(language, "export.readme")
-        .unwrap_or_default();
-    meshctl_locales::fill(
-        text,
+/// The files the README tells of, in the order it does, each with the key
+/// of what it says of it.
+const DESCRIBED: [(&str, &str); 4] = [
+    ("node.json", "export.readme.node_json"),
+    ("telemetry.csv", "export.readme.telemetry_csv"),
+    ("requests.csv", "export.readme.requests_csv"),
+    ("traceroutes.csv", "export.readme.traceroutes_csv"),
+];
+
+/// How wide the README is, in characters, its title aside.
+const README_WIDTH: usize = 74;
+
+/// What is in the ZIP, in a language the interface speaks: its sentences
+/// translated, laid out here, each file's name in a column of its own and
+/// what it holds beside it, so that no translation has to.
+fn readme(name: &str, id: &str, window: i64, now: i64, language: Language) -> String {
+    let said = |key: &str| {
+        meshctl_locales::system()
+            .said(language, key)
+            .unwrap_or_default()
+    };
+    let title = meshctl_locales::fill(
+        said("export.readme.title"),
         &[
-            ("name", &name),
-            ("id", &node.id),
+            ("name", name),
+            ("id", id),
             ("at", &time(now)),
             ("hours", &(window / 3600).to_string()),
         ],
-    )
+    );
+    let column = DESCRIBED
+        .iter()
+        .map(|(file, _)| file.len())
+        .max()
+        .unwrap_or_default()
+        + 2;
+    let mut text = format!("{title}\n\n");
+    for (file, key) in DESCRIBED {
+        for (at, line) in wrapped(said(key), README_WIDTH - column).iter().enumerate() {
+            let first = if at == 0 { file } else { "" };
+            text.push_str(&format!("{first:column$}{line}\n"));
+        }
+    }
+    text.push('\n');
+    for line in wrapped(said("export.readme.end"), README_WIDTH) {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    text
+}
+
+/// A paragraph in lines of up to so many characters, broken between words;
+/// a word longer than that, on a line of its own.
+fn wrapped(paragraph: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in paragraph.split_whitespace() {
+        let wanted = line.chars().count() + 1 + word.chars().count();
+        if !line.is_empty() && wanted > width {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
 }
 
 /// A CSV being written: commas, and quotes around a field that has a comma,
@@ -299,6 +361,51 @@ fn crc32(data: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_readme_is_laid_out_whatever_its_language() {
+        let english = readme("Home", "!0000beef", 24 * 3600, 1_796_300_000, Language::En);
+        assert!(english.starts_with("Home (!0000beef), as meshctl showed it on "));
+        assert!(english.contains(
+            "\n\nnode.json        All of it, as meshctl's API has it: the node, the latest\n                 of each kind it told,"
+        ));
+        assert!(english.ends_with("\n\nTimes are in UTC, ISO 8601.\n"));
+        for info in meshctl_locales::LANGUAGES {
+            let text = readme("Home", "!0000beef", 3600, 1_796_300_000, info.language);
+            let lines: Vec<&str> = text.lines().collect();
+            for line in &lines[1..] {
+                assert!(
+                    line.chars().count() <= README_WIDTH,
+                    "{}: {line}",
+                    info.code
+                );
+            }
+            for (file, _) in DESCRIBED {
+                assert!(
+                    lines
+                        .iter()
+                        .any(|line| line.starts_with(&format!("{file}  "))),
+                    "{}: {file}",
+                    info.code
+                );
+            }
+            // What follows a file's name, its own lines, under it.
+            for line in lines.iter().filter(|line| line.starts_with(' ')) {
+                assert!(line.starts_with(&" ".repeat(17)) && !line.starts_with(&" ".repeat(18)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_paragraph_is_broken_between_words() {
+        assert_eq!(
+            wrapped("one two three four", 9),
+            ["one two", "three", "four"]
+        );
+        assert_eq!(wrapped("a unbreakable b", 5), ["a", "unbreakable", "b"]);
+        assert_eq!(wrapped("  ", 5), Vec::<String>::new());
+        assert_eq!(wrapped("ñandú ñandú", 11), ["ñandú ñandú"]);
+    }
 
     #[test]
     fn measures_lose_what_a_float_carries() {

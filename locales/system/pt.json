@@ -1,5 +1,10 @@
 {
-  "export.readme": "{name} ({id}), tal como o meshctl o mostrava em {at}, nas últimas {hours} horas.\n\nnode.json        Tudo, tal como o tem a API do meshctl: o nó, o último de\n                 cada tipo que comunicou, a sua telemetria e o que lhe foi\n                 pedido, com o que respondeu.\ntelemetry.csv    A sua telemetria, um ponto por linha: hora, métrica, valor.\n                 Em períodos longos, os pontos são médias, como nos\n                 gráficos. Baterias em %, tensões em V, temperaturas em °C,\n                 humidade em %, pressão em hPa, SNR em dB, RSSI em dBm.\nrequests.csv     O que lhe foi pedido, o mais antigo primeiro: quando, o quê,\n                 em que canal, como terminou, porquê se falhou e quando\n                 respondeu.\ntraceroutes.csv  As rotas traçadas até ele, um salto por linha: de ida e de\n                 volta, cada uma a partir do seu primeiro nó; a SNR com que\n                 cada nó ouviu o anterior, em dB; no MeshCore, o hash de um\n                 repetidor e se o seu nó é uma suposição.\n\nAs horas estão em UTC, em ISO 8601. Os nomes das colunas e das métricas\nestão em inglês, como na API.\n",
   "tray.show": "Mostrar o meshctl",
-  "tray.quit": "Sair"
+  "tray.quit": "Sair",
+  "export.readme.title": "{name} ({id}), tal como o meshctl o mostrava em {at}, nas últimas {hours} horas.",
+  "export.readme.node_json": "Tudo, tal como o tem a API do meshctl: o nó, o último de cada tipo que comunicou, a sua telemetria e o que lhe foi pedido, com o que respondeu.",
+  "export.readme.telemetry_csv": "A sua telemetria, um ponto por linha: hora, métrica, valor. Em períodos longos, os pontos são médias, como nos gráficos. Baterias em %, tensões em V, temperaturas em °C, humidade em %, pressão em hPa, SNR em dB, RSSI em dBm.",
+  "export.readme.requests_csv": "O que lhe foi pedido, o mais antigo primeiro: quando, o quê, em que canal, como terminou, porquê se falhou e quando respondeu.",
+  "export.readme.traceroutes_csv": "As rotas traçadas até ele, um salto por linha: de ida e de volta, cada uma a partir do seu primeiro nó; a SNR com que cada nó ouviu o anterior, em dB; no MeshCore, o hash de um repetidor e se o seu nó é uma suposição.",
+  "export.readme.end": "As horas estão em UTC, em ISO 8601. Os nomes das colunas e das métricas estão em inglês, como na API."
 }
