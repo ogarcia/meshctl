@@ -67,6 +67,8 @@ languages! {
     Es "es" "Español" "es-ES" ',' '.' "es";
     // Emojibase names none in Galician: Spanish's are the nearest.
     Gl "gl" "Galego" "gl-ES" ',' '.' "es";
+    // Portugal's: a space that does not break sets the thousands apart.
+    Pt "pt" "Português" "pt-PT" ',' '\u{a0}' "pt";
 }
 
 /// How a language writes.
@@ -279,6 +281,8 @@ mod tests {
         assert_eq!(from_tag("gl-ES"), Some(Language::Gl));
         assert_eq!(from_tag("es_ES.UTF-8"), Some(Language::Es));
         assert_eq!(from_tag("EN"), Some(Language::En));
+        assert_eq!(from_tag("pt-PT"), Some(Language::Pt));
+        assert_eq!(from_tag("pt_BR.UTF-8"), Some(Language::Pt));
         assert_eq!(from_tag("fr-FR"), None);
         assert_eq!(
             first_spoken(["fr", "de-DE", "gl", "es"]),

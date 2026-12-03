@@ -135,6 +135,7 @@ mod tests {
         };
         assert_eq!(body(&entered, Some(Language::Es)), "Entró en 🏠 Home");
         assert_eq!(body(&notification(), Some(Language::Gl)), "Mensaxe nova");
+        assert_eq!(body(&notification(), Some(Language::Pt)), "Mensagem nova");
         let full = Notification {
             contacts_full: true,
             ..notification()

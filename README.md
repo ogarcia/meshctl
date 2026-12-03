@@ -373,6 +373,6 @@ cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [port] [api 
 Translations are in `locales/`, one JSON file per language in each of its
 catalogs: the interface's, the radios' codes and the settings, what the
 daemon and the desktop app say, and the command line's. English is the
-reference, with Spanish and Galician beside it, Galician a first draft that
-those who speak it are welcome to put right. `locales/README.md` says how to
-correct a text or add a language.
+reference, with Spanish, Galician and Portuguese (Portugal's) beside it,
+Galician and Portuguese first drafts that those who speak them are welcome to
+put right. `locales/README.md` says how to correct a text or add a language.

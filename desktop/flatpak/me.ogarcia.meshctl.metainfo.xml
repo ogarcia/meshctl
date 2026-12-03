@@ -6,6 +6,7 @@
   <summary>A lean control panel for your Meshtastic and MeshCore radios</summary>
   <summary xml:lang="es">Un panel de control ligero para tus radios Meshtastic y MeshCore</summary>
   <summary xml:lang="gl">Un panel de control lixeiro para as túas radios Meshtastic e MeshCore</summary>
+  <summary xml:lang="pt">Um painel de controlo leve para os seus rádios Meshtastic e MeshCore</summary>
 
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
@@ -55,6 +56,21 @@
       pechar a xanela segue escoitando as túas radios en segundo plano;
       détese desde as apps en segundo plano do teu escritorio. As ligazóns
       meshcore:// ábrense nela, para engadir o nodo ou a canle que traen.
+    </p>
+  </description>
+  <description xml:lang="pt">
+    <p>
+      O meshctl liga-se aos seus rádios de malha, Meshtastic e MeshCore, pela
+      rede ou por cabo, e permite-lhe falar nos seus canais e em privado, ver
+      os seus nós no mapa, seguir os pacotes que ouvem e configurá-los.
+    </p>
+    <p>
+      A app de ambiente de trabalho traz dentro o daemon do meshctl e mostra o
+      seu painel numa janela própria; o que guarda fica dentro da sandbox do
+      Flatpak. Ao fechar a janela, continua a escutar os seus rádios em
+      segundo plano; pare-a a partir das apps em segundo plano do seu ambiente
+      de trabalho. As ligações meshcore:// abrem-se nela, para adicionar o nó
+      ou o canal que trazem.
     </p>
   </description>
 

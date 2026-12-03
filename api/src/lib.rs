@@ -3318,6 +3318,7 @@ pub enum Language {
     En,
     Es,
     Gl,
+    Pt,
 }
 
 #[cfg(test)]

@@ -19,8 +19,8 @@ stylesheet names are kept. From MapLibre only `dist/maplibre-gl.mjs`,
 vector map is wanted. From Tabler, only the SVG files the interface uses,
 as `icons/outline/<name>.svg`: add one there when it is needed. The interface
 builds some of them into itself, as the icons of the radios' buttons. From
-Emojibase, only `en/compact.json` and `es/compact.json`, one per language of
-the interface: the emoji picker reads the one it speaks.
+Emojibase, only `en/compact.json`, `es/compact.json` and `pt/compact.json`,
+one per language of the interface: the emoji picker reads the one it speaks.
 
 The two icons that stand for Meshtastic and MeshCore radios are not these
 projects' logos, which are trademarks: they are drawn for meshctl, in
