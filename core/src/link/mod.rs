@@ -5,6 +5,7 @@
 //! `ToRadio` protobufs out. What they mean is somebody else's business.
 
 pub mod ble;
+pub mod console;
 pub mod plugged;
 mod serial;
 mod tcp;
@@ -215,9 +216,20 @@ impl Parser {
         }
     }
 
+    /// The payloads it completed; a Meshtastic radio's console lines among
+    /// them, first, as its log records.
     fn feed(&mut self, data: &[u8]) -> Vec<Vec<u8>> {
         match self {
-            Self::Meshtastic(parser) => parser.feed(data),
+            Self::Meshtastic(parser) => {
+                let frames = parser.feed(data);
+                let mut payloads: Vec<Vec<u8>> = parser
+                    .lines()
+                    .iter()
+                    .filter_map(|line| console::logged(line))
+                    .collect();
+                payloads.extend(frames);
+                payloads
+            }
             Self::Meshcore(parser) => parser.feed(data),
         }
     }
@@ -329,6 +341,30 @@ mod tests {
         let mut buf = vec![0u8; frame::HEADER_SIZE + 8];
         radio.read_exact(&mut buf).await.unwrap();
         assert_eq!(buf, frame::encode(b"to radio").unwrap());
+    }
+
+    #[tokio::test]
+    async fn its_console_comes_as_its_log() {
+        use meshctl_proto::meshtastic::{FromRadio, from_radio::PayloadVariant};
+        use prost::Message;
+
+        let (ours, mut radio) = tokio::io::duplex(1024);
+        let mut link = spawn(ours, "test", Framing::Meshtastic);
+        radio
+            .write_all(b"\x1b[32mINFO  \x1b[0m| ??:??:?? 0 [Main] booting\r\n")
+            .await
+            .unwrap();
+        let payload = link.rx.recv().await.unwrap();
+        let Some(PayloadVariant::LogRecord(record)) = FromRadio::decode(payload.as_slice())
+            .unwrap()
+            .payload_variant
+        else {
+            panic!("not a log record");
+        };
+        assert_eq!(
+            (record.source.as_str(), record.message.as_str()),
+            ("Main", "booting")
+        );
     }
 
     fn tcp(host: &str, port: u16) -> Transport {

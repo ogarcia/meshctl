@@ -27,12 +27,21 @@ pub fn encode(payload: &[u8]) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// Splits a byte stream into frame payloads. Bytes outside a frame are dropped:
-/// on serial the firmware prints its debug log in plain text between frames,
-/// and clients send a run of START2 to wake the device.
+/// The longest line of text kept whole: the firmware's are shorter; past it,
+/// what came is a line of its own.
+pub const MAX_LINE: usize = 512;
+
+/// Splits a byte stream into frame payloads. Bytes outside a frame are kept
+/// aside, by lines, for [`FrameParser::lines`]: on serial the firmware prints
+/// its log in plain text between frames until a client speaks to it, and
+/// clients send a run of START2 to wake the device.
 #[derive(Debug, Default)]
 pub struct FrameParser {
     buffer: BytesMut,
+    /// Text of a line not ended yet.
+    text: Vec<u8>,
+    /// Lines ended, not taken yet.
+    lines: Vec<Vec<u8>>,
 }
 
 impl FrameParser {
@@ -46,11 +55,15 @@ impl FrameParser {
         let mut frames = Vec::new();
 
         loop {
-            // Resynchronize on START1.
+            // Resynchronize on START1: what comes before is text.
             match self.buffer.iter().position(|&b| b == START1) {
-                Some(i) => self.buffer.advance(i),
+                Some(i) => {
+                    let text = self.buffer.split_to(i);
+                    self.text(&text);
+                }
                 None => {
-                    self.buffer.clear();
+                    let text = self.buffer.split();
+                    self.text(&text);
                     break;
                 }
             }
@@ -58,13 +71,15 @@ impl FrameParser {
                 break;
             }
             if self.buffer[1] != START2 {
-                self.buffer.advance(1);
+                let text = self.buffer.split_to(1);
+                self.text(&text);
                 continue;
             }
             let len = usize::from(u16::from_be_bytes([self.buffer[2], self.buffer[3]]));
             if len > MAX_PAYLOAD {
                 tracing::trace!(len, "oversized frame header, resynchronizing");
-                self.buffer.advance(1);
+                let text = self.buffer.split_to(1);
+                self.text(&text);
                 continue;
             }
             if self.buffer.len() < HEADER_SIZE + len {
@@ -75,6 +90,33 @@ impl FrameParser {
         }
 
         frames
+    }
+
+    /// The lines of text ended between frames since last asked, without
+    /// their line ends.
+    pub fn lines(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.lines)
+    }
+
+    fn text(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            if byte == b'\n' {
+                self.end_line();
+            } else {
+                self.text.push(byte);
+                if self.text.len() >= MAX_LINE {
+                    self.end_line();
+                }
+            }
+        }
+    }
+
+    fn end_line(&mut self) {
+        let mut line = std::mem::take(&mut self.text);
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        self.lines.push(line);
     }
 }
 
@@ -112,6 +154,31 @@ mod tests {
         stream.extend_from_slice(&framed(&[2, 3]));
         let mut parser = FrameParser::new();
         assert_eq!(parser.feed(&stream), vec![vec![1], vec![2, 3]]);
+    }
+
+    #[test]
+    fn the_text_between_frames_is_kept_by_lines() {
+        let mut stream = b"INFO  | booting\r\nDEBUG | half".to_vec();
+        stream.extend_from_slice(&framed(&[1]));
+        stream.extend_from_slice(b" a line\r\n\x94 stray\n");
+        let mut parser = FrameParser::new();
+        assert_eq!(parser.feed(&stream[..20]), Vec::<Vec<u8>>::new());
+        assert_eq!(parser.lines(), vec![b"INFO  | booting".to_vec()]);
+        assert_eq!(parser.feed(&stream[20..]), vec![vec![1]]);
+        assert_eq!(
+            parser.lines(),
+            vec![b"DEBUG | half a line".to_vec(), b"\x94 stray".to_vec()]
+        );
+        assert!(parser.lines().is_empty());
+    }
+
+    #[test]
+    fn a_line_too_long_is_cut() {
+        let mut parser = FrameParser::new();
+        parser.feed(&[b'a'; MAX_LINE + 3]);
+        assert_eq!(parser.lines(), vec![vec![b'a'; MAX_LINE]]);
+        parser.feed(b"\n");
+        assert_eq!(parser.lines(), vec![b"aaa".to_vec()]);
     }
 
     #[test]

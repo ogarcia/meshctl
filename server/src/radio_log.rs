@@ -18,7 +18,9 @@
 //! was kept, and put back as it was: by cable, on its stream; by Bluetooth,
 //! on a characteristic of its own, which the app passes on as the rest.
 //! For now only, in an edit left open: saved, the firmware restarts for
-//! it, and its link with it. Turned on again each time it comes back.
+//! it, and its link with it. Turned on again each time it comes back. By
+//! cable, what it says as it starts comes too: it prints it on its console,
+//! which its link reads as more of the same.
 //!
 //! A radio set otherwise since, to send it elsewhere or its debug logs off,
 //! is said to be off at once, and forgotten a while later, left as it is.

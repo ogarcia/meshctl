@@ -293,7 +293,8 @@ turns its debug logs on, in its security settings, and back as they were
 once turned off. By Bluetooth, in the apps, the same: it comes on a
 characteristic of its own. Either way for now only, without saving it,
 which the firmware restarts for: as the radio starts again, meshctl turns
-them on again.
+them on again. Plugged in, what it says as it starts, on its console until
+meshctl speaks to it, comes too.
 
 ## Using it
 

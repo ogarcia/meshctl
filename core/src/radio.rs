@@ -30,6 +30,14 @@ pub(crate) const RECONNECT_MIN: Duration = Duration::from_secs(5);
 pub(crate) const RECONNECT_MAX: Duration = Duration::from_secs(300);
 /// A session that stayed up this long resets the reconnection backoff.
 pub(crate) const STABLE_SESSION: Duration = Duration::from_secs(60);
+/// A radio plugged in drops off its port as it starts again, its USB its
+/// own: looked for this often, for a while, so that little of its start is
+/// missed, which it prints on its console until spoken to.
+const QUICK_RECONNECT: Duration = Duration::from_millis(250);
+const QUICK_RECONNECTS: u32 = 40;
+/// How long a session lasts before its drop is reconnected to soon: one
+/// dropping as it connects is not, waiting as ever.
+const QUICK_AFTER: Duration = Duration::from_secs(10);
 /// A healthy node answers want_config in under a second, but a struggling one
 /// has been seen to take a full minute.
 const SYNC_TIMEOUT: Duration = Duration::from_secs(120);
@@ -1243,7 +1251,10 @@ impl Mesh {
         // this runs, as what it hands closes with it.
         let (proxy, from_radio) = mpsc::unbounded_channel();
         tokio::spawn(crate::mqtt_proxy::run(self.clone(), from_radio));
+        let plugged = matches!(transport, Transport::Serial { .. } | Transport::Usb { .. });
         let mut delay = RECONNECT_MIN;
+        // Tries left to reconnect soon.
+        let mut quick = 0;
         loop {
             self.set_link(LinkState::Connecting);
             match link::connect(&transport).await {
@@ -1254,11 +1265,19 @@ impl Mesh {
                     if started.elapsed() >= STABLE_SESSION {
                         delay = RECONNECT_MIN;
                     }
+                    quick = if plugged && started.elapsed() >= QUICK_AFTER {
+                        QUICK_RECONNECTS
+                    } else {
+                        0
+                    };
                     tracing::warn!(
                         radio = %transport,
-                        retry_in = delay.as_secs(),
+                        retry_in = if quick > 0 { QUICK_RECONNECT } else { delay }.as_secs_f32(),
                         "{why}, reconnecting"
                     );
+                }
+                Err(error) if quick > 0 => {
+                    tracing::debug!(radio = %transport, %error, "not back yet");
                 }
                 Err(error) => {
                     tracing::warn!(
@@ -1270,6 +1289,11 @@ impl Mesh {
                 }
             }
             self.set_link(LinkState::Disconnected);
+            if quick > 0 {
+                quick -= 1;
+                tokio::time::sleep(QUICK_RECONNECT).await;
+                continue;
+            }
             tokio::time::sleep(delay).await;
             delay = (delay * 2).min(RECONNECT_MAX);
         }
@@ -1311,6 +1335,20 @@ impl Mesh {
                             continue;
                         }
                     };
+                    // Started again on its own, as by its button, its link
+                    // never dropped, as a plugged one's may not: it says so
+                    // on its console, and waits to be asked for it all.
+                    let started = matches!(
+                        &message.payload_variant,
+                        Some(from_radio::PayloadVariant::LogRecord(record))
+                            if record.message.starts_with(link::console::STARTED)
+                    );
+                    if started && self.read(|s| s.link == LinkState::Ready && !s.rereading) {
+                        tracing::info!("the radio started again, reading it again");
+                        if self.resync().is_err() {
+                            return "link closed";
+                        }
+                    }
                     match message.payload_variant {
                         // The nonce of the last request, which a resync renews.
                         Some(from_radio::PayloadVariant::ConfigCompleteId(id))
@@ -1810,6 +1848,41 @@ mod tests {
         loop {
             match next_event(&mut events).await {
                 Event::Link(LinkState::Ready) => break,
+                Event::Link(LinkState::Disconnected) => panic!("the link dropped"),
+                _ => {}
+            }
+        }
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_radio_started_again_is_read_again() {
+        let (mesh, mut radio, task) = connected().await;
+        let mut events = mesh.subscribe();
+        let to_radio::PayloadVariant::WantConfigId(nonce) = next_request(&mut radio).await else {
+            panic!("the configuration first");
+        };
+        radio
+            .send(from_radio::PayloadVariant::ConfigCompleteId(nonce))
+            .await;
+        assert_eq!(next_event(&mut events).await, Event::Link(LinkState::Ready));
+
+        // Its console, as it starts again: its log, and asked for it all.
+        radio
+            .stream
+            .write_all(b"\x1b[32mINFO  \x1b[0m| ??:??:?? 0 S:B:43,2.7.15,heltec-v3\r\n")
+            .await
+            .unwrap();
+        let to_radio::PayloadVariant::WantConfigId(again) = next_request(&mut radio).await else {
+            panic!("the configuration again");
+        };
+        assert_ne!(again, nonce);
+        loop {
+            match next_event(&mut events).await {
+                Event::Log(record) => {
+                    assert!(record.message.starts_with("S:B:"));
+                    break;
+                }
                 Event::Link(LinkState::Disconnected) => panic!("the link dropped"),
                 _ => {}
             }
