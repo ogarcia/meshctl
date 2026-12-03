@@ -1376,8 +1376,8 @@ impl Session {
     }
 
     /// A try of a direct message: the tag its acknowledgement will carry,
-    /// how long to wait for it, twice what the radio suggests, and whether
-    /// it was flooded.
+    /// how long the radio reckons it takes to come, and whether it was
+    /// flooded.
     async fn try_text(
         &self,
         prefix: &[u8; 6],
@@ -1400,8 +1400,7 @@ impl Session {
         else {
             return Err(SendError::Refused);
         };
-        let wait = Duration::from_millis(u64::from(timeout_ms).max(5_000) * 2);
-        Ok((tag, wait, flood))
+        Ok((tag, Duration::from_millis(u64::from(timeout_ms)), flood))
     }
 
     /// Whether any try of a direct message still waits for its
@@ -1443,7 +1442,7 @@ impl Session {
             key,
             stamp,
             id,
-            mut wait,
+            mut estimate,
             mut flood,
         } = first;
         let mut prefix = [0u8; 6];
@@ -1451,13 +1450,10 @@ impl Session {
         let (mut direct, mut flooded) = if flood { (0, 1) } else { (1, 0) };
         let mut attempt = 0u8;
         loop {
-            tokio::time::sleep(wait).await;
-            if !self.awaiting(id) {
-                return;
-            }
-            if direct + flooded >= DIRECT_TRIES + FLOOD_TRIES
-                || (flood || direct >= DIRECT_TRIES) && flooded >= FLOOD_TRIES
-            {
+            let last = direct + flooded >= DIRECT_TRIES + FLOOD_TRIES
+                || (flood || direct >= DIRECT_TRIES) && flooded >= FLOOD_TRIES;
+            tokio::time::sleep(waited(estimate, last)).await;
+            if !self.awaiting(id) || last {
                 break;
             }
             if !flood && direct >= DIRECT_TRIES {
@@ -1490,7 +1486,7 @@ impl Session {
                         id,
                     },
                 );
-            (wait, flood) = (next, now_flood);
+            (estimate, flood) = (next, now_flood);
             if flood {
                 flooded += 1;
             } else {
@@ -1553,7 +1549,7 @@ impl Session {
             .ok_or(SendError::Refused)?;
         let mut prefix = [0u8; 6];
         prefix.copy_from_slice(&key[..6]);
-        let (tag, wait, flood) = self.try_text(&prefix, stamp, 0, &outgoing.text).await?;
+        let (tag, estimate, flood) = self.try_text(&prefix, stamp, 0, &outgoing.text).await?;
         self.pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1568,7 +1564,7 @@ impl Session {
             key,
             stamp,
             id: tag,
-            wait,
+            estimate,
             flood,
         };
         let (session, mesh, outgoing) = (self.clone(), mesh.clone(), outgoing.clone());
@@ -2879,8 +2875,22 @@ struct Tried {
     key: [u8; 32],
     stamp: u32,
     id: [u8; 4],
-    wait: Duration,
+    estimate: Duration,
     flood: bool,
+}
+
+/// How long a try of a direct message waits for its acknowledgement, from
+/// what the radio reckons, which has room in it already: a little more
+/// before the next try, as MeshCore's Python library waits, a late one of
+/// an earlier try counting all the same; after the last, twice, and five
+/// seconds at least, as nothing waits for one after it, for a radio slow to
+/// send it, its queue or the channel busy.
+fn waited(estimate: Duration, last: bool) -> Duration {
+    if last {
+        estimate.max(Duration::from_secs(5)) * 2
+    } else {
+        estimate * 6 / 5
+    }
 }
 
 /// A login sent, its answer still to come.
@@ -3172,6 +3182,17 @@ fn channel(state: &mut MeshState, message: &ChannelMessage) -> Vec<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_try_waits_a_little_more_than_reckoned_and_the_last_twice() {
+        let reckoned = Duration::from_millis(6_000);
+        assert_eq!(waited(reckoned, false), Duration::from_millis(7_200));
+        assert_eq!(waited(reckoned, true), Duration::from_secs(12));
+        // Five seconds at least before giving up, however quick it seemed.
+        let quick = Duration::from_millis(1_500);
+        assert_eq!(waited(quick, false), Duration::from_millis(1_800));
+        assert_eq!(waited(quick, true), Duration::from_secs(10));
+    }
 
     #[test]
     fn a_battery_is_as_full_as_its_voltage_says() {
