@@ -978,6 +978,8 @@
   "log_disable": "Turn off",
   "log_sends_to": "The radio sends it to",
   "log_sends_to_hint": "Its syslog server, in its network settings: it can have only one.",
+  "log_port_busy": "meshctl cannot take the log on UDP port {port}, which it was given: something else on its machine has it. It tries again every so often; free it, or give another in MESHCTL_SYSLOG_PORT.",
+  "log_port_busy_now": "Could not: the UDP port meshctl was given for syslog is taken by something else on its machine. Free it, or give another in MESHCTL_SYSLOG_PORT.",
   "log_nowhere": "Nowhere",
   "log_before": "Previous server",
   "log_before_hint": "Where it sent it before: meshctl keeps passing everything on to it, and sets it back when turned off.",

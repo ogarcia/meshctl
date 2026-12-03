@@ -91,6 +91,9 @@ pub enum ErrorCode {
     RadioDidNotAnswer,
     /// The radio would not do it.
     RadioRefused,
+    /// The UDP port meshctl was given to take radios' logs on by syslog,
+    /// `MESHCTL_SYSLOG_PORT`, is taken by something else on its machine.
+    SyslogPortBusy,
     /// The radio has no such channel, or it is disabled.
     InvalidChannel,
     /// Not a button a radio can have: a colour that is not `#rrggbb`, text of
@@ -1196,6 +1199,11 @@ pub struct RadioLog {
     pub before: Option<String>,
     /// What it said, the oldest first: those kept, in memory only.
     pub lines: Vec<LogLine>,
+    /// By syslog, taken: the UDP port meshctl was given to listen on, as it
+    /// cannot, something else on its machine having it. It tries again
+    /// every so often.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port_busy: Option<u16>,
 }
 
 /// Whether meshctl is to take a Meshtastic radio's log: the radio is set to

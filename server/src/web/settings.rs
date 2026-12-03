@@ -65,6 +65,10 @@ pub(super) fn refused(failure: SettingsFailure) -> Response {
             tracing::debug!(%reason, "refused");
             error(StatusCode::BAD_GATEWAY, ErrorCode::RadioRefused)
         }
+        SettingsFailure::PortBusy(port) => {
+            tracing::debug!(port, "syslog port busy");
+            error(StatusCode::CONFLICT, ErrorCode::SyslogPortBusy)
+        }
         SettingsFailure::Failed(err) => {
             tracing::error!(error = format_args!("{err:#}"), "database");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()

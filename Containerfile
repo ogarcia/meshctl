@@ -29,9 +29,11 @@
 #   MESHCTL_DATA     Where to keep the database (default here: /var/lib/meshctl)
 #   MESHCTL_TOKEN    An access token for the panel and the API. Set it unless
 #                    something else in front already asks who is there
-#   MESHCTL_SYSLOG_PORT  The UDP port to take radios' logs on (default: 5514)
-#   MESHCTL_SYSLOG_HOST  The address radios send their logs to: the host's, as
-#                    they reach it, for the container's is not
+#   MESHCTL_SYSLOG_PORT  The UDP port to take radios' logs on (default here:
+#                    5514, kept to, as it is the one published)
+#   MESHCTL_SYSLOG_HOST  The address radios send their logs to, host or
+#                    host:port: the host's, as they reach it, for the
+#                    container's is not
 #   RUST_LOG         Log filter (default: info)
 
 # ── Stage 1a: compile from source (default local path) ──────────────────────
@@ -105,6 +107,7 @@ WORKDIR /var/lib/meshctl
 
 ENV MESHCTL_LISTEN=0.0.0.0:7434
 ENV MESHCTL_DATA=/var/lib/meshctl
+ENV MESHCTL_SYSLOG_PORT=5514
 
 # The panel and the API: http://<host>:7434/
 EXPOSE 7434/tcp

@@ -59,7 +59,7 @@ async fn radio_log(State(state): State<AppState>, Path(radio): Path<RadioId>) ->
         (status = 204, description = "Changed"),
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "There is no such radio", body = Error),
-        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 409, description = "The radio is not connected, `radio_not_connected`; or the UDP port given to take it on by syslog is something else's, `syslog_port_busy`", body = Error),
         (status = 422, description = "Not a Meshtastic radio, or one with neither Wi-Fi nor Ethernet: `unsupported_kind`", body = Error),
         (status = 502, description = "The radio would not, or meshctl cannot take it: `radio_refused`", body = Error),
         (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),

@@ -280,6 +280,14 @@ pub fn RadioLogPanel() -> impl IntoView {
         })
     };
     let before = move || log.with(|l| l.as_ref().and_then(|l| l.before.clone()));
+    // Taken by syslog, the port given something else's: tried again.
+    let port_busy_view = move || {
+        log.with(|l| l.as_ref().and_then(|l| l.port_busy))
+            .map(|port| {
+                let said = t_string!(i18n, log_port_busy).replace("{port}", &port.to_string());
+                view! { <p class="card note bad">{said}</p> }
+            })
+    };
     let notice_view = move || {
         notice.get().map(|outcome| match outcome {
             Ok(true) if log.with(|l| l.as_ref().is_some_and(|l| l.way != RadioLogWay::Syslog)) => {
@@ -289,6 +297,10 @@ pub fn RadioLogPanel() -> impl IntoView {
             Ok(false) => view! { <p class="card note">{t!(i18n, log_given_back)}</p> }.into_any(),
             Err(Failure::Rejected(ErrorCode::RadioRefused)) => view! {
                 <p class="card note bad">{t!(i18n, log_cannot)}</p>
+            }
+            .into_any(),
+            Err(Failure::Rejected(ErrorCode::SyslogPortBusy)) => view! {
+                <p class="card note bad">{t!(i18n, log_port_busy_now)}</p>
             }
             .into_any(),
             Err(Failure::Rejected(ErrorCode::RadioDidNotAnswer)) => view! {
@@ -441,6 +453,7 @@ pub fn RadioLogPanel() -> impl IntoView {
                 })}
             </div>
             {notice_view}
+            {port_busy_view}
             <Show when=has_viewer>
                 <div class="log-viewer" class:expanded=move || expanded.get()>
                 <div class="log-tools">

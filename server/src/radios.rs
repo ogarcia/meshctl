@@ -308,6 +308,8 @@ pub enum SettingsFailure {
     /// The node, or the radio on its way, would not, and said why, as the
     /// protobufs name it.
     Refused(String),
+    /// The UDP port given to take logs on by syslog is something else's.
+    PortBusy(u16),
 }
 
 /// The routes a traceroute answer tells, each from its first node to its last:

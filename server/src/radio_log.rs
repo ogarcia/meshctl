@@ -32,13 +32,19 @@ use meshctl_core::link::Transport;
 use meshctl_core::radio::Protocol;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
 
-/// The port meshctl takes logs on, unless told another: syslog's own, 514,
-/// takes privileges to listen on.
+/// The port meshctl takes logs on first, unless given one: syslog's own,
+/// 514, takes privileges to listen on.
 pub const DEFAULT_PORT: u16 = 5514;
+
+/// A port given that something else has: tried again after this long at
+/// first, then twice as long each time, up to the longest.
+const BUSY_FIRST: Duration = Duration::from_secs(60);
+const BUSY_LONGEST: Duration = Duration::from_secs(15 * 60);
 
 /// Syslog's own port, where a server given with none listens.
 const SYSLOG_PORT: u16 = 514;
@@ -66,23 +72,36 @@ const SYSLOG: &str = "syslog";
 const API: &str = "api";
 
 /// Where meshctl takes logs by syslog.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Settings {
-    /// The port it listens on, on every address: the radios have to reach
-    /// it.
-    pub port: u16,
-    /// The address radios are told to send to, if meshctl cannot tell it
-    /// itself: behind a container's or a router's NAT, the one outside.
+    /// The port it listens on, on every address, if given: kept to, as it
+    /// is given to be reached at, as through a container's, even while
+    /// something else has it. If not, the one the radios were told, else
+    /// [`DEFAULT_PORT`], else any free.
+    pub port: Option<u16>,
+    /// The address radios are told to send to, `host` or `host:port`, if
+    /// meshctl cannot tell it itself: behind a container's or a router's
+    /// NAT, the one outside. Without a port, the one it listens on.
     pub host: Option<String>,
 }
 
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            port: DEFAULT_PORT,
-            host: None,
-        }
-    }
+/// A port given that something else has.
+#[derive(Debug, Clone, Copy)]
+struct Busy {
+    port: u16,
+    /// How long it waits to try again.
+    wait: Duration,
+    /// Until when.
+    until: Instant,
+}
+
+/// Why meshctl does not listen for logs.
+#[derive(Debug)]
+enum Unheard {
+    /// The port it was given is something else's.
+    Busy(u16),
+    /// Nowhere at all.
+    Failed(String),
 }
 
 /// The radios that send meshctl their log, and what each said.
@@ -91,6 +110,10 @@ pub struct Logs {
     settings: Mutex<Settings>,
     /// Where it listens, while it does, and what does.
     socket: tokio::sync::Mutex<Option<(Arc<UdpSocket>, tokio::task::AbortHandle)>>,
+    /// The port, while it listens; 0 while not.
+    port: AtomicU16,
+    /// The port given, while something else has it.
+    busy: Mutex<Option<Busy>>,
     taken: Mutex<HashMap<RadioId, Taken>>,
 }
 
@@ -104,6 +127,8 @@ struct Taken {
     before: String,
     /// The same, its address once looked up.
     relay: Option<SocketAddr>,
+    /// By syslog, where meshctl had it send it: empty if not known.
+    ours: String,
     lines: VecDeque<LogLine>,
     /// When it last said something.
     last: Option<Instant>,
@@ -121,6 +146,15 @@ impl Logs {
 
     fn taken(&self) -> std::sync::MutexGuard<'_, HashMap<RadioId, Taken>> {
         self.taken.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn busy(&self) -> std::sync::MutexGuard<'_, Option<Busy>> {
+        self.busy.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The port it listens on, if it does.
+    fn port(&self) -> Option<u16> {
+        Some(self.port.load(Ordering::Relaxed)).filter(|port| *port != 0)
     }
 
     /// Keeps a line of a radio's, if its log is taken that way: whether it was.
@@ -247,6 +281,33 @@ fn way_of(address: &str) -> RadioLogWay {
     }
 }
 
+/// A host and its port, if it has one: `host:port`, `[v6]:port`; a bare
+/// IPv6 address has none.
+fn host_and_port(address: &str) -> (&str, Option<u16>) {
+    if let Some(rest) = address.strip_prefix('[') {
+        return match rest.split_once("]:") {
+            Some((host, port)) => (host, port.parse().ok()),
+            None => (rest.trim_end_matches(']'), None),
+        };
+    }
+    match address.split_once(':') {
+        Some((host, port)) if !port.contains(':') => match port.parse() {
+            Ok(port) => (host, Some(port)),
+            Err(_) => (address, None),
+        },
+        _ => (address, None),
+    }
+}
+
+/// A host and a port, as a radio takes them: an IPv6 address in brackets.
+fn joined(host: &str, port: u16) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
 impl Radios {
     /// Takes the logs of the radios that send meshctl theirs, as kept: it
     /// listens for them if any does by syslog.
@@ -267,13 +328,14 @@ impl Radios {
                     Taken {
                         syslog,
                         before: if syslog { kept.before } else { String::new() },
+                        ours: if syslog { kept.ours } else { String::new() },
                         ..Taken::default()
                     },
                 );
             }
         }
-        if by_syslog && let Err(why) = self.listen_for_logs().await {
-            tracing::warn!(%why, "cannot take the radios' logs");
+        if by_syslog {
+            let _ = self.listen_for_logs(false).await;
         }
         let radios = self.clone();
         tokio::spawn(async move {
@@ -291,6 +353,10 @@ impl Radios {
     /// Forgets the logs of the radios set otherwise for a while: to send it
     /// elsewhere, or their debug logs off. Each is left as it is.
     async fn sweep_logs(&self) {
+        let by_syslog = self.logs.taken().values().any(|taken| taken.syslog);
+        if by_syslog && self.logs.port().is_none() {
+            let _ = self.listen_for_logs(false).await;
+        }
         let taken: Vec<(RadioId, bool)> = self
             .logs
             .taken()
@@ -322,7 +388,9 @@ impl Radios {
 
     /// Whether a radio taken is set otherwise since: to send its log
     /// elsewhere by syslog, or its debug logs off. None if not connected,
-    /// its settings not known.
+    /// its settings not known. By syslog, one still sending it where
+    /// meshctl had it, which is not where it is reached now, as on another
+    /// port, is set anew.
     async fn log_astray(&self, radio: RadioId, syslog: bool) -> Option<bool> {
         if self.link(radio) != meshctl_api::LinkState::Ready {
             return None;
@@ -332,21 +400,61 @@ impl Radios {
             return Some(!mesh.read(|state| debug_logs(&state.settings)));
         }
         let ours = self.log_address(radio).await?;
-        let sends_to = mesh.read(|state| rsyslog_server(&state.settings));
-        Some(sends_to.as_deref() != Some(ours.as_str()))
+        let sends_to = mesh
+            .read(|state| rsyslog_server(&state.settings))
+            .unwrap_or_default();
+        if sends_to == ours {
+            return Some(false);
+        }
+        let was = self.logs.taken().get(&radio)?.ours.clone();
+        if was.is_empty() || sends_to != was {
+            return Some(true);
+        }
+        match self.set_rsyslog_server(radio, &ours).await {
+            Ok(()) => {
+                tracing::info!(radio, from = %was, to = %ours, "meshctl reached elsewhere: radio set anew");
+                self.keep_ours(radio, &ours).await;
+            }
+            Err(error) => tracing::warn!(radio, ?error, "cannot set the radio anew"),
+        }
+        Some(false)
     }
 
-    /// Listens for logs, if it does not yet.
-    async fn listen_for_logs(&self) -> Result<(), String> {
-        let mut socket = self.logs.socket.lock().await;
-        if socket.is_some() {
-            return Ok(());
+    /// Keeps where meshctl has a radio send its log now.
+    async fn keep_ours(&self, radio: RadioId, ours: &str) {
+        let kept = match self.store.radio_log(radio).await {
+            Ok(Some(kept)) => kept,
+            _ => return,
+        };
+        let kept = KeptLog {
+            ours: ours.to_owned(),
+            ..kept
+        };
+        if self.store.set_radio_log(radio, &kept).await.is_ok()
+            && let Some(taken) = self.logs.taken().get_mut(&radio)
+        {
+            ours.clone_into(&mut taken.ours);
         }
-        let port = self.logs.settings().port;
-        let bound = UdpSocket::bind(("0.0.0.0", port))
-            .await
-            .map_err(|err| format!("cannot listen on UDP port {port}: {err}"))?;
+    }
+
+    /// Listens for logs, if it does not yet: on the port given, kept to,
+    /// tried again only every so often while something else has it, unless
+    /// `asked`; or on any. Its port.
+    async fn listen_for_logs(&self, asked: bool) -> Result<u16, Unheard> {
+        let mut socket = self.logs.socket.lock().await;
+        if let Some(port) = self.logs.port().filter(|_| socket.is_some()) {
+            return Ok(port);
+        }
+        let bound = match self.logs.settings().port {
+            Some(port) => self.bind_given(port, asked).await?,
+            None => self.bind_any().await.map_err(Unheard::Failed)?,
+        };
+        let port = bound
+            .local_addr()
+            .map_err(|err| Unheard::Failed(err.to_string()))?
+            .port();
         let bound = Arc::new(bound);
+        self.logs.port.store(port, Ordering::Relaxed);
         tracing::info!(port, "taking the radios' logs by syslog");
         let radios = self.clone();
         let listening = Arc::clone(&bound);
@@ -365,7 +473,78 @@ impl Radios {
             }
         });
         *socket = Some((bound, task.abort_handle()));
-        Ok(())
+        Ok(port)
+    }
+
+    /// The port given, unless something else has it: then tried again
+    /// later, each time later still.
+    async fn bind_given(&self, port: u16, asked: bool) -> Result<UdpSocket, Unheard> {
+        let waiting = (*self.logs.busy()).filter(|busy| busy.port == port);
+        if !asked && waiting.is_some_and(|busy| Instant::now() < busy.until) {
+            return Err(Unheard::Busy(port));
+        }
+        match UdpSocket::bind(("0.0.0.0", port)).await {
+            Ok(bound) => {
+                *self.logs.busy() = None;
+                Ok(bound)
+            }
+            Err(err) => {
+                let wait = waiting.map_or(BUSY_FIRST, |busy| (busy.wait * 2).min(BUSY_LONGEST));
+                tracing::warn!(
+                    port,
+                    %err,
+                    retry_in = wait.as_secs(),
+                    "cannot take the radios' logs on the UDP port given"
+                );
+                *self.logs.busy() = Some(Busy {
+                    port,
+                    wait,
+                    until: Instant::now() + wait,
+                });
+                Err(Unheard::Busy(port))
+            }
+        }
+    }
+
+    /// With no port given, the one the radios were told, so that they need
+    /// not be set anew; else the first, else any the system has free.
+    async fn bind_any(&self) -> Result<UdpSocket, String> {
+        let mut ports: Vec<u16> = Vec::new();
+        // Told a port of meshctl's host, given, that is not this one's.
+        let told = self
+            .logs
+            .settings()
+            .host
+            .and_then(|host| host_and_port(&host).1);
+        if told.is_none() {
+            for taken in self.logs.taken().values().filter(|taken| taken.syslog) {
+                if let Some(port) = host_and_port(&taken.ours).1
+                    && !ports.contains(&port)
+                {
+                    ports.push(port);
+                }
+            }
+        }
+        if !ports.contains(&DEFAULT_PORT) {
+            ports.push(DEFAULT_PORT);
+        }
+        for port in &ports {
+            match UdpSocket::bind(("0.0.0.0", *port)).await {
+                Ok(bound) => return Ok(bound),
+                Err(err) => {
+                    tracing::info!(port, %err, "cannot take the radios' logs on this UDP port")
+                }
+            }
+        }
+        let bound = UdpSocket::bind(("0.0.0.0", 0))
+            .await
+            .map_err(|err| format!("cannot listen on any UDP port: {err}"))?;
+        tracing::info!(
+            instead_of = ?ports,
+            port = bound.local_addr().map(|here| here.port()).unwrap_or_default(),
+            "taking the radios' logs on a UDP port the system had free"
+        );
+        Ok(bound)
     }
 
     /// Stops listening for logs, if no radio sends meshctl its by syslog.
@@ -376,8 +555,10 @@ impl Radios {
         }
         if let Some((_, task)) = socket.take() {
             task.abort();
+            self.logs.port.store(0, Ordering::Relaxed);
             tracing::info!("no longer taking the radios' logs by syslog");
         }
+        *self.logs.busy() = None;
     }
 
     /// A line come by syslog, kept as the radio's that sent it, if it is one
@@ -485,8 +666,18 @@ impl Radios {
     /// find it.
     async fn log_address(&self, radio: RadioId) -> Option<String> {
         let settings = self.logs.settings();
+        // The one it listens on; or that it will: the one given, else the
+        // one the radio was told, else the first.
+        let port = self.logs.port().or(settings.port).unwrap_or_else(|| {
+            self.logs
+                .taken()
+                .get(&radio)
+                .and_then(|taken| host_and_port(&taken.ours).1)
+                .unwrap_or(DEFAULT_PORT)
+        });
         if let Some(host) = settings.host {
-            return Some(format!("{host}:{}", settings.port));
+            let (host, told) = host_and_port(&host);
+            return Some(joined(host, told.unwrap_or(port)));
         }
         let record = self.store.radio(radio).await.ok()??;
         let toward = match record.settings.address.parse::<Transport>().ok()? {
@@ -505,10 +696,7 @@ impl Radios {
         .ok()?;
         probe.connect(toward).await.ok()?;
         let here = probe.local_addr().ok()?.ip();
-        Some(match here {
-            IpAddr::V6(ip) => format!("[{ip}]:{}", settings.port),
-            IpAddr::V4(ip) => format!("{ip}:{}", settings.port),
-        })
+        Some(joined(&here.to_string(), port))
     }
 
     /// How a radio sends its log, as kept, or as it would.
@@ -549,11 +737,17 @@ impl Radios {
             let sends_to = connected.then(|| rsyslog_server(&state.settings)).flatten();
             (sends_to, networked, debug_logs(&state.settings))
         });
-        let (lines, last) = self
+        let (lines, last, was) = self
             .logs
             .taken()
             .get(&radio)
-            .map(|taken| (taken.lines.iter().cloned().collect(), taken.last))
+            .map(|taken| {
+                (
+                    taken.lines.iter().cloned().collect(),
+                    taken.last,
+                    taken.ours.clone(),
+                )
+            })
             .unwrap_or_default();
         let syslog = way == RadioLogWay::Syslog;
         let ours = if syslog {
@@ -563,10 +757,18 @@ impl Radios {
         };
         let elsewhere = connected
             && if syslog {
-                ours.is_some() && sends_to.as_deref() != ours.as_deref()
+                ours.is_some()
+                    && sends_to.as_deref() != ours.as_deref()
+                    && (was.is_empty() || sends_to.as_deref() != Some(was.as_str()))
             } else {
                 !debug
             };
+        let taken_by_syslog = kept.as_ref().is_some_and(|kept| kept.way == SYSLOG);
+        let port_busy = if taken_by_syslog && self.logs.port().is_none() {
+            (*self.logs.busy()).map(|busy| busy.port)
+        } else {
+            None
+        };
         // Set otherwise since: off, as it will be once forgotten.
         let state = match &kept {
             None => RadioLogState::Off,
@@ -588,6 +790,7 @@ impl Radios {
             ours,
             before,
             lines,
+            port_busy,
         })
     }
 
@@ -633,39 +836,60 @@ impl Radios {
                 networked,
             )
         });
-        let ours = self.log_address(radio).await;
-        let kept = kept.map(|kept| kept.before);
+        // Where meshctl had it send it, if it did, and knows.
+        let was = kept
+            .as_ref()
+            .map(|kept| kept.ours.clone())
+            .unwrap_or_default();
         if enabled {
             if !networked {
                 return Err(SettingsFailure::Unsupported);
             }
-            let ours = ours.ok_or_else(|| SettingsFailure::Refused("NO_ADDRESS".into()))?;
-            self.listen_for_logs()
+            // Listening first: where the radio reaches meshctl is known only
+            // then, its port with no port given.
+            let port = self
+                .listen_for_logs(true)
                 .await
-                .map_err(SettingsFailure::Refused)?;
+                .map_err(|unheard| match unheard {
+                    Unheard::Busy(port) => SettingsFailure::PortBusy(port),
+                    Unheard::Failed(why) => SettingsFailure::Refused(why),
+                })?;
+            let Some(ours) = self.log_address(radio).await else {
+                self.stop_listening_unless_taken().await;
+                return Err(SettingsFailure::Refused("NO_ADDRESS".into()));
+            };
             // Where it sends it now, unless that is already meshctl: then
-            // where it sent it before, as kept.
-            let port = format!(":{}", self.logs.settings().port);
-            let before = if current == ours || (kept.is_some() && current.ends_with(&port)) {
-                kept.clone().unwrap_or_default()
+            // where it sent it before, as kept. Kept before meshctl knew where
+            // it had it send it: by its port.
+            let ours_before = kept.is_some()
+                && if was.is_empty() {
+                    current.ends_with(&format!(":{port}"))
+                } else {
+                    current == was
+                };
+            let before = if current == ours || ours_before {
+                kept.as_ref()
+                    .map(|kept| kept.before.clone())
+                    .unwrap_or_default()
             } else {
                 current.clone()
             };
-            self.keep_log(radio, SYSLOG, &before).await?;
+            self.keep_log(radio, SYSLOG, &before, &ours).await?;
             if current != ours
                 && let Err(failure) = self.set_rsyslog_server(radio, &ours).await
             {
-                self.unkeep_log(radio, SYSLOG, kept.as_deref()).await;
+                self.unkeep_log(radio, kept).await;
                 return Err(failure);
             }
             tracing::info!(radio, to = %ours, before = %before, "radio sends its log to meshctl");
             return Ok(());
         }
-        let Some(before) = kept else {
+        let Some(before) = kept.map(|kept| kept.before) else {
             return Ok(());
         };
         // Set elsewhere since: left as it is.
-        if ours.as_deref() == Some(current.as_str()) {
+        let ours = self.log_address(radio).await;
+        if ours.as_deref() == Some(current.as_str()) || (!was.is_empty() && current == was) {
             self.set_rsyslog_server(radio, &before).await?;
         }
         self.forget_log(radio).await?;
@@ -700,18 +924,19 @@ impl Radios {
         enabled: bool,
     ) -> Result<(), SettingsFailure> {
         let on = mesh.read(|state| debug_logs(&state.settings));
-        let kept = kept.map(|kept| kept.before);
         if enabled {
-            let before = kept.clone().unwrap_or_else(|| on.to_string());
-            self.keep_log(radio, API, &before).await?;
+            let before = kept
+                .as_ref()
+                .map_or_else(|| on.to_string(), |kept| kept.before.clone());
+            self.keep_log(radio, API, &before, "").await?;
             if !on && let Err(failure) = self.set_debug_logs(radio, true).await {
-                self.unkeep_log(radio, API, kept.as_deref()).await;
+                self.unkeep_log(radio, kept).await;
                 return Err(failure);
             }
             tracing::info!(radio, "radio sends its log to meshctl on its link");
             return Ok(());
         }
-        let Some(before) = kept else {
+        let Some(before) = kept.map(|kept| kept.before) else {
             return Ok(());
         };
         if on && before == "false" {
@@ -725,16 +950,19 @@ impl Radios {
         Ok(())
     }
 
-    /// Keeps that a radio's log is taken, so, and what it had before.
+    /// Keeps that a radio's log is taken, so, what it had before, and by
+    /// syslog where meshctl had it send it.
     async fn keep_log(
         &self,
         radio: RadioId,
         way: &str,
         before: &str,
+        ours: &str,
     ) -> Result<(), SettingsFailure> {
         let kept = KeptLog {
             way: way.to_owned(),
             before: before.to_owned(),
+            ours: ours.to_owned(),
         };
         self.store
             .set_radio_log(radio, &kept)
@@ -750,13 +978,17 @@ impl Radios {
         };
         taken.relay = None;
         taken.astray = None;
+        ours.clone_into(&mut taken.ours);
         Ok(())
     }
 
     /// Puts back what was kept before taking it failed.
-    async fn unkeep_log(&self, radio: RadioId, way: &str, kept: Option<&str>) {
+    async fn unkeep_log(&self, radio: RadioId, kept: Option<KeptLog>) {
         let _ = match kept {
-            Some(before) => self.keep_log(radio, way, before).await,
+            Some(kept) => {
+                self.keep_log(radio, &kept.way, &kept.before, &kept.ours)
+                    .await
+            }
             None => self.forget_log(radio).await,
         };
     }
@@ -784,6 +1016,76 @@ impl Radios {
 mod tests {
     use super::*;
 
+    /// Radios taking logs as given, none of them connected.
+    async fn taking(settings: Settings) -> Radios {
+        let radios = Radios::start(crate::store::Store::in_memory().await)
+            .await
+            .unwrap();
+        radios.take_logs(settings).await.unwrap();
+        radios
+    }
+
+    /// A UDP port something else has, any the system had free.
+    fn something_else() -> (std::net::UdpSocket, u16) {
+        let socket = std::net::UdpSocket::bind(("0.0.0.0", 0)).unwrap();
+        let port = socket.local_addr().unwrap().port();
+        (socket, port)
+    }
+
+    #[tokio::test]
+    async fn a_port_given_is_kept_to_and_tried_again_later() {
+        let (other, port) = something_else();
+        let radios = taking(Settings {
+            port: Some(port),
+            host: None,
+        })
+        .await;
+        assert!(matches!(radios.listen_for_logs(false).await, Err(Unheard::Busy(p)) if p == port));
+        let busy = (*radios.logs.busy()).unwrap();
+        assert_eq!(busy.wait, BUSY_FIRST);
+        // Free now, but not tried again before its time, unless asked.
+        drop(other);
+        assert!(matches!(
+            radios.listen_for_logs(false).await,
+            Err(Unheard::Busy(_))
+        ));
+        assert_eq!(radios.listen_for_logs(true).await.unwrap(), port);
+        assert!(radios.logs.busy().is_none());
+        assert_eq!(radios.logs.port(), Some(port));
+    }
+
+    #[tokio::test]
+    async fn a_port_given_is_waited_for_longer_each_time() {
+        let (_other, port) = something_else();
+        let radios = taking(Settings {
+            port: Some(port),
+            host: None,
+        })
+        .await;
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            let _ = radios.listen_for_logs(true).await;
+            waits.push((*radios.logs.busy()).unwrap().wait.as_secs());
+        }
+        assert_eq!(waits, [60, 120, 240, 480, 900, 900]);
+    }
+
+    #[tokio::test]
+    async fn with_no_port_given_the_radios_own_is_taken_again() {
+        let (other, port) = something_else();
+        drop(other);
+        let radios = taking(Settings::default()).await;
+        radios.logs.taken().insert(
+            7,
+            Taken {
+                syslog: true,
+                ours: format!("192.168.1.66:{port}"),
+                ..Taken::default()
+            },
+        );
+        assert_eq!(radios.listen_for_logs(false).await.unwrap(), port);
+    }
+
     #[test]
     fn a_line_is_read_as_the_firmware_writes_it() {
         let line =
@@ -802,6 +1104,23 @@ mod tests {
         assert_eq!(warning.text, "Low battery");
         assert_eq!(tail_of(&warning.host), Some(0x00ff));
         assert_eq!(parse("not a syslog line"), None);
+    }
+
+    #[test]
+    fn a_host_is_told_with_its_port() {
+        assert_eq!(host_and_port("192.168.1.10"), ("192.168.1.10", None));
+        assert_eq!(
+            host_and_port("192.168.1.10:6000"),
+            ("192.168.1.10", Some(6000))
+        );
+        assert_eq!(host_and_port("logs.home:514"), ("logs.home", Some(514)));
+        assert_eq!(host_and_port("fe80::1"), ("fe80::1", None));
+        assert_eq!(host_and_port("[fe80::1]"), ("fe80::1", None));
+        assert_eq!(host_and_port("[fe80::1]:6000"), ("fe80::1", Some(6000)));
+        assert_eq!(host_and_port("host:port"), ("host:port", None));
+        assert_eq!(host_and_port(""), ("", None));
+        assert_eq!(joined("192.168.1.10", 5514), "192.168.1.10:5514");
+        assert_eq!(joined("fe80::1", 5514), "[fe80::1]:5514");
     }
 
     #[test]

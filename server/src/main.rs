@@ -33,12 +33,16 @@ struct Cli {
 
     /// The UDP port to take radios' logs on, by syslog, on every address:
     /// only while some radio is asked from the panel to send it its log.
-    #[arg(long, env = "MESHCTL_SYSLOG_PORT", default_value_t = meshctld::DEFAULT_SYSLOG_PORT)]
-    syslog_port: u16,
+    /// Kept to, even while something else has it, which the panel tells.
+    /// If not given, the one the radios were told, else 5514, else any
+    /// free.
+    #[arg(long, env = "MESHCTL_SYSLOG_PORT")]
+    syslog_port: Option<u16>,
 
-    /// The address radios are told to send their log to, if not the one
-    /// meshctl finds on its way to each: behind a container's or a
-    /// router's NAT, the one they reach it at.
+    /// The address radios are told to send their log to, `host` or
+    /// `host:port`, if not the one meshctl finds on its way to each: behind
+    /// a container's or a router's NAT, the one they reach it at. Without
+    /// a port, the one it listens on.
     #[arg(long, env = "MESHCTL_SYSLOG_HOST")]
     syslog_host: Option<String>,
 }

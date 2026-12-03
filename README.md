@@ -279,14 +279,21 @@ meshctl warns at startup when it listens beyond this machine without a token.
 A Meshtastic radio on Wi-Fi or Ethernet can send its own log, what its
 firmware tells of what it does, by syslog: turned on from its settings
 (Device, Log), meshctl sets the radio's syslog server to itself, and listens
-on UDP port `5514` (`MESHCTL_SYSLOG_PORT`) on every address, only while
-some radio sends it its log. A radio takes only one syslog server: the one
-it had, meshctl keeps, passes on to it whatever comes, and puts back once
-turned off.
+on a UDP port on every address, only while some radio sends it its log. A
+radio takes only one syslog server: the one it had, meshctl keeps, passes
+on to it whatever comes, and puts back once turned off.
+
+The port is `5514`, unless something else has it: then any free, and the
+one the radios were told, the next time, so that they need not be set
+again; should it change, meshctl sets them again, which restarts them.
+Given one, in `MESHCTL_SYSLOG_PORT`, meshctl keeps to it: while something
+else has it, the panel says so, and meshctl tries again every so often.
 
 meshctl tells the radio the address of its own on the way to it. Behind a
 container's or a router's NAT, that is not the one the radio reaches: give
-that one in `MESHCTL_SYSLOG_HOST`, and publish the port, `-p 5514:5514/udp`.
+that one in `MESHCTL_SYSLOG_HOST`, the port too if it is not the same,
+`host:port`. Give the port, as the container's image does, `5514`, and
+publish it: `-p 5514:5514/udp`.
 
 A radio plugged in, by serial or USB, sends it on its cable instead: meshctl
 turns its debug logs on, in its security settings, and back as they were

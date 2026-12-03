@@ -978,6 +978,8 @@
   "log_disable": "Desactivar",
   "log_sends_to": "A radio envíao a",
   "log_sends_to_hint": "O seu servidor de syslog, nos axustes de rede: só pode ter un.",
+  "log_port_busy": "meshctl non pode recibir o rexistro no porto UDP {port}, o que se lle indicou: outro programa do seu equipo teno ocupado. Volve intentalo cada certo tempo; libérao ou indica outro en MESHCTL_SYSLOG_PORT.",
+  "log_port_busy_now": "Non se puido: outro programa do equipo de meshctl ten ocupado o porto UDP que se lle indicou para syslog. Libérao ou indica outro en MESHCTL_SYSLOG_PORT.",
   "log_nowhere": "A ningures",
   "log_before": "Servidor anterior",
   "log_before_hint": "Onde o enviaba antes: meshctl segue reenviándolle todo o que chega, e volve deixalo así ao desactivalo.",
