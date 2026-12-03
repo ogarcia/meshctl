@@ -39,6 +39,13 @@
       "groupName": "gloo"
     },
     {
+      "description": "windows-rs's crates, together, as they are released on the same windows-core: apart, the tree would carry two of it.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["windows", "/^windows-/"],
+      "matchUpdateTypes": ["minor", "major"],
+      "groupName": "windows-rs"
+    },
+    {
       "description": "Tauri's crates and its CLI go together: the CLI that builds the Android app wants the crates' own minor.",
       "matchPackageNames": ["/^tauri/"],
       "groupName": "tauri"
@@ -85,11 +92,12 @@
     },
     {
       "customType": "regex",
-      "description": "Keep the Tauri CLI that builds the Android app, in versions.env, current.",
+      "description": "Keep the Tauri CLI that builds the Android app, in versions.env, current. Its version is an exact one: as Cargo reads them, 2.12.6 would be ^2.12.6, which 2.13.0 already is in.",
       "managerFilePatterns": ["/^versions\\.env$/"],
       "matchStrings": ["TAURI_CLI_VERSION=\"?(?<currentValue>[0-9][0-9.]*)\"?"],
       "datasourceTemplate": "crate",
-      "depNameTemplate": "tauri-cli"
+      "depNameTemplate": "tauri-cli",
+      "versioningTemplate": "semver"
     }
   ]
 }
