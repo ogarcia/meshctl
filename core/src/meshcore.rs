@@ -910,6 +910,11 @@ pub(crate) struct Session {
     /// them back: another change, read from before this one is written,
     /// would put back what it moved and leave a channel in two slots.
     channels: Arc<tokio::sync::Mutex<()>>,
+    /// Held while the radio's own settings are changed, from reading them to
+    /// reading them back: some go to it together, its other parameters, and
+    /// another change, read from before this one is written, would put back
+    /// what this one changed.
+    settings: Arc<tokio::sync::Mutex<()>>,
     /// The packets heard lately, to tell which message each copy is.
     heard: Arc<Mutex<Heard>>,
     /// Each node's latest advert heard, by the time in it, and the fewest
@@ -1442,6 +1447,7 @@ impl Mesh {
     /// changed before it stays changed.
     pub async fn meshcore_change(&self, wanted: &Settings) -> Result<(), AdminError> {
         let session = self.meshcore_session()?;
+        let _changing = session.settings.lock().await;
         let client = &session.client;
         let current = self
             .read(|state| state.meshcore.clone())
@@ -1558,10 +1564,10 @@ impl Mesh {
     /// of a degree, as its settings do, and keeps it as its own node's: the
     /// radio writes it to its storage, so not to be done often.
     pub async fn meshcore_position(&self, lat: i32, lon: i32) -> Result<(), AdminError> {
-        self.meshcore_session()?
-            .client
-            .done(command::set_position(lat, lon))
-            .await?;
+        let session = self.meshcore_session()?;
+        // Not while the settings change: they were read from before it.
+        let _changing = session.settings.lock().await;
+        session.client.done(command::set_position(lat, lon)).await?;
         self.update(|state| {
             if let Some(settings) = state.meshcore.as_mut() {
                 settings.lat = lat;
@@ -2415,6 +2421,7 @@ async fn session(
         pinged: Arc::default(),
         sending: Arc::default(),
         channels: Arc::default(),
+        settings: Arc::default(),
         heard: Arc::default(),
         adverts: Arc::default(),
         logins: Arc::default(),

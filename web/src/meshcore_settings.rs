@@ -130,6 +130,43 @@ fn field<T: Clone + Default + Send + Sync + 'static>(
     (read, write)
 }
 
+/// The settings as edited, on top of those the radio has now: what was not
+/// edited of what was read before, as the radio has it now. The form goes
+/// whole to the radio, and would otherwise put back what changed on it
+/// meanwhile, as where meshctl told it it is.
+fn rebase(
+    before: &MeshcoreSettings,
+    draft: &MeshcoreSettings,
+    now: &MeshcoreSettings,
+) -> MeshcoreSettings {
+    use serde_json::{Value, to_value};
+    // Field by field, but where it is goes whole: half of it, edited, is
+    // not another place.
+    fn three_way(before: &Value, draft: &Value, now: &Value, whole: bool) -> Value {
+        if draft == before {
+            return now.clone();
+        }
+        match (before, draft, now) {
+            (Value::Object(b), Value::Object(d), Value::Object(n)) if !whole => Value::Object(
+                d.iter()
+                    .map(|(key, value)| {
+                        let at = |of: &serde_json::Map<String, Value>| {
+                            of.get(key).cloned().unwrap_or(Value::Null)
+                        };
+                        let merged = three_way(&at(b), value, &at(n), key == "position");
+                        (key.clone(), merged)
+                    })
+                    .collect(),
+            ),
+            _ => draft.clone(),
+        }
+    }
+    let (Ok(b), Ok(d), Ok(n)) = (to_value(before), to_value(draft), to_value(now)) else {
+        return draft.clone();
+    };
+    serde_json::from_value(three_way(&b, &d, &n, false)).unwrap_or_else(|_| draft.clone())
+}
+
 /// A setting in a row: what it is and a word on it, and its control.
 #[component]
 fn Row(title: AnyView, hint: AnyView, children: Children) -> impl IntoView {
@@ -171,12 +208,13 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
                 let Some(before) = loaded.try_get_untracked() else {
                     return;
                 };
-                let clean = draft
-                    .try_with_untracked(|d| d.is_none() || *d == before)
-                    .unwrap_or(false);
-                if clean {
-                    let _ = draft.try_set(Some(read.clone()));
-                }
+                // What is being edited stays; the rest, as read now.
+                let _ = draft.try_update(|d| {
+                    *d = Some(match (d.as_ref(), before.as_ref()) {
+                        (Some(edited), Some(before)) => rebase(before, edited, &read),
+                        _ => read.clone(),
+                    });
+                });
                 let _ = loaded.try_set(Some(read));
             }
         });
@@ -223,8 +261,20 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
         busy.set(true);
         notice.set(None);
         spawn_local(async move {
+            // On what the radio has now, not on what it had when read.
+            let edited = wanted.clone();
+            let wanted = match daemon::meshcore_settings(radio).await {
+                Ok(now) => rebase(&before, &wanted, &now),
+                Err(_) => wanted,
+            };
             let done = daemon::set_meshcore_settings(radio, &wanted).await;
             if done.is_ok() {
+                // Unless edited again meanwhile.
+                let _ = draft.try_update(|d| {
+                    if d.as_ref() == Some(&edited) {
+                        *d = Some(wanted.clone());
+                    }
+                });
                 let _ = loaded.try_set(Some(wanted));
             }
             let _ = notice.try_set(Some(done));
@@ -869,5 +919,82 @@ fn AdvancedTab(draft: Draft) -> impl IntoView {
                 </Row>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use meshctl_api::{MeshcorePosition, MeshcoreTelemetry, TelemetryShare};
+
+    fn settings() -> MeshcoreSettings {
+        MeshcoreSettings {
+            name: "Casa".into(),
+            position: Some(MeshcorePosition {
+                latitude: 43.0,
+                longitude: -8.0,
+            }),
+            frequency: 869_618,
+            bandwidth: 62_500,
+            spreading_factor: 8,
+            coding_rate: 8,
+            tx_power: 22,
+            max_tx_power: 22,
+            repeat: None,
+            manual_add_contacts: false,
+            share_position: false,
+            telemetry: MeshcoreTelemetry {
+                base: TelemetryShare::Nobody,
+                location: TelemetryShare::Nobody,
+                environment: TelemetryShare::Nobody,
+            },
+            multi_acks: false,
+            path_hash_bytes: None,
+            default_scope: None,
+            scopes: false,
+            auto_add: None,
+            tuning: None,
+            repeat_frequencies: Vec::new(),
+            gps: None,
+        }
+    }
+
+    #[test]
+    fn what_was_not_edited_is_as_the_radio_has_it_now() {
+        let before = settings();
+        let mut edited = before.clone();
+        edited.name = "Monte".into();
+        edited.telemetry.base = TelemetryShare::Anyone;
+        // Meanwhile meshctl told the radio where it is, and something else
+        // changed another kind of telemetry.
+        let mut now = before.clone();
+        now.position = Some(MeshcorePosition {
+            latitude: 42.5,
+            longitude: -8.5,
+        });
+        now.telemetry.location = TelemetryShare::Allowed;
+
+        let rebased = rebase(&before, &edited, &now);
+        assert_eq!(rebased.name, "Monte");
+        assert_eq!(rebased.position, now.position);
+        assert_eq!(rebased.telemetry.base, TelemetryShare::Anyone);
+        assert_eq!(rebased.telemetry.location, TelemetryShare::Allowed);
+    }
+
+    #[test]
+    fn a_place_edited_goes_whole() {
+        let before = settings();
+        let mut edited = before.clone();
+        edited.position = Some(MeshcorePosition {
+            latitude: 40.0,
+            longitude: -8.0,
+        });
+        let mut now = before.clone();
+        now.position = Some(MeshcorePosition {
+            latitude: 42.5,
+            longitude: -8.5,
+        });
+        assert_eq!(rebase(&before, &edited, &now).position, edited.position);
+        assert_eq!(rebase(&before, &before, &now), now);
     }
 }
