@@ -211,7 +211,12 @@ pub fn RadioLogPanel() -> impl IntoView {
                 }
             }
         }
-        asked.push_str(t_string!(i18n, log_confirm_reboot));
+        // By syslog it starts again; on its link, for now only, it does not.
+        asked.push_str(if syslog {
+            t_string!(i18n, log_confirm_reboot)
+        } else {
+            t_string!(i18n, log_confirm_go)
+        });
         let sure = web_sys::window()
             .and_then(|w| w.confirm_with_message(asked.trim_end()).ok())
             .unwrap_or(false);
@@ -277,6 +282,9 @@ pub fn RadioLogPanel() -> impl IntoView {
     let before = move || log.with(|l| l.as_ref().and_then(|l| l.before.clone()));
     let notice_view = move || {
         notice.get().map(|outcome| match outcome {
+            Ok(true) if log.with(|l| l.as_ref().is_some_and(|l| l.way != RadioLogWay::Syslog)) => {
+                view! { <p class="card note">{t!(i18n, log_taken_now)}</p> }.into_any()
+            }
             Ok(true) => view! { <p class="card note">{t!(i18n, log_taken)}</p> }.into_any(),
             Ok(false) => view! { <p class="card note">{t!(i18n, log_given_back)}</p> }.into_any(),
             Err(Failure::Rejected(ErrorCode::RadioRefused)) => view! {

@@ -4132,16 +4132,19 @@ impl Radios {
             debug_log_api_enabled: on,
             ..security
         };
+        // For now only: saved, and so restarted, as the firmware does for
+        // its security, the radio would go before a line came.
         let change = meshctl_core::radio::SettingsChange {
             configs: vec![meshctl_proto::meshtastic::Config {
                 payload_variant: Some(meshctl_proto::meshtastic::config::PayloadVariant::Security(
                     security,
                 )),
             }],
+            for_now: true,
             ..Default::default()
         };
         self.apply(id, Whose::Radio, change).await?;
-        tracing::info!(radio = id, on, "debug logs changed");
+        tracing::info!(radio = id, on, "debug logs changed, for now");
         Ok(())
     }
 
@@ -4929,6 +4932,7 @@ impl Radios {
         let mut events = mesh.subscribe();
         let changes = self.changes.clone();
         let logs = Arc::clone(&self.logs);
+        let radios = self.clone();
         tokio::spawn(async move {
             loop {
                 let change = match events.recv().await {
@@ -4937,6 +4941,15 @@ impl Radios {
                         Some(line) => Change::RadioLog(id, line),
                         None => continue,
                     },
+                    // Back, as it started again, its debug logs as it saved
+                    // them: on again for now, if its log is taken on its link.
+                    Ok(mesh::Event::Link(mesh::LinkState::Ready)) => {
+                        if logs.on_link(id) {
+                            let radios = radios.clone();
+                            tokio::spawn(async move { radios.debug_logs_again(id).await });
+                        }
+                        Change::Mesh(id, mesh::Event::Link(mesh::LinkState::Ready))
+                    }
                     // These go out once kept, from `persist`.
                     Ok(
                         mesh::Event::Message(_)

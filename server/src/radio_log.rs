@@ -17,6 +17,8 @@
 //! On its link, its `security.debug_log_api_enabled` turns them on, as it
 //! was kept, and put back as it was: by cable, on its stream; by Bluetooth,
 //! on a characteristic of its own, which the app passes on as the rest.
+//! For now only, in an edit left open: saved, the firmware restarts for
+//! it, and its link with it. Turned on again each time it comes back.
 //!
 //! A radio set otherwise since, to send it elsewhere or its debug logs off,
 //! is said to be off at once, and forgotten a while later, left as it is.
@@ -131,6 +133,11 @@ impl Logs {
         taken.lines.push_back(line.clone());
         taken.last = Some(Instant::now());
         true
+    }
+
+    /// Whether a radio's log is taken on its link, by cable or Bluetooth.
+    pub fn on_link(&self, radio: RadioId) -> bool {
+        self.taken().get(&radio).is_some_and(|taken| !taken.syslog)
     }
 
     /// A line a radio's link brought, its debug logs on: kept if its log
@@ -664,8 +671,25 @@ impl Radios {
         Ok(())
     }
 
+    /// A radio whose log is taken on its link, back: its debug logs on
+    /// again for now, if it started again with them off, as it saved them.
+    pub(crate) async fn debug_logs_again(&self, radio: RadioId) {
+        let off = self
+            .mesh(radio)
+            .is_some_and(|mesh| !mesh.read(|state| debug_logs(&state.settings)));
+        if !off {
+            return;
+        }
+        match self.set_debug_logs(radio, true).await {
+            Ok(()) => tracing::info!(radio, "radio back: its debug logs on again, for now"),
+            Err(error) => {
+                tracing::warn!(radio, ?error, "cannot turn the radio's debug logs on again")
+            }
+        }
+    }
+
     /// On its link: the radio's debug logs on, whether they were kept; or
-    /// back as they were.
+    /// back as they were. For now only, neither saved nor restarted for.
     async fn change_debug_logs(
         &self,
         radio: RadioId,

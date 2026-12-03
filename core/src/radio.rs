@@ -166,6 +166,11 @@ pub struct SettingsChange {
     /// Where the radio is, as set by hand, or no longer: sent after the
     /// configuration, which would otherwise undo it.
     pub fixed_position: Option<FixedPosition>,
+    /// Applied for now only, not saved: its edit left open, which the
+    /// radio applies at once but neither saves nor reboots for, as it
+    /// would on committing it. Undone as the radio starts again; firmware
+    /// that closes an edit left alone, after a minute, saves it then.
+    pub for_now: bool,
 }
 
 /// What can be done to a node as its admin, the radio itself or another.
@@ -252,8 +257,10 @@ pub enum AdminError {
 }
 
 /// The admin messages a change of settings takes, in their order: within
-/// one edit, so that the radio saves them, and reboots, once.
+/// one edit, so that the radio saves them, and reboots, once; or, for now
+/// only, its edit left open.
 fn steps(change: SettingsChange) -> Vec<admin_message::PayloadVariant> {
+    let for_now = change.for_now;
     use admin_message::PayloadVariant as A;
     let mut steps = vec![A::BeginEditSettings(true)];
     steps.extend(change.owner.map(A::SetOwner));
@@ -264,7 +271,9 @@ fn steps(change: SettingsChange) -> Vec<admin_message::PayloadVariant> {
         FixedPosition::Set(position) => A::SetFixedPosition(position),
         FixedPosition::Remove => A::RemoveFixedPosition(true),
     }));
-    steps.push(A::CommitEditSettings(true));
+    if !for_now {
+        steps.push(A::CommitEditSettings(true));
+    }
     steps
 }
 
@@ -631,6 +640,7 @@ impl Mesh {
         }
         let (me, passkey) = self.passkey().await?;
         let sent = change.clone();
+        let for_now = change.for_now;
         for step in steps(change) {
             let (_, packet) = self.admin(me, step, passkey.clone())?;
             self.send_raw(packet)?;
@@ -655,6 +665,10 @@ impl Mesh {
             Vec::new()
         });
 
+        // For now only, nothing starts again, and nothing is to be read back.
+        if for_now {
+            return Ok(());
+        }
         let mesh = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(ADMIN_RESYNC_DELAY).await;
@@ -1738,6 +1752,25 @@ mod tests {
         ));
         assert_eq!(changing.await.unwrap(), Ok(()));
         task.abort();
+    }
+
+    #[test]
+    fn a_change_for_now_leaves_its_edit_open() {
+        use admin_message::PayloadVariant as A;
+        let change = SettingsChange {
+            configs: vec![pb::Config::default()],
+            ..Default::default()
+        };
+        let saved = steps(change.clone());
+        assert!(matches!(saved.first(), Some(A::BeginEditSettings(true))));
+        assert!(matches!(saved.last(), Some(A::CommitEditSettings(true))));
+        let for_now = steps(SettingsChange {
+            for_now: true,
+            ..change
+        });
+        assert_eq!(for_now.len(), 2);
+        assert!(matches!(for_now.first(), Some(A::BeginEditSettings(true))));
+        assert!(matches!(for_now.last(), Some(A::SetConfig(_))));
     }
 
     /// What the radio is asked for next, skipping heartbeats.
