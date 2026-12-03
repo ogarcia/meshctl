@@ -3,6 +3,61 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.16.0 (2026-12-03)
+
+MeshCore's direct messages tried again until they arrive, and routes found
+kept by the radio.
+
+### MeshCore
+
+- A direct message not acknowledged goes again, up to three times along
+  the path the radio keeps; then, the path forgotten, flooded up to twice,
+  as MeshCore's own app does, the flood's acknowledgement bringing a new
+  path. An acknowledgement of any try delivers it.
+- Each try waits a little more than the radio reckons it takes before the
+  next, as MeshCore's Python library does; only the last waits twice as
+  long, five seconds at least.
+- A route search's answer is taken by the radio when it keeps no path to
+  the node; a path it keeps, learnt or given, it goes on with.
+- The route card says when the route shown was found, and whether the
+  radio keeps it, beside it rather than in its header; one the radio does
+  not keep it offers to use.
+
+### MQTT through meshctl
+
+- A radio's MQTT goes through lora-mqtt, the MQTT client made for
+  Meshview, in place of meshctl's own: the same MQTT 3.1.1 and the same
+  TLS, the broker reached at whichever of its addresses answers first,
+  IPv6 before IPv4, and a subscription the broker refuses told in the log.
+
+### Fixes
+
+- A node that does not answer the guest login made before a request was
+  said to have not let the radio in. It only did not answer: it may be
+  far, the answer may have been lost, or it may want a guest password.
+
+### API
+
+- A route request (`route`) on MeshCore leaves the route found on a radio
+  that keeps none to the node.
+
+### Fake radios
+
+- The fake MeshCore radio says when a direct message floods, its contact
+  having no path, as the firmware does.
+- The fake Meshtastic radio's own MQTT goes through lora-mqtt too.
+
+### Website
+
+- Its screenshots in Galician and Portuguese, the panel in those
+  languages.
+
+### Under the hood
+
+- rustls 0.23.48, which deprecates its ring provider: meshctl keeps ring
+  on purpose, with why, and what to change should rustls drop it, written
+  beside its uses.
+
 ## 0.15.0 (2026-12-03)
 
 A Meshtastic radio's own log in the panel, by the network, by cable or by
