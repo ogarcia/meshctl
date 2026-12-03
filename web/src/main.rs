@@ -24,6 +24,7 @@ mod mesh;
 mod meshcore_channels;
 mod meshcore_regions;
 mod meshcore_settings;
+mod meshcore_wifi;
 mod names;
 mod node;
 mod node_actions;

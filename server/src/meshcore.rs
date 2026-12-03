@@ -892,3 +892,158 @@ mod link_tests {
         assert_eq!(stored_name("#galicia", &[1; 16]), "#galicia");
     }
 }
+
+/// What the radio's console says of a setting, past its `> `; none if it
+/// does not know the command, as firmware not built with it.
+pub fn said(reply: &str) -> Option<&str> {
+    reply.strip_prefix("> ")
+}
+
+/// The radio's Wi-Fi, from what its console says of it: none if it has
+/// none. A value it has not, `(not set)` or `(not connected)`, is none.
+pub fn wifi(
+    enabled: &str,
+    ssid: &str,
+    status: &str,
+    ip: &str,
+) -> Option<meshctl_api::MeshcoreWifi> {
+    let enabled = match said(enabled)? {
+        "1" => true,
+        "0" => false,
+        _ => return None,
+    };
+    let value = |reply| said(reply).filter(|v| !v.is_empty() && !v.starts_with('('));
+    Some(meshctl_api::MeshcoreWifi {
+        enabled,
+        ssid: value(ssid).map(str::to_owned),
+        connected: said(status) == Some("connected"),
+        ip: value(ip).map(str::to_owned),
+    })
+}
+
+/// The longest a network's name and its password can be, as the firmware
+/// keeps them.
+const SSID_MAX: usize = 32;
+const PASSWORD_MAX: usize = 63;
+
+/// The console's commands that change the radio's Wi-Fi so, in order; or
+/// what it could not take. A value goes to the end of its line, spaces
+/// and all, and is cut short past what it keeps: so neither a line's end
+/// nor a longer one is taken.
+pub fn wifi_commands(change: &meshctl_api::MeshcoreWifiChange) -> Result<Vec<String>, String> {
+    let fits = |value: &str, max: usize| value.len() <= max && !value.chars().any(char::is_control);
+    let mut commands = Vec::new();
+    match change.ssid.as_deref() {
+        Some("") => {
+            // The network forgotten, its password with it.
+            if change.password.as_deref().is_some_and(|p| !p.is_empty()) {
+                return Err("password".to_owned());
+            }
+            commands.push("set wifi.clear".to_owned());
+        }
+        Some(ssid) => {
+            if !fits(ssid, SSID_MAX) {
+                return Err("ssid".to_owned());
+            }
+            commands.push(format!("set wifi.ssid {ssid}"));
+        }
+        None => {}
+    }
+    if change.ssid.as_deref() != Some("")
+        && let Some(password) = &change.password
+    {
+        if !fits(password, PASSWORD_MAX) {
+            return Err("password".to_owned());
+        }
+        commands.push(format!("set wifi.pwd {password}"));
+    }
+    if let Some(enabled) = change.enabled {
+        commands.push(format!("set wifi.enabled {}", u8::from(enabled)));
+    }
+    Ok(commands)
+}
+
+#[cfg(test)]
+mod wifi_tests {
+    use super::*;
+    use meshctl_api::{MeshcoreWifi, MeshcoreWifiChange};
+
+    #[test]
+    fn the_wifi_is_read_as_the_console_says_it() {
+        assert_eq!(
+            wifi("> 1", "> Casa Nova", "> connected", "> 192.168.1.50"),
+            Some(MeshcoreWifi {
+                enabled: true,
+                ssid: Some("Casa Nova".into()),
+                connected: true,
+                ip: Some("192.168.1.50".into()),
+            })
+        );
+        assert_eq!(
+            wifi("> 0", "> (not set)", "> disconnected", "> (not connected)"),
+            Some(MeshcoreWifi {
+                enabled: false,
+                ssid: None,
+                connected: false,
+                ip: None,
+            })
+        );
+        // Firmware built without it knows none of the commands.
+        assert_eq!(
+            wifi(
+                "Unknown command",
+                "Unknown command",
+                "Unknown command",
+                "Unknown command"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_wifi_change_is_what_the_console_takes() {
+        let change = |ssid: Option<&str>, password: Option<&str>, enabled| MeshcoreWifiChange {
+            enabled,
+            ssid: ssid.map(str::to_owned),
+            password: password.map(str::to_owned),
+            reboot: false,
+        };
+        assert_eq!(
+            wifi_commands(&change(Some("Casa Nova"), Some("pass word"), Some(true))),
+            Ok(vec![
+                "set wifi.ssid Casa Nova".to_owned(),
+                "set wifi.pwd pass word".to_owned(),
+                "set wifi.enabled 1".to_owned(),
+            ])
+        );
+        // An empty password is none; an empty network forgets both.
+        assert_eq!(
+            wifi_commands(&change(None, Some(""), None)),
+            Ok(vec!["set wifi.pwd ".to_owned()])
+        );
+        assert_eq!(
+            wifi_commands(&change(Some(""), None, Some(false))),
+            Ok(vec![
+                "set wifi.clear".to_owned(),
+                "set wifi.enabled 0".to_owned()
+            ])
+        );
+        assert_eq!(
+            wifi_commands(&change(Some(""), Some("x"), None)),
+            Err("password".into())
+        );
+        assert_eq!(
+            wifi_commands(&change(Some(&"n".repeat(33)), None, None)),
+            Err("ssid".into())
+        );
+        assert_eq!(
+            wifi_commands(&change(None, Some("a\nreboot"), None)),
+            Err("password".into())
+        );
+        assert_eq!(
+            wifi_commands(&change(None, Some(&"p".repeat(64)), None)),
+            Err("password".into())
+        );
+        assert_eq!(wifi_commands(&change(None, None, None)), Ok(vec![]));
+    }
+}

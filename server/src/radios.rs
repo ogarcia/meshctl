@@ -3322,6 +3322,79 @@ impl Radios {
         Ok(())
     }
 
+    /// A MeshCore radio's Wi-Fi, as its console says it: none if its
+    /// firmware has none, as it is built, or is before 14.
+    pub async fn meshcore_wifi(
+        &self,
+        id: RadioId,
+    ) -> Result<Option<meshctl_api::MeshcoreWifi>, SettingsFailure> {
+        let mesh = self.meshcore(id)?;
+        let mut said = Vec::with_capacity(4);
+        for command in [
+            "get wifi.enabled",
+            "get wifi.ssid",
+            "get wifi.status",
+            "get wifi.ip",
+        ] {
+            match mesh.meshcore_console(command).await {
+                Ok(reply) => said.push(reply),
+                Err(AdminError::Unsupported) => return Ok(None),
+                Err(error) => return Err(admin_failure(error)),
+            }
+            // Not built with it: the rest would say the same.
+            if crate::meshcore::said(&said[0]).is_none() {
+                return Ok(None);
+            }
+        }
+        Ok(crate::meshcore::wifi(
+            &said[0], &said[1], &said[2], &said[3],
+        ))
+    }
+
+    /// Changes a MeshCore radio's Wi-Fi, as its console takes it; and has
+    /// it start again, if asked, for the change to be.
+    pub async fn change_meshcore_wifi(
+        &self,
+        id: RadioId,
+        change: &meshctl_api::MeshcoreWifiChange,
+    ) -> Result<(), SettingsFailure> {
+        let commands = crate::meshcore::wifi_commands(change).map_err(SettingsFailure::Invalid)?;
+        if self.meshcore_wifi(id).await?.is_none() {
+            return Err(SettingsFailure::Unsupported);
+        }
+        // All in the turn of the radio's settings: no other change goes in
+        // between, nor is cut short by its starting again.
+        self.meshcore(id)?
+            .meshcore_configure(&commands, change.reboot)
+            .await
+            .map_err(|error| match error {
+                // What the console said instead of taking it.
+                AdminError::Refused(why) => SettingsFailure::Refused(why),
+                other => admin_failure(other),
+            })?;
+        tracing::info!(radio = id, reboot = change.reboot, "MeshCore Wi-Fi changed");
+        Ok(())
+    }
+
+    /// A MeshCore radio's Wi-Fi password, asked of it now; none if it has
+    /// no Wi-Fi.
+    pub async fn meshcore_wifi_password(
+        &self,
+        id: RadioId,
+    ) -> Result<Option<String>, SettingsFailure> {
+        let mesh = self.meshcore(id)?;
+        let reply = match mesh.meshcore_console("get wifi.pwd").await {
+            Ok(reply) => reply,
+            Err(AdminError::Unsupported) => return Ok(None),
+            Err(error) => return Err(admin_failure(error)),
+        };
+        let password = crate::meshcore::said(&reply).map(str::to_owned);
+        if password.is_some() {
+            tracing::info!(radio = id, "MeshCore Wi-Fi password handed out");
+        }
+        Ok(password)
+    }
+
     /// A MeshCore radio's channels, each by its kind.
     pub async fn meshcore_channels(
         &self,

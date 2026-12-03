@@ -1355,6 +1355,7 @@ fn Shortcuts() -> impl IntoView {
             let label = move || match tab {
                 MeshcoreTab::User => t_string!(i18n, settings_tab_user),
                 MeshcoreTab::Radio => t_string!(i18n, mc_tab_radio),
+                MeshcoreTab::Wifi => t_string!(i18n, mc_wifi),
                 MeshcoreTab::Channels => t_string!(i18n, settings_tab_channels),
                 MeshcoreTab::Advanced => t_string!(i18n, mc_tab_advanced),
             };
@@ -1372,7 +1373,15 @@ fn Shortcuts() -> impl IntoView {
         };
         return view! {
             <Section title=t!(i18n, own_settings).into_any() class="own-shortcuts">
-                <div class="shortcuts pairs">{TABS.into_iter().map(button).collect_view()}</div>
+                <div class="shortcuts pairs">
+                    // In pairs: the Wi-Fi, which not every radio has, from
+                    // its settings only.
+                    {TABS
+                        .into_iter()
+                        .filter(|t| *t != MeshcoreTab::Wifi)
+                        .map(button)
+                        .collect_view()}
+                </div>
             </Section>
         }
         .into_any();

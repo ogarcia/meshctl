@@ -1080,6 +1080,51 @@ pub struct MeshcoreSettings {
     pub gps: Option<bool>,
 }
 
+/// A MeshCore radio's Wi-Fi, on firmware built with it (from 1.18.0, its
+/// console's commands): the network it joins, and then takes companions
+/// on, by TCP on port 5000. Changed, it is so once the radio starts again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MeshcoreWifi {
+    /// Whether it joins it, with a network to join.
+    pub enabled: bool,
+    /// The network: the one set, or the one it was built with; none if
+    /// neither.
+    #[cfg_attr(feature = "openapi", schema(example = "Casa"))]
+    pub ssid: Option<String>,
+    /// Whether it has joined it now.
+    pub connected: bool,
+    /// Its address there, when it has.
+    #[cfg_attr(feature = "openapi", schema(example = "192.168.1.50"))]
+    pub ip: Option<String>,
+}
+
+/// What changes of a MeshCore radio's Wi-Fi: each left out stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MeshcoreWifiChange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Up to 32 bytes. Empty, the network and its password are both
+    /// forgotten, and the one it was built with, if any, is joined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssid: Option<String>,
+    /// Up to 63 bytes; empty, none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    /// Whether it starts again then, for the change to be: its link drops
+    /// a moment, and for good if it was over the Wi-Fi changed.
+    #[serde(default)]
+    pub reboot: bool,
+}
+
+/// A MeshCore radio's Wi-Fi password, asked for on its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MeshcoreWifiPassword {
+    pub password: String,
+}
+
 /// The regions a MeshCore radio's repeaters and rooms said they repeat on,
 /// each as it last said; and whether it is asking them now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

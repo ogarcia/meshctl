@@ -13,8 +13,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
     Advert, ChannelOrder, Contact, Error, ErrorCode, MeshcoreChannelChange, MeshcoreChannelScope,
-    MeshcoreChannels, MeshcoreRegions, MeshcoreSettings, MeshcoreStatus, NewCommand, NewNodeLogin,
-    NodeLogin, NodeRoute, RadioId,
+    MeshcoreChannels, MeshcoreRegions, MeshcoreSettings, MeshcoreStatus, MeshcoreWifi,
+    MeshcoreWifiChange, MeshcoreWifiPassword, NewCommand, NewNodeLogin, NodeLogin, NodeRoute,
+    RadioId,
 };
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -23,6 +24,8 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(settings, change_settings))
         .routes(routes!(status))
+        .routes(routes!(wifi, change_wifi))
+        .routes(routes!(wifi_password))
         .routes(routes!(channels))
         .routes(routes!(reorder_channels))
         .routes(routes!(set_channel, remove_channel))
@@ -691,6 +694,97 @@ async fn change_settings(
 async fn status(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Response {
     match state.radios.meshcore_status(radio).await {
         Ok(status) => Json(status).into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// MeshCore Wi-Fi
+///
+/// A MeshCore radio's Wi-Fi, asked of its console now: the network it
+/// joins, and whether it has, and where. `null` on firmware with none, as
+/// it is built, or before 1.18.0. Only while it is connected.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/meshcore/wifi",
+    tag = "settings",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    responses(
+        (status = 200, description = "Its Wi-Fi, or `null`", body = Option<MeshcoreWifi>),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Not a MeshCore radio: `unsupported_kind`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn wifi(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Response {
+    match state.radios.meshcore_wifi(radio).await {
+        Ok(wifi) => Json(wifi).into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Change MeshCore Wi-Fi
+///
+/// Changes what is given of a MeshCore radio's Wi-Fi, and nothing else. The
+/// radio joins the network so changed only once it starts again, which
+/// `reboot` has it do then: its link drops a moment, and for good if it
+/// was over that Wi-Fi.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/meshcore/wifi",
+    tag = "settings",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    request_body = MeshcoreWifiChange,
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "A network or password it cannot keep: `invalid_settings`; not a MeshCore radio, or one with no Wi-Fi: `unsupported_kind`", body = Error),
+        (status = 502, description = "The radio would not: `radio_refused`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn change_wifi(
+    State(state): State<AppState>,
+    Path(radio): Path<RadioId>,
+    Json(change): Json<MeshcoreWifiChange>,
+) -> Response {
+    match state.radios.change_meshcore_wifi(radio, &change).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// MeshCore Wi-Fi password
+///
+/// The password of a MeshCore radio's Wi-Fi, asked of it on its own, as it
+/// is wanted to be shown.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/meshcore/wifi/password",
+    tag = "settings",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    responses(
+        (status = 200, description = "The password", body = MeshcoreWifiPassword),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or it has no Wi-Fi", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Not a MeshCore radio: `unsupported_kind`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn wifi_password(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Response {
+    match state.radios.meshcore_wifi_password(radio).await {
+        Ok(Some(password)) => Json(MeshcoreWifiPassword { password }).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(Error {
+                error: ErrorCode::NotFound,
+            }),
+        )
+            .into_response(),
         Err(failure) => refused(failure),
     }
 }

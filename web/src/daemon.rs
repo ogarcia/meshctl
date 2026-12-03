@@ -807,6 +807,31 @@ pub async fn set_meshcore_settings(
     answer(request.send().await).await.map(|_| ())
 }
 
+/// A MeshCore radio's Wi-Fi, asked of it now: none if it has none.
+pub async fn meshcore_wifi(radio: RadioId) -> Result<Option<meshctl_api::MeshcoreWifi>, Failure> {
+    get(&format!("/radios/{radio}/meshcore/wifi")).await
+}
+
+/// Changes a MeshCore radio's Wi-Fi: what is given of it.
+pub async fn set_meshcore_wifi(
+    radio: RadioId,
+    change: &meshctl_api::MeshcoreWifiChange,
+) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/meshcore/wifi"
+    ))))
+    .json(change)
+    .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
+/// A MeshCore radio's Wi-Fi password, asked for on its own.
+pub async fn meshcore_wifi_password(
+    radio: RadioId,
+) -> Result<meshctl_api::MeshcoreWifiPassword, Failure> {
+    get(&format!("/radios/{radio}/meshcore/wifi/password")).await
+}
+
 /// A MeshCore radio's figures, asked of it now.
 pub async fn meshcore_status(radio: RadioId) -> Result<meshctl_api::MeshcoreStatus, Failure> {
     get(&format!("/radios/{radio}/meshcore/status")).await

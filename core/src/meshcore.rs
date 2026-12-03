@@ -2040,23 +2040,7 @@ impl Mesh {
     /// answer, told as an [`Event::Console`] of its own node too.
     /// [`AdminError::Unsupported`] on firmware before 14, which has none.
     pub async fn meshcore_run(&self, command: &str) -> Result<String, AdminError> {
-        let session = self.meshcore_session()?;
-        let answer = session
-            .client
-            .ask_one(command::run_command(command), |r| {
-                matches!(r, Response::CliReply(_))
-            })
-            .await;
-        let text = match answer {
-            Ok(Response::CliReply(text)) => text,
-            Ok(Response::Error(1)) => return Err(AdminError::Unsupported),
-            Ok(Response::Error(code)) => {
-                return Err(AdminError::Refused(error_name(code).to_owned()));
-            }
-            Ok(_) => return Err(AdminError::Refused("UNEXPECTED".to_owned())),
-            Err("the radio did not answer") => return Err(AdminError::NoAnswer),
-            Err(_) => return Err(AdminError::NotConnected),
-        };
+        let text = self.meshcore_console(command).await?;
         let me = self.read(|state| state.local.as_ref().map(|l| l.num));
         if let Some(me) = me {
             let told = text.clone();
@@ -2069,6 +2053,61 @@ impl Mesh {
             });
         }
         Ok(text)
+    }
+
+    /// Runs a command on the radio's own console, as
+    /// [`Self::meshcore_run`], told to no one: what meshctl asks of it for
+    /// itself, secrets and all.
+    pub async fn meshcore_console(&self, command: &str) -> Result<String, AdminError> {
+        let session = self.meshcore_session()?;
+        let answer = session
+            .client
+            .ask_one(command::run_command(command), |r| {
+                matches!(r, Response::CliReply(_))
+            })
+            .await;
+        match answer {
+            Ok(Response::CliReply(text)) => Ok(text),
+            Ok(Response::Error(1)) => Err(AdminError::Unsupported),
+            Ok(Response::Error(code)) => Err(AdminError::Refused(error_name(code).to_owned())),
+            Ok(_) => Err(AdminError::Refused("UNEXPECTED".to_owned())),
+            Err("the radio did not answer") => Err(AdminError::NoAnswer),
+            Err(_) => Err(AdminError::NotConnected),
+        }
+    }
+
+    /// Changes some of the radio's own settings by its console, as
+    /// [`Self::meshcore_console`], one command after another, and has it
+    /// start again then if `reboot`: all in the settings' turn, so that no
+    /// other change goes in between, nor is cut short by its starting
+    /// again. A command it does not take, answering anything but `> `, as
+    /// its settings do, stops there, with what it said.
+    pub async fn meshcore_configure(
+        &self,
+        commands: &[String],
+        reboot: bool,
+    ) -> Result<(), AdminError> {
+        let session = self.meshcore_session()?;
+        let _changing = session.settings.lock().await;
+        for command in commands {
+            let reply = self.meshcore_console(command).await?;
+            if !reply.starts_with("> ") {
+                return Err(AdminError::Refused(reply));
+            }
+        }
+        if reboot {
+            // It says nothing, and is gone a moment, its link with it: a
+            // moment is waited, and whatever happens is as expected.
+            let _ = session
+                .client
+                .ask(
+                    command::run_command("reboot"),
+                    |_| false,
+                    Duration::from_secs(1),
+                )
+                .await;
+        }
+        Ok(())
     }
 
     /// Sends a command to the console of a node the radio logged in to as

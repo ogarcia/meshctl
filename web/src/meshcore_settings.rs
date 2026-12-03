@@ -24,15 +24,18 @@ pub enum MeshcoreTab {
     User,
     /// How it transmits.
     Radio,
+    /// Its Wi-Fi, saved on its own; on a radio with none, said so.
+    Wifi,
     /// Its channels, each saved on its own.
     Channels,
     /// The rest.
     Advanced,
 }
 
-pub const TABS: [MeshcoreTab; 4] = [
+pub const TABS: [MeshcoreTab; 5] = [
     MeshcoreTab::User,
     MeshcoreTab::Radio,
+    MeshcoreTab::Wifi,
     MeshcoreTab::Channels,
     MeshcoreTab::Advanced,
 ];
@@ -53,7 +56,7 @@ fn differs(tab: MeshcoreTab, a: &MeshcoreSettings, b: &MeshcoreSettings) -> bool
                 || a.repeat != b.repeat
                 || a.default_scope != b.default_scope
         }
-        MeshcoreTab::Channels => false,
+        MeshcoreTab::Wifi | MeshcoreTab::Channels => false,
         MeshcoreTab::Advanced => {
             a.manual_add_contacts != b.manual_add_contacts
                 || a.share_position != b.share_position
@@ -304,6 +307,7 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
             let label = move || match this {
                 MeshcoreTab::User => t_string!(i18n, settings_tab_user).to_string(),
                 MeshcoreTab::Radio => t_string!(i18n, mc_tab_radio).to_string(),
+                MeshcoreTab::Wifi => t_string!(i18n, mc_wifi).to_string(),
                 MeshcoreTab::Channels => t_string!(i18n, settings_tab_channels).to_string(),
                 MeshcoreTab::Advanced => t_string!(i18n, mc_tab_advanced).to_string(),
             };
@@ -347,6 +351,8 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
         match this {
             MeshcoreTab::User => view! { <UserTab draft /> {bar} }.into_any(),
             MeshcoreTab::Radio => view! { <RadioTab draft /> {bar} }.into_any(),
+            // Saved on its own, as its console takes it.
+            MeshcoreTab::Wifi => view! { <crate::meshcore_wifi::MeshcoreWifiTab /> }.into_any(),
             // Each channel saved on its own, as it is edited.
             MeshcoreTab::Channels => {
                 view! { <crate::meshcore_channels::MeshcoreChannelsTab /> }.into_any()
