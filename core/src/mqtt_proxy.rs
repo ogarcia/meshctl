@@ -19,7 +19,6 @@
 //! changes, as it is read again; and again a while after a failure.
 
 use crate::mesh::{Event, LinkState, MeshState, MqttProxy, MqttProxyState};
-use crate::mqtt;
 use crate::radio::Mesh;
 use meshctl_proto::meshtastic::{
     self as pb, MqttClientProxyMessage, ToRadio, config, module_config, mqtt_client_proxy_message,
@@ -28,11 +27,9 @@ use meshctl_proto::meshtastic::{
 use prost::Message;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
-use tokio::time::{Instant, timeout};
+use tokio::time::Instant;
 
 /// The broker the firmware uses unless told, its user and password, and
 /// its root.
@@ -50,7 +47,7 @@ const PORT_TLS: u16 = 8883;
 /// without a word from it.
 const KEEP_ALIVE: Duration = Duration::from_secs(60);
 
-/// How long reaching the broker may take, TLS and all.
+/// How long reaching the broker may take, TLS and all; and then its answer.
 const CONNECT_WAIT: Duration = Duration::from_secs(15);
 
 /// How many messages from the radio may wait to be published, while the
@@ -228,11 +225,19 @@ enum Happened {
     },
 }
 
+/// What the radio publishes, on its way to the broker.
+#[derive(Debug)]
+struct Outgoing {
+    topic: String,
+    payload: Vec<u8>,
+    retain: bool,
+}
+
 /// A link to the broker, made and kept by a task of its own: what to
-/// publish goes to it, already written, and what happens comes from it.
-/// Dropped, the task leaves the broker.
+/// publish goes to it, and what happens comes from it. Dropped, the task
+/// leaves the broker.
 struct Task {
-    out: mpsc::Sender<Vec<u8>>,
+    out: mpsc::Sender<Outgoing>,
     happened: mpsc::Receiver<Happened>,
 }
 
@@ -290,12 +295,12 @@ impl Linked {
 async fn link(
     broker: Broker,
     client: String,
-    mut outgoing: mpsc::Receiver<Vec<u8>>,
+    mut outgoing: mpsc::Receiver<Outgoing>,
     told: mpsc::Sender<Happened>,
 ) {
     let served = tokio::select! {
         biased;
-        served = serve(&broker, &client, &mut outgoing, &told) => served,
+        served = serve(&broker, client, &mut outgoing, &told) => served,
         () = told.closed() => return,
     };
     if let Err(error) = served {
@@ -304,107 +309,79 @@ async fn link(
 }
 
 /// How a link failed, telling a certificate not trusted apart.
-fn failed(error: &std::io::Error) -> Happened {
-    let untrusted = error
-        .get_ref()
-        .and_then(|e| e.downcast_ref::<rustls::Error>())
-        .is_some_and(|e| matches!(e, rustls::Error::InvalidCertificate(_)));
+fn failed(error: &lora_mqtt::Error) -> Happened {
+    let untrusted = match error {
+        lora_mqtt::Error::Io(error) => error
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<rustls::Error>())
+            .is_some_and(|e| matches!(e, rustls::Error::InvalidCertificate(_))),
+        _ => false,
+    };
     Happened::Failed {
         error: error.to_string(),
         untrusted,
     }
 }
 
-/// Reaches the broker, over TLS if set, and talks to it.
+/// Reaches the broker, over TLS if set, connects and subscribes, as the
+/// firmware does, in MQTT 3.1.1; then publishes what comes to publish and
+/// tells what comes from the broker, lora-mqtt keeping the link alive;
+/// until it fails, the broker says nothing for too long, or there is
+/// nothing more to publish, as the link is dropped.
 async fn serve(
     broker: &Broker,
-    client: &str,
-    outgoing: &mut mpsc::Receiver<Vec<u8>>,
+    client: String,
+    outgoing: &mut mpsc::Receiver<Outgoing>,
     told: &mpsc::Sender<Happened>,
-) -> std::io::Result<()> {
-    let late = || std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer");
-    let tcp = timeout(
-        CONNECT_WAIT,
-        TcpStream::connect((broker.host.as_str(), broker.port)),
-    )
-    .await
-    .map_err(|_| late())??;
-    if !broker.tls {
-        return talk(tcp, broker, client, outgoing, told).await;
+) -> Result<(), lora_mqtt::Error> {
+    let mut target = lora_mqtt::Broker::new(broker.host.as_str(), broker.port);
+    if broker.tls {
+        target = target.tls(tls_config(broker.checked));
     }
-    let name = rustls::pki_types::ServerName::try_from(broker.host.clone())
-        .map_err(std::io::Error::other)?;
-    let tls = tokio_rustls::TlsConnector::from(tls_config(broker.checked));
-    let stream = timeout(CONNECT_WAIT, tls.connect(name, tcp))
-        .await
-        .map_err(|_| late())??;
-    talk(stream, broker, client, outgoing, told).await
-}
-
-/// Connects and subscribes on a stream open to the broker, then publishes
-/// what comes to publish, tells what comes from the broker, and pings it;
-/// until either fails, the broker says nothing for too long, or there is
-/// nothing more to publish, as the link is dropped.
-async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
-    mut stream: S,
-    broker: &Broker,
-    client: &str,
-    outgoing: &mut mpsc::Receiver<Vec<u8>>,
-    told: &mpsc::Sender<Happened>,
-) -> std::io::Result<()> {
-    let login = mqtt::connect(client, &broker.username, &broker.password, KEEP_ALIVE);
-    mqtt::open(&mut stream, &login, &broker.topics).await?;
+    let mut options = lora_mqtt::Options::new(client);
+    options.version = lora_mqtt::Version::V311;
+    // None if empty, as the firmware logs in.
+    options.username = Some(broker.username.clone()).filter(|u| !u.is_empty());
+    options.password = Some(broker.password.clone()).filter(|p| !p.is_empty());
+    options.keep_alive = KEEP_ALIVE;
+    options.connect_timeout = CONNECT_WAIT;
+    let mut mqtt = lora_mqtt::connect(&target, &options).await?;
+    for topic in &broker.topics {
+        mqtt.subscribe(topic)?;
+    }
     if told.send(Happened::Connected).await.is_err() {
         return Ok(());
     }
-    let (mut reader, mut writer) = tokio::io::split(stream);
-    let (ack, mut acks) = mpsc::unbounded_channel();
-    let reading = async {
-        loop {
-            let (first, body) = timeout(KEEP_ALIVE * 3 / 2, mqtt::read(&mut reader))
-                .await
-                .map_err(|_| {
-                    std::io::Error::new(std::io::ErrorKind::TimedOut, "the broker said nothing")
-                })??;
-            let Some(publish) = mqtt::published(first, &body) else {
+    loop {
+        let event = tokio::select! {
+            out = outgoing.recv() => {
+                let Some(out) = out else { break };
+                if mqtt.publish(&out.topic, &out.payload, out.retain).is_err() {
+                    tracing::debug!(topic = %out.topic, "MQTT through meshctl: no topic MQTT takes, dropped");
+                }
                 continue;
-            };
-            if let Some(id) = publish.id {
-                let _ = ack.send(id);
             }
-            let message = Happened::Message {
-                topic: publish.topic,
-                retain: publish.retain,
-                payload: publish.payload.to_vec(),
-            };
-            if told.send(message).await.is_err() {
-                return Ok::<(), std::io::Error>(());
+            event = mqtt.next() => event?,
+        };
+        match event {
+            lora_mqtt::Event::Message(message) => {
+                let message = Happened::Message {
+                    topic: message.topic,
+                    retain: message.retain,
+                    payload: message.payload,
+                };
+                if told.send(message).await.is_err() {
+                    return Ok(());
+                }
             }
+            lora_mqtt::Event::Refused { topic, reason } => {
+                tracing::warn!(broker = %broker.name(), %topic, %reason, "MQTT through meshctl: not subscribed");
+            }
+            _ => {}
         }
-    };
-    let writing = async {
-        let mut ping = tokio::time::interval_at(Instant::now() + KEEP_ALIVE / 2, KEEP_ALIVE / 2);
-        loop {
-            let packet = tokio::select! {
-                packet = outgoing.recv() => match packet {
-                    Some(packet) => packet,
-                    None => {
-                        let _ = writer.write_all(&mqtt::DISCONNECT).await;
-                        let _ = writer.flush().await;
-                        return Ok::<(), std::io::Error>(());
-                    }
-                },
-                Some(id) = acks.recv() => mqtt::puback(id).to_vec(),
-                _ = ping.tick() => mqtt::PINGREQ.to_vec(),
-            };
-            writer.write_all(&packet).await?;
-            writer.flush().await?;
-        }
-    };
-    tokio::select! {
-        read = reading => read,
-        written = writing => written,
     }
+    mqtt.disconnect().await;
+    Ok(())
 }
 
 /// TLS as a browser has it: the server's certificate checked against the
@@ -628,9 +605,14 @@ fn publish(linked: Option<&Linked>, message: MqttClientProxyMessage) {
         Some(mqtt_client_proxy_message::PayloadVariant::Text(text)) => text.into_bytes(),
         None => return,
     };
-    let packet = mqtt::publish(&message.topic, &payload, message.retained);
-    if task.out.try_send(packet).is_err() {
-        tracing::debug!(topic = %message.topic, "MQTT through meshctl: dropped");
+    let out = Outgoing {
+        topic: message.topic,
+        payload,
+        retain: message.retained,
+    };
+    if let Err(error) = task.out.try_send(out) {
+        let out = error.into_inner();
+        tracing::debug!(topic = %out.topic, "MQTT through meshctl: dropped");
     }
 }
 

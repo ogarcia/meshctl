@@ -23,19 +23,17 @@
 //! same way it takes as if from the broker. Whether a client links it to
 //! the broker, and to which, and with TLS or not, is the client's.
 //!
-//! MQTT itself is meshctl's own, as little as it takes ([`mqtt`]).
+//! MQTT itself is lora-mqtt's, as meshctl's own link through a radio's
+//! client.
 
 use crate::radio::{BROADCAST, Event, Radio, me};
 use aes::cipher::{Array, BlockCipherEncrypt, KeyInit};
 use aes::{Aes128, Aes256};
-use meshctl_core::mqtt;
 use meshctl_proto::meshtastic::{self as pb, MeshPacket, config, module_config};
 use prost::Message;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
-use tokio::net::TcpStream;
 use tokio::sync::{broadcast, mpsc};
 
 /// The broker the firmware uses unless told, and its root.
@@ -50,7 +48,8 @@ const DEFAULT_KEY: [u8; 16] = [
 /// How often it looks at how it is set, to connect, or again, as it changes.
 const LOOK: Duration = Duration::from_secs(5);
 
-/// How often it tells the broker it is there, half its keep-alive.
+/// How long the broker may go without hearing from it: lora-mqtt pings
+/// it halfway.
 const KEEP_ALIVE: Duration = Duration::from_secs(60);
 
 /// How many packets it remembers, not to take one twice through two
@@ -497,7 +496,7 @@ pub async fn run(radio: Arc<Mutex<Radio>>, events: broadcast::Sender<Event>) {
 
 /// Its way to the broker: its own link, or its clients.
 enum Wire<'a> {
-    Direct(TcpStream),
+    Direct(Box<lora_mqtt::Client>),
     Client {
         events: broadcast::Sender<Event>,
         handed: &'a mut mpsc::UnboundedReceiver<(String, Vec<u8>)>,
@@ -505,14 +504,13 @@ enum Wire<'a> {
 }
 
 impl Wire<'_> {
-    /// Publishes, at QoS 0: itself, or handed to its clients.
-    async fn publish(&mut self, topic: &str, payload: &[u8]) -> std::io::Result<()> {
+    /// Publishes, at QoS 0: itself, as it next reads, or handed to its
+    /// clients.
+    fn publish(&mut self, topic: &str, payload: &[u8]) -> std::io::Result<()> {
         match self {
-            Self::Direct(stream) => {
-                stream
-                    .write_all(&mqtt::publish(topic, payload, false))
-                    .await
-            }
+            Self::Direct(client) => client
+                .publish(topic, payload, false)
+                .map_err(std::io::Error::other),
             Self::Client { events, .. } => {
                 let _ = events.send(Event::Proxied(pb::MqttClientProxyMessage {
                     topic: topic.to_owned(),
@@ -527,19 +525,18 @@ impl Wire<'_> {
     }
 
     /// The next message published to it: its topic and payload, or none for
-    /// what is not one.
+    /// what is not one. Its own link kept alive meanwhile; its clients
+    /// keep theirs.
     async fn next(&mut self) -> std::io::Result<Option<(String, Vec<u8>)>> {
         match self {
-            Self::Direct(stream) => {
-                let (first, body) = mqtt::read(stream).await?;
-                let Some(publish) = mqtt::published(first, &body) else {
-                    return Ok(None);
-                };
-                if let Some(id) = publish.id {
-                    stream.write_all(&mqtt::puback(id)).await?;
+            Self::Direct(client) => match client.next().await.map_err(std::io::Error::other)? {
+                lora_mqtt::Event::Message(message) => Ok(Some((message.topic, message.payload))),
+                lora_mqtt::Event::Refused { topic, reason } => {
+                    meshctl_fakes::say!("mqtt: not subscribed to {topic}: {reason}");
+                    Ok(None)
                 }
-                Ok(Some((publish.topic, publish.payload.to_vec())))
-            }
+                _ => Ok(None),
+            },
             Self::Client { handed, .. } => match handed.recv().await {
                 Some(handed) => Ok(Some(handed)),
                 None => std::future::pending().await,
@@ -547,18 +544,10 @@ impl Wire<'_> {
         }
     }
 
-    /// Tells the broker it is there; its clients do that for it.
-    async fn ping(&mut self) -> std::io::Result<()> {
-        match self {
-            Self::Direct(stream) => stream.write_all(&mqtt::PINGREQ).await,
-            Self::Client { .. } => Ok(()),
-        }
-    }
-
     /// Leaves the broker, as it is set otherwise.
-    async fn leave(&mut self) {
-        if let Self::Direct(stream) = self {
-            let _ = stream.write_all(&mqtt::DISCONNECT).await;
+    async fn leave(self) {
+        if let Self::Direct(client) = self {
+            client.disconnect().await;
         }
     }
 
@@ -570,22 +559,27 @@ impl Wire<'_> {
     }
 }
 
-/// Its own link to its broker, connected and subscribed.
-async fn direct(wanted: &Wanted) -> std::io::Result<TcpStream> {
-    let timeout = || std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer");
-    let mut stream = tokio::time::timeout(
-        Duration::from_secs(10),
-        TcpStream::connect((wanted.host.as_str(), wanted.port)),
-    )
-    .await
-    .map_err(|_| timeout())??;
+/// Its own link to its broker, connected and subscribed, in MQTT 3.1.1 as
+/// the firmware's.
+async fn direct(wanted: &Wanted) -> std::io::Result<Box<lora_mqtt::Client>> {
     let client = format!(
         "meshctl-fake-{:08x}",
         meshctl_fakes::random(u64::from(u32::MAX))
     );
-    let login = mqtt::connect(&client, &wanted.username, &wanted.password, KEEP_ALIVE);
-    mqtt::open(&mut stream, &login, &wanted.topics()).await?;
-    Ok(stream)
+    let mut options = lora_mqtt::Options::new(client);
+    options.version = lora_mqtt::Version::V311;
+    options.username = Some(wanted.username.clone()).filter(|u| !u.is_empty());
+    options.password = Some(wanted.password.clone()).filter(|p| !p.is_empty());
+    options.keep_alive = KEEP_ALIVE;
+    options.connect_timeout = Duration::from_secs(10);
+    let broker = lora_mqtt::Broker::new(wanted.host.as_str(), wanted.port);
+    let mut client = lora_mqtt::connect(&broker, &options)
+        .await
+        .map_err(std::io::Error::other)?;
+    for topic in wanted.topics() {
+        client.subscribe(&topic).map_err(std::io::Error::other)?;
+    }
+    Ok(Box::new(client))
 }
 
 /// Linked to its broker, reading it, until how it is set changes; an error
@@ -630,7 +624,6 @@ async fn serve(
     meshctl_fakes::say!("mqtt {linked}: connected, {}", goes(0, 0, 0));
     state(radio, goes(0, 0, 0));
     let mut seen: VecDeque<(u32, u32)> = VecDeque::with_capacity(SEEN);
-    let mut ping = tokio::time::interval(KEEP_ALIVE / 2);
     let mut look = tokio::time::interval(LOOK);
     let (mut heard, mut taken_in, mut sent_out) = (0u64, 0u64, 0u64);
     loop {
@@ -646,7 +639,7 @@ async fn serve(
                 };
                 for (topic, port, sent, envelope) in out {
                     let payload = envelope.encode_to_vec();
-                    wire.publish(&topic, &payload).await?;
+                    wire.publish(&topic, &payload)?;
                     sent_out += 1;
                     let port = pb::PortNum::try_from(port).map_or("UNKNOWN_APP", |p| p.as_str_name());
                     meshctl_fakes::tell!(
@@ -679,18 +672,18 @@ async fn serve(
                 taken_in += 1;
                 let _ = events.send(Event::Heard(packet));
             }
-            _ = ping.tick() => wire.ping().await?,
             _ = look.tick() => {
                 let now = wanted_now(radio);
                 state(radio, goes(taken_in, heard, sent_out));
                 if now.as_ref() != Some(wanted) {
                     meshctl_fakes::say!("mqtt {linked}: set otherwise, left");
-                    wire.leave().await;
-                    return Ok(());
+                    break;
                 }
             }
         }
     }
+    wire.leave().await;
+    Ok(())
 }
 
 fn wanted_now(radio: &Mutex<Radio>) -> Option<Wanted> {

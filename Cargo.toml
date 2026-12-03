@@ -32,6 +32,9 @@ repository = "https://github.com/ogarcia/meshctl"
 # Only what more than one crate needs. Everything else belongs to whichever
 # crate actually uses it.
 [workspace.dependencies]
+# MQTT, a radio's through meshctl and the fake's own: TLS, rustls's, only
+# where wanted.
+lora-mqtt = { version = "0.1", default-features = false }
 meshctl-api = { path = "api" }
 meshctl-core = { path = "core" }
 meshctl-locales = { path = "locales" }
