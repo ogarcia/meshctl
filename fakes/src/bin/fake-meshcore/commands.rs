@@ -90,7 +90,8 @@ pub fn answer(
             let tag: [u8; 4] = u32::try_from(random(u64::from(u32::MAX)))
                 .unwrap_or(1)
                 .to_le_bytes();
-            let mut sent = vec![0x06, 0];
+            // Flooded with no path known to it, as the firmware says.
+            let mut sent = vec![0x06, u8::from(to.flood())];
             sent.extend(tag);
             sent.extend(8_000u32.to_le_bytes());
             // Kept in its conversation: delivered to one that answers, as
