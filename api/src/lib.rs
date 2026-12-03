@@ -1146,16 +1146,15 @@ pub struct LogLine {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RadioLogState {
-    /// It is not asked for.
+    /// It is not asked for; or it was, and something set the radio
+    /// otherwise since: to send it elsewhere by syslog, or its debug logs
+    /// off. meshctl then forgets it was asked, a while later.
     Off,
     /// The radio is set to send it here, and has sent nothing for a while:
     /// it may still be starting again.
     Waiting,
     /// It comes.
     Receiving,
-    /// The radio was set to send it here, and something set it otherwise
-    /// since: to send it elsewhere by syslog, or its debug logs off.
-    Elsewhere,
 }
 
 /// How a Meshtastic radio sends meshctl its log, as meshctl reaches it.

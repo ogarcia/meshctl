@@ -16,6 +16,9 @@
 //!
 //! On its link, its `security.debug_log_api_enabled` turns them on, as it
 //! was kept, and put back as it was.
+//!
+//! A radio set otherwise since, to send it elsewhere or its debug logs off,
+//! is said to be off at once, and forgotten a while later, left as it is.
 
 use crate::radios::{Change, Radios, SettingsFailure, Whose};
 use crate::store::KeptLog;
@@ -41,6 +44,14 @@ const KEPT: usize = 5_000;
 /// How long a radio may say nothing before it is no longer said to be
 /// sending: as long as it takes to start again, and then some.
 const QUIET: Duration = Duration::from_secs(5 * 60);
+
+/// How long a radio taken may be set to send its log elsewhere, or its
+/// debug logs off, before meshctl forgets it was taken: longer than its
+/// settings take to come in full as it starts again.
+const ASTRAY: Duration = Duration::from_secs(2 * 60);
+
+/// How often the radios taken are looked at for that.
+const SWEEP: Duration = Duration::from_secs(30);
 
 /// The longest datagram taken: the firmware's lines are far shorter.
 const DATAGRAM: usize = 4_096;
@@ -73,8 +84,8 @@ impl Default for Settings {
 #[derive(Default)]
 pub struct Logs {
     settings: Mutex<Settings>,
-    /// Where it listens, once it does.
-    socket: tokio::sync::Mutex<Option<Arc<UdpSocket>>>,
+    /// Where it listens, while it does, and what does.
+    socket: tokio::sync::Mutex<Option<(Arc<UdpSocket>, tokio::task::AbortHandle)>>,
     taken: Mutex<HashMap<RadioId, Taken>>,
 }
 
@@ -91,6 +102,8 @@ struct Taken {
     lines: VecDeque<LogLine>,
     /// When it last said something.
     last: Option<Instant>,
+    /// Since when it is set to send it elsewhere, or its debug logs off.
+    astray: Option<Instant>,
 }
 
 impl Logs {
@@ -252,7 +265,65 @@ impl Radios {
         if by_syslog && let Err(why) = self.listen_for_logs().await {
             tracing::warn!(%why, "cannot take the radios' logs");
         }
+        let radios = self.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(SWEEP);
+            loop {
+                tokio::select! {
+                    _ = every.tick() => radios.sweep_logs().await,
+                    () = radios.stopped() => return,
+                }
+            }
+        });
         Ok(())
+    }
+
+    /// Forgets the logs of the radios set otherwise for a while: to send it
+    /// elsewhere, or their debug logs off. Each is left as it is.
+    async fn sweep_logs(&self) {
+        let taken: Vec<(RadioId, bool)> = self
+            .logs
+            .taken()
+            .iter()
+            .map(|(radio, taken)| (*radio, taken.syslog))
+            .collect();
+        for (radio, syslog) in taken {
+            let astray = self.log_astray(radio, syslog).await;
+            let forget = {
+                let mut taken = self.logs.taken();
+                let Some(taken) = taken.get_mut(&radio) else {
+                    continue;
+                };
+                match astray {
+                    Some(true) => taken.astray.get_or_insert_with(Instant::now).elapsed() >= ASTRAY,
+                    Some(false) => {
+                        taken.astray = None;
+                        false
+                    }
+                    // Not connected: as it was.
+                    None => false,
+                }
+            };
+            if forget && self.forget_log(radio).await.is_ok() {
+                tracing::info!(radio, "radio set otherwise: its log no longer taken");
+            }
+        }
+    }
+
+    /// Whether a radio taken is set otherwise since: to send its log
+    /// elsewhere by syslog, or its debug logs off. None if not connected,
+    /// its settings not known.
+    async fn log_astray(&self, radio: RadioId, syslog: bool) -> Option<bool> {
+        if self.link(radio) != meshctl_api::LinkState::Ready {
+            return None;
+        }
+        let mesh = self.mesh(radio)?;
+        if !syslog {
+            return Some(!mesh.read(|state| debug_logs(&state.settings)));
+        }
+        let ours = self.log_address(radio).await?;
+        let sends_to = mesh.read(|state| rsyslog_server(&state.settings));
+        Some(sends_to.as_deref() != Some(ours.as_str()))
     }
 
     /// Listens for logs, if it does not yet.
@@ -267,23 +338,36 @@ impl Radios {
             .map_err(|err| format!("cannot listen on UDP port {port}: {err}"))?;
         let bound = Arc::new(bound);
         tracing::info!(port, "taking the radios' logs by syslog");
-        *socket = Some(Arc::clone(&bound));
         let radios = self.clone();
-        tokio::spawn(async move {
+        let listening = Arc::clone(&bound);
+        let task = tokio::spawn(async move {
             let mut buffer = vec![0u8; DATAGRAM];
             loop {
                 let (size, from) = tokio::select! {
-                    got = bound.recv_from(&mut buffer) => match got {
+                    got = listening.recv_from(&mut buffer) => match got {
                         Ok(got) => got,
                         // As when what it sent somewhere was refused.
                         Err(_) => continue,
                     },
                     () = radios.stopped() => return,
                 };
-                radios.log_heard(&bound, &buffer[..size], from).await;
+                radios.log_heard(&listening, &buffer[..size], from).await;
             }
         });
+        *socket = Some((bound, task.abort_handle()));
         Ok(())
+    }
+
+    /// Stops listening for logs, if no radio sends meshctl its by syslog.
+    async fn stop_listening_unless_taken(&self) {
+        let mut socket = self.logs.socket.lock().await;
+        if self.logs.taken().values().any(|taken| taken.syslog) {
+            return;
+        }
+        if let Some((_, task)) = socket.take() {
+            task.abort();
+            tracing::info!("no longer taking the radios' logs by syslog");
+        }
     }
 
     /// A line come by syslog, kept as the radio's that sent it, if it is one
@@ -470,14 +554,15 @@ impl Radios {
             } else {
                 !debug
             };
+        // Set otherwise since: off, as it will be once forgotten.
         let state = match &kept {
             None => RadioLogState::Off,
-            Some(_) if elsewhere => RadioLogState::Elsewhere,
+            Some(_) if elsewhere => RadioLogState::Off,
             Some(_) if last.is_some_and(|last| last.elapsed() < QUIET) => RadioLogState::Receiving,
             Some(_) => RadioLogState::Waiting,
         };
         let before = kept
-            .filter(|kept| kept.way == SYSLOG && !kept.before.is_empty())
+            .filter(|kept| !elsewhere && kept.way == SYSLOG && !kept.before.is_empty())
             .map(|kept| kept.before);
         Ok(RadioLog {
             state,
@@ -634,6 +719,7 @@ impl Radios {
             String::new()
         };
         taken.relay = None;
+        taken.astray = None;
         Ok(())
     }
 
@@ -652,6 +738,7 @@ impl Radios {
             .await
             .map_err(SettingsFailure::Failed)?;
         self.logs.taken().remove(&radio);
+        self.stop_listening_unless_taken().await;
         Ok(())
     }
 
