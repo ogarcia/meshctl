@@ -452,7 +452,7 @@
   "ask_local_stats": "Estadísticas",
   "ask_neighbors": "Vecinos",
   "ask_traceroute": "Traceroute",
-  "ask_login_no_answer": "No se ha pedido: antes hay que entrar en el nodo y no dejó entrar sin contraseña. Puede que esté lejos o que tenga contraseña de invitado; si la sabes, escríbela en «Acceso».",
+  "ask_login_no_answer": "No se ha pedido: antes hay que entrar en el nodo y no respondió al intento sin contraseña. Puede que esté lejos, que se perdiera la respuesta o que tenga contraseña de invitado; si la sabes, escríbela en «Acceso».",
   "ask_login_refused": "No se ha pedido: el nodo no dejó entrar sin contraseña.",
   "ask_too_soon": "Eso sigue esperando respuesta, o la radio envió algo parecido hace muy poco.",
   "ask_invalid_channel": "La radio no usa ese canal.",

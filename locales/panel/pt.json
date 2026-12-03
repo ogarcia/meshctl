@@ -452,7 +452,7 @@
   "ask_local_stats": "Estatísticas",
   "ask_neighbors": "Vizinhos",
   "ask_traceroute": "Traceroute",
-  "ask_login_no_answer": "Não foi pedido: primeiro é preciso entrar no nó, e ele não deixou entrar sem palavra-passe. Pode estar longe ou ter palavra-passe de convidado; se a souber, escreva-a em «Acesso».",
+  "ask_login_no_answer": "Não foi pedido: primeiro é preciso entrar no nó, e ele não respondeu à tentativa sem palavra-passe. Pode estar longe, a resposta pode ter-se perdido ou pode ter palavra-passe de convidado; se a souber, escreva-a em «Acesso».",
   "ask_login_refused": "Não foi pedido: o nó não deixou entrar sem palavra-passe.",
   "ask_too_soon": "Isso ainda está à espera de resposta, ou o rádio enviou algo semelhante há muito pouco.",
   "ask_invalid_channel": "O rádio não usa esse canal.",

@@ -452,7 +452,7 @@
   "ask_local_stats": "Estatísticas",
   "ask_neighbors": "Veciños",
   "ask_traceroute": "Traceroute",
-  "ask_login_no_answer": "Non se pediu: antes hai que entrar no nodo e non deixou entrar sen contrasinal. Pode que estea lonxe ou que teña contrasinal de convidado; se o sabes, escríbeo en «Acceso».",
+  "ask_login_no_answer": "Non se pediu: antes hai que entrar no nodo e non respondeu ao intento sen contrasinal. Pode que estea lonxe, que se perdese a resposta ou que teña contrasinal de convidado; se o sabes, escríbeo en «Acceso».",
   "ask_login_refused": "Non se pediu: o nodo non deixou entrar sen contrasinal.",
   "ask_too_soon": "Iso segue agardando resposta, ou a radio enviou algo parecido hai moi pouco.",
   "ask_invalid_channel": "A radio non usa esa canle.",
