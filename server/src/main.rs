@@ -30,6 +30,17 @@ struct Cli {
     /// authentication in front, or give it one.
     #[arg(long, env = "MESHCTL_TOKEN", hide_env_values = true)]
     token: Option<String>,
+
+    /// The UDP port to take radios' logs on, by syslog, on every address:
+    /// only while some radio is asked from the panel to send it its log.
+    #[arg(long, env = "MESHCTL_SYSLOG_PORT", default_value_t = meshctld::DEFAULT_SYSLOG_PORT)]
+    syslog_port: u16,
+
+    /// The address radios are told to send their log to, if not the one
+    /// meshctl finds on its way to each: behind a container's or a
+    /// router's NAT, the one they reach it at.
+    #[arg(long, env = "MESHCTL_SYSLOG_HOST")]
+    syslog_host: Option<String>,
 }
 
 #[tokio::main]
@@ -44,6 +55,10 @@ async fn main() -> Result<()> {
         listen: cli.listen,
         token: cli.token,
         host: None,
+        syslog: meshctld::SyslogSettings {
+            port: cli.syslog_port,
+            host: cli.syslog_host,
+        },
     };
     meshctld::run_until(config, shutdown()).await
 }

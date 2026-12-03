@@ -3273,6 +3273,35 @@
         min-width: 0;
         margin: 0 auto;
       }
+      /* A radio's own log: its state, then its lines, as a terminal has
+         them, the newest at the bottom. */
+      .radio-log { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+      .radio-log .log-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+      .radio-log code { font-family: var(--mc-mono); font-size: 12px; overflow-wrap: anywhere; }
+      .log-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .log-tools select { min-height: 36px; }
+      .log-tools input { flex: 1; min-width: 160px; min-height: 36px; }
+      .log-tools button.on { border-color: var(--mc-primary); }
+      .log-lines {
+        height: min(60vh, 560px);
+        overflow-y: auto;
+        padding: 8px 10px;
+        border: 1px solid var(--mc-border);
+        border-radius: 8px;
+        background: var(--mc-page);
+        font-family: var(--mc-mono);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .log-line { display: grid; grid-template-columns: max-content 7ch 12ch minmax(0, 1fr); gap: 10px; }
+      .log-line .log-when, .log-line .log-source { color: var(--mc-muted); }
+      .log-line .log-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .log-line .log-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .log-line .log-level { font-weight: 600; }
+      .log-line.debug .log-level, .log-line.debug .log-text { color: var(--mc-muted); }
+      .log-line.warning .log-level { color: var(--mc-warn); }
+      .log-line.error .log-level, .log-line.critical .log-level { color: var(--mc-danger); }
+      .log-empty { margin: 0; }
       .packet-tools {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);

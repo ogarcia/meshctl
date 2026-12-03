@@ -22,6 +22,8 @@ mod sections;
 mod sending;
 mod settings;
 mod store;
+mod syslog;
+pub use syslog::{DEFAULT_PORT as DEFAULT_SYSLOG_PORT, Settings as SyslogSettings};
 mod waypoints;
 mod web;
 
@@ -109,6 +111,8 @@ pub struct Config {
     pub token: Option<String>,
     /// The app it runs within, if one asks to be told what it lets be set.
     pub host: Option<std::sync::Arc<dyn Host>>,
+    /// Where it takes the logs of the radios asked to send it theirs.
+    pub syslog: SyslogSettings,
 }
 
 impl std::fmt::Debug for Config {
@@ -118,6 +122,7 @@ impl std::fmt::Debug for Config {
             .field("listen", &self.listen)
             .field("token", &self.token.as_ref().map(|_| "…"))
             .field("host", &self.host.is_some())
+            .field("syslog", &self.syslog)
             .finish()
     }
 }
@@ -150,6 +155,7 @@ pub async fn run_until(
     if let Some(host) = config.host {
         radios.set_host(host).await;
     }
+    radios.take_logs(config.syslog).await?;
     match radios.list().await?.len() {
         0 => info!("no radios yet: add one from the panel"),
         n => info!(radios = n, "radios loaded"),

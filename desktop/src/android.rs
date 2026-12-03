@@ -631,6 +631,7 @@ pub extern "system" fn Java_me_ogarcia_meshctl_ListeningService_runDaemon<'local
         listen: SocketAddr::from((Ipv4Addr::LOCALHOST, port())),
         token: None,
         host,
+        syslog: Default::default(),
     };
     let (stop, stopped) = oneshot::channel::<()>();
     if let Ok(mut kept) = STOP.lock() {

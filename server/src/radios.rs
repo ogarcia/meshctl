@@ -115,6 +115,8 @@ pub enum Change {
     Cleaned(meshctl_api::Cleaned),
     /// How long what meshctl keeps is kept changed.
     Retention(meshctl_api::Retention),
+    /// A line of a Meshtastic radio's own log, as it came by syslog.
+    RadioLog(RadioId, meshctl_api::LogLine),
     /// Events of a radio were lost on their way here.
     Lagged,
 }
@@ -1253,6 +1255,8 @@ pub struct Radios {
     told_position: Arc<Mutex<HashMap<RadioId, Told>>>,
     /// Each radio's line of messages to send, one after another.
     lines: Arc<crate::sending::Lines>,
+    /// The radios that send meshctl their log, and what each said.
+    pub(crate) logs: Arc<crate::syslog::Logs>,
     changes: broadcast::Sender<Change>,
     stopped: watch::Sender<bool>,
 }
@@ -1277,6 +1281,7 @@ impl Radios {
             device_position: Arc::default(),
             told_position: Arc::default(),
             lines: Arc::default(),
+            logs: Arc::default(),
             changes: broadcast::channel(EVENT_BACKLOG).0,
             stopped: watch::channel(false).0,
         };
@@ -3050,7 +3055,7 @@ impl Radios {
 
     /// A radio whose settings can be read and changed now: there is such a
     /// radio, meshctl knows its settings, and it is connected.
-    fn configurable(&self, id: RadioId) -> Result<Mesh, SettingsFailure> {
+    pub(crate) fn configurable(&self, id: RadioId) -> Result<Mesh, SettingsFailure> {
         let mesh = self.mesh(id).ok_or(SettingsFailure::NoSuchRadio)?;
         if self.protocol(id) != Some(Protocol::Meshtastic) {
             return Err(SettingsFailure::Unsupported);

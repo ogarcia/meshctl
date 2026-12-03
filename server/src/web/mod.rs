@@ -25,6 +25,7 @@ mod messages;
 mod node_settings;
 mod packets;
 mod preferences;
+mod radio_log;
 mod radios;
 mod requests;
 mod secrets;
@@ -201,6 +202,7 @@ pub fn router(state: AppState) -> Router {
     // browser cannot put a header on a WebSocket.
     let guarded = api::router()
         .merge(radios::router())
+        .merge(radio_log::router())
         .merge(devices::router())
         .merge(messages::router())
         .merge(links::router())

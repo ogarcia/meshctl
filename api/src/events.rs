@@ -168,6 +168,12 @@ pub enum ServerMessage {
         level: String,
         reply_id: Option<u32>,
     },
+    /// A line of a Meshtastic radio's own log, as it comes, if meshctl takes
+    /// it.
+    RadioLog {
+        radio: RadioId,
+        line: crate::LogLine,
+    },
     /// What the console of a MeshCore node answered a radio logged in to it as
     /// its admin, as each comes: when, by the radio's clock in seconds.
     Console {

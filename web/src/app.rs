@@ -327,6 +327,9 @@ pub struct Live {
     /// What was said with the consoles of nodes the radios are logged in to
     /// as their admin, since the page opened: each radio's, each node's.
     pub console: RwSignal<Vec<ConsoleLine>>,
+    /// The lines of the log of the radio whose log is open, numbered as
+    /// they came: none, while none is.
+    pub radio_log: RwSignal<crate::radio_log::Feed>,
 }
 
 impl Live {
@@ -413,6 +416,7 @@ impl Live {
             now: RwSignal::new(now()),
             room: RwSignal::new(None),
             console: RwSignal::new(Vec::new()),
+            radio_log: RwSignal::new((None, Vec::new())),
         }
     }
 
@@ -1639,6 +1643,19 @@ impl Live {
                 }
                 ServerMessage::ContactsFull { radio } => {
                     crate::waypoints::tell_full(self, radio);
+                    Ok(())
+                }
+                ServerMessage::RadioLog { radio, line } => {
+                    self.radio_log.update(|(open, lines)| {
+                        if *open == Some(radio) {
+                            let n = lines.last().map_or(0, |(n, _)| n + 1);
+                            lines.push((n, line));
+                            if lines.len() > crate::radio_log::SHOWN {
+                                let over = lines.len() - crate::radio_log::SHOWN;
+                                lines.drain(..over);
+                            }
+                        }
+                    });
                     Ok(())
                 }
                 ServerMessage::RadioNotice {

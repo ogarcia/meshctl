@@ -1125,6 +1125,69 @@ pub struct MeshcoreWifiPassword {
     pub password: String,
 }
 
+/// A line of a Meshtastic radio's own log, as it sent it by syslog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LogLine {
+    /// When it came, in seconds since the epoch: the radio sends no time of
+    /// its own, only how long it has been on.
+    pub at: i64,
+    /// As a log record's: `CRITICAL`, `ERROR`, `WARNING`, `INFO` or `DEBUG`.
+    pub level: String,
+    /// The part of the firmware that said it, its thread: `Router`,
+    /// `Power`…
+    pub source: String,
+    /// What it said, in its firmware's own words, in English.
+    pub text: String,
+}
+
+/// How a Meshtastic radio's log reaches meshctl.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RadioLogState {
+    /// It is not asked for.
+    Off,
+    /// The radio is set to send it here, and has sent nothing for a while:
+    /// it may still be starting again.
+    Waiting,
+    /// It comes.
+    Receiving,
+    /// The radio was set to send it here, and something set it to send it
+    /// elsewhere since.
+    Elsewhere,
+}
+
+/// A Meshtastic radio's log, as meshctl takes it by syslog, and where the
+/// radio sends it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RadioLog {
+    pub state: RadioLogState,
+    /// Whether the radio can send it: only by Wi-Fi or Ethernet.
+    pub networked: bool,
+    /// Where the radio sends it now, as its settings say: none if nowhere,
+    /// or if they are not known, the radio not connected.
+    pub sends_to: Option<String>,
+    /// Where meshctl has the radio send it, `host:port`: this daemon, as the
+    /// radio reaches it. None if that is not known.
+    pub ours: Option<String>,
+    /// Where the radio sent it before meshctl took it, which meshctl passes
+    /// it on to, and puts back once no longer asked to take it. None if
+    /// nowhere, or if not taken.
+    pub before: Option<String>,
+    /// What it said, the oldest first: those kept, in memory only.
+    pub lines: Vec<LogLine>,
+}
+
+/// Whether meshctl is to take a Meshtastic radio's log: the radio is set to
+/// send it here, or as it was before, and starts again either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RadioLogChange {
+    pub enabled: bool,
+}
+
 /// The regions a MeshCore radio's repeaters and rooms said they repeat on,
 /// each as it last said; and whether it is asking them now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

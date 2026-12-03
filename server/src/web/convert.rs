@@ -154,6 +154,7 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
         }
         Change::Cleaned(cleaned) => ServerMessage::Cleaned { cleaned },
         Change::Retention(retention) => ServerMessage::Retention { retention },
+        Change::RadioLog(radio, line) => ServerMessage::RadioLog { radio, line },
         Change::ConversationMuted { radio, peer, muted } => {
             ServerMessage::ConversationMuted { radio, peer, muted }
         }

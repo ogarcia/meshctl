@@ -274,6 +274,20 @@ location / {
 
 meshctl warns at startup when it listens beyond this machine without a token.
 
+### A radio's log
+
+A Meshtastic radio on Wi-Fi or Ethernet can send its own log, what its
+firmware tells of what it does, by syslog: turned on from its settings
+(Device, Log), meshctl sets the radio's syslog server to itself, and listens
+on UDP port `5514` (`MESHCTL_SYSLOG_PORT`) on every address, only while
+some radio sends it its log. A radio takes only one syslog server: the one
+it had, meshctl keeps, passes on to it whatever comes, and puts back once
+turned off.
+
+meshctl tells the radio the address of its own on the way to it. Behind a
+container's or a router's NAT, that is not the one the radio reaches: give
+that one in `MESHCTL_SYSLOG_HOST`, and publish the port, `-p 5514:5514/udp`.
+
 ## Using it
 
 The [guide](https://meshctl.ogarcia.me/guide.html) tells what the panel does

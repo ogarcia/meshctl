@@ -812,6 +812,21 @@ pub async fn meshcore_wifi(radio: RadioId) -> Result<Option<meshctl_api::Meshcor
     get(&format!("/radios/{radio}/meshcore/wifi")).await
 }
 
+/// A Meshtastic radio's log, as meshctl takes it, and where the radio
+/// sends it.
+pub async fn radio_log(radio: RadioId) -> Result<meshctl_api::RadioLog, Failure> {
+    get(&format!("/radios/{radio}/log")).await
+}
+
+/// Has a Meshtastic radio send meshctl its log, or puts back where it sent
+/// it before.
+pub async fn set_radio_log(radio: RadioId, enabled: bool) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!("/radios/{radio}/log"))))
+        .json(&meshctl_api::RadioLogChange { enabled })
+        .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// Changes a MeshCore radio's Wi-Fi: what is given of it.
 pub async fn set_meshcore_wifi(
     radio: RadioId,

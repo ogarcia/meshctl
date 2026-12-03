@@ -247,6 +247,7 @@ pub fn run() {
                     listen: SocketAddr::from((HOST, port)),
                     token: None,
                     host,
+                    syslog: Default::default(),
                 };
                 let (stopping, stopped) = oneshot::channel::<()>();
                 let task = tauri::async_runtime::spawn(async move {

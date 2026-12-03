@@ -27,6 +27,7 @@ pub use auto_replies::Keeping;
 mod link_previews;
 pub use link_previews::Kept as KeptPreview;
 mod meshcore_packets;
+mod radio_log;
 pub use meshcore_packets::NewMeshcoreCopy;
 mod notifications;
 mod requests;

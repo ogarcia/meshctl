@@ -47,6 +47,8 @@ pub(crate) const ACTIONS: &str = "actions";
 /// A node's own list of nodes, administered over the mesh: not the radio's,
 /// which its nodes' pages have.
 pub(crate) const NODES: &str = "nodes";
+/// The radio's own log, as meshctl takes it: only the radio's, by syslog.
+pub(crate) const LOG: &str = "log";
 
 /// How saving each section went, by its id, kept by the tab.
 #[derive(Debug, Clone, Copy)]
@@ -192,6 +194,10 @@ pub fn SectionsTab(
     let security = move || !module && picked.get().as_deref() == Some(SECURITY);
     // And what it can be told to do.
     let actions = move || !module && picked.get().as_deref() == Some(ACTIONS);
+    // And, of the radio's own, its log.
+    let log = move || {
+        !module && crate::settings::node_of().is_none() && picked.get().as_deref() == Some(LOG)
+    };
     // And, of a node administered over the mesh, its own list of nodes.
     let nodes = move || {
         !module && crate::settings::node_of().is_some() && picked.get().as_deref() == Some(NODES)
@@ -199,7 +205,7 @@ pub fn SectionsTab(
     // The one picked, or else the first.
     let current = Memo::new(move |_| {
         let picked = picked.get();
-        if matches!(picked.as_deref(), Some(SECURITY | ACTIONS | NODES)) {
+        if matches!(picked.as_deref(), Some(SECURITY | ACTIONS | NODES | LOG)) {
             return None;
         }
         list.with(|l| {
@@ -357,6 +363,19 @@ pub fn SectionsTab(
                         </span>
                         <span class="edited gone">"✎"</span>
                     </button>
+                    {crate::settings::node_of().is_none().then(|| view! {
+                        <button
+                            type="button"
+                            class:on=log
+                            on:click=move |_| picked.set(Some(LOG.to_owned()))
+                        >
+                            <span class="state none"></span>
+                            <span class="label">
+                                {move || names::section(i18n.get_locale(), "log")}
+                            </span>
+                            <span class="edited gone">"✎"</span>
+                        </button>
+                    })}
                 })}
             </nav>
             // Drawn anew for each section, and as the radio tells it anew,
@@ -374,6 +393,7 @@ pub fn SectionsTab(
                 {move || security().then(|| view! { <crate::admin_keys::AdminKeysPanel /> })}
                 {move || nodes().then(|| view! { <crate::remote_nodes::RemoteNodesPanel /> })}
                 {move || actions().then(|| view! { <crate::node_actions::ActionsPanel /> })}
+                {move || log().then(|| view! { <crate::radio_log::RadioLogPanel /> })}
             </div>
         </div>
     }
