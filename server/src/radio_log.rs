@@ -15,7 +15,8 @@
 //! not connect to. By where it comes from only when that says nothing.
 //!
 //! On its link, its `security.debug_log_api_enabled` turns them on, as it
-//! was kept, and put back as it was.
+//! was kept, and put back as it was: by cable, on its stream; by Bluetooth,
+//! on a characteristic of its own, which the app passes on as the rest.
 //!
 //! A radio set otherwise since, to send it elsewhere or its debug logs off,
 //! is said to be off at once, and forgotten a while later, left as it is.
@@ -503,13 +504,16 @@ impl Radios {
 
     /// How a radio sends its log, as kept, or as it would.
     async fn log_way(&self, radio: RadioId, kept: Option<&KeptLog>) -> RadioLogWay {
+        let by_address = match self.store.radio(radio).await {
+            Ok(Some(record)) => way_of(&record.settings.address),
+            _ => RadioLogWay::Syslog,
+        };
         match kept.map(|kept| kept.way.as_str()) {
             Some(SYSLOG) => RadioLogWay::Syslog,
+            // On its link: by cable, or by Bluetooth, as it is reached.
+            Some(_) if by_address == RadioLogWay::Bluetooth => RadioLogWay::Bluetooth,
             Some(_) => RadioLogWay::Api,
-            None => match self.store.radio(radio).await {
-                Ok(Some(record)) => way_of(&record.settings.address),
-                _ => RadioLogWay::Syslog,
-            },
+            None => by_address,
         }
     }
 
@@ -569,8 +573,7 @@ impl Radios {
             way,
             possible: match way {
                 RadioLogWay::Syslog => networked,
-                RadioLogWay::Api => true,
-                RadioLogWay::Bluetooth => false,
+                RadioLogWay::Api | RadioLogWay::Bluetooth => true,
             },
             sends_to: sends_to.filter(|s| syslog && !s.is_empty()),
             ours,
@@ -595,8 +598,9 @@ impl Radios {
             .map_err(SettingsFailure::Failed)?;
         match self.log_way(radio, kept.as_ref()).await {
             RadioLogWay::Syslog => self.change_syslog(radio, &mesh, kept, enabled).await,
-            RadioLogWay::Api => self.change_debug_logs(radio, &mesh, kept, enabled).await,
-            RadioLogWay::Bluetooth => Err(SettingsFailure::Unsupported),
+            RadioLogWay::Api | RadioLogWay::Bluetooth => {
+                self.change_debug_logs(radio, &mesh, kept, enabled).await
+            }
         }
     }
 

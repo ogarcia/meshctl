@@ -290,7 +290,8 @@ that one in `MESHCTL_SYSLOG_HOST`, and publish the port, `-p 5514:5514/udp`.
 
 A radio plugged in, by serial or USB, sends it on its cable instead: meshctl
 turns its debug logs on, in its security settings, and back as they were
-once turned off. By Bluetooth, not yet.
+once turned off. By Bluetooth, in the apps, the same: it comes on a
+characteristic of its own.
 
 ## Using it
 

@@ -40,6 +40,8 @@ import org.json.JSONObject
 class BleRadios(
   private val context: Context,
   private val onData: (Int, ByteArray) -> Unit,
+  /** A line of a Meshtastic radio's log, its debug logs on. */
+  private val onLog: (Int, ByteArray) -> Unit,
   private val onClosed: (Int) -> Unit,
 ) {
   private val manager = context.getSystemService(BluetoothManager::class.java)
@@ -282,6 +284,8 @@ class BleRadios(
           return
         }
         notify(gatt, fromNum)
+        // Its log, if its firmware has it.
+        service?.getCharacteristic(LOG_RADIO)?.let { notify(gatt, it) }
       }
       // Once notifications are on, it is ready.
       enqueue {
@@ -356,6 +360,8 @@ class BleRadios(
         }
       } else if (characteristic.uuid == FROM_NUM) {
         drain()
+      } else if (characteristic.uuid == LOG_RADIO && value.isNotEmpty()) {
+        onLog(handle, value)
       }
     }
   }
@@ -365,6 +371,7 @@ class BleRadios(
     private val TO_RADIO = UUID.fromString("f75c76d2-129e-4dad-a1dd-7866124401e7")
     private val FROM_RADIO = UUID.fromString("2c55e69e-4993-11ed-b878-0242ac120002")
     private val FROM_NUM = UUID.fromString("ed9da18c-a800-4f66-a670-aa7547e34453")
+    private val LOG_RADIO = UUID.fromString("5a3d6e49-06e6-4423-9944-e9de8cdf9547")
     private val UART = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
     private val UART_RX = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
     private val UART_TX = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")

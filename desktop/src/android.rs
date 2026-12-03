@@ -573,6 +573,28 @@ pub extern "system" fn Java_me_ogarcia_meshctl_ListeningService_onBleData<'local
     .resolve::<LogErrorAndDefault>();
 }
 
+/// A line of a Meshtastic radio's log by Bluetooth, its debug logs on,
+/// from its log characteristic: on with the rest of its payloads.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_ogarcia_meshctl_ListeningService_onBleLog<'local>(
+    mut env: EnvUnowned<'local>,
+    _service: JObject<'local>,
+    handle: jint,
+    data: JByteArray<'local>,
+) {
+    env.with_env(|env| -> jni::errors::Result<()> {
+        let record = env.convert_byte_array(&data)?;
+        if let Some(payload) = meshctl_core::link::ble::logged(&record)
+            && let Ok(ble) = BLE.lock()
+            && let Some(sender) = ble.as_ref().and_then(|ble| ble.get(&handle))
+        {
+            let _ = sender.send(payload);
+        }
+        Ok(())
+    })
+    .resolve::<LogErrorAndDefault>();
+}
+
 /// A radio by Bluetooth gone: out of reach, or failing.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_me_ogarcia_meshctl_ListeningService_onBleClosed(

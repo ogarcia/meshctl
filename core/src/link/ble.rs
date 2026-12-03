@@ -80,6 +80,23 @@ pub fn is_address(address: &str) -> bool {
             .all(|part| part.len() == 2 && part.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
+/// Meshtastic's log characteristic, which notifies each line its firmware
+/// says, its debug logs on, as a `LogRecord` of its own.
+pub const MESHTASTIC_LOG: &str = "5a3d6e49-06e6-4423-9944-e9de8cdf9547";
+
+/// A line its log characteristic notified, as a payload from the radio,
+/// to go with the rest as they come: none if it is not one.
+pub fn logged(record: &[u8]) -> Option<Vec<u8>> {
+    use meshctl_proto::meshtastic::{FromRadio, LogRecord, from_radio::PayloadVariant};
+    use prost::Message;
+    let record = LogRecord::decode(record).ok()?;
+    let payload = FromRadio {
+        payload_variant: Some(PayloadVariant::LogRecord(record)),
+        ..FromRadio::default()
+    };
+    Some(payload.encode_to_vec())
+}
+
 pub async fn connect(address: &str, framing: Framing) -> io::Result<Link> {
     let Some(opener) = OPENER.get() else {
         return Err(io::Error::new(
@@ -89,4 +106,29 @@ pub async fn connect(address: &str, framing: Framing) -> io::Result<Link> {
     };
     let (tx, rx) = opener.open(address.to_owned(), framing).await?;
     Ok(Link::from_pipe(tx, rx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use meshctl_proto::meshtastic::{FromRadio, LogRecord, from_radio::PayloadVariant};
+    use prost::Message;
+
+    #[test]
+    fn a_logged_line_goes_as_the_radio_would_send_it() {
+        let record = LogRecord {
+            message: "Battery: 88%".into(),
+            source: "Power".into(),
+            level: 20,
+            time: 0,
+        };
+        let payload = logged(&record.encode_to_vec()).unwrap();
+        let from = FromRadio::decode(payload.as_slice()).unwrap();
+        assert_eq!(
+            from.payload_variant,
+            Some(PayloadVariant::LogRecord(record))
+        );
+        // Not a record: dropped.
+        assert_eq!(logged(&[0xff, 0xff, 0xff]), None);
+    }
 }

@@ -168,7 +168,9 @@ pub fn RadioLogPanel() -> impl IntoView {
         let syslog = now.way == RadioLogWay::Syslog;
         if !syslog {
             // On its link: its debug logs, on, or back as they were.
-            asked.push_str(if enabled {
+            asked.push_str(if enabled && now.way == RadioLogWay::Bluetooth {
+                t_string!(i18n, log_confirm_ble)
+            } else if enabled {
                 t_string!(i18n, log_confirm_api)
             } else {
                 t_string!(i18n, log_confirm_api_off)
@@ -237,20 +239,16 @@ pub fn RadioLogPanel() -> impl IntoView {
     };
     let way = move || log.with(|l| l.as_ref().map_or(RadioLogWay::Syslog, |l| l.way));
     let syslog = move || way() == RadioLogWay::Syslog;
-    let hint = move || match (state(), syslog()) {
+    let hint = move || match (state(), way()) {
         (Some(RadioLogState::Waiting), _) => t_string!(i18n, log_waiting_hint),
         (Some(RadioLogState::Receiving), _) => t_string!(i18n, log_receiving_hint),
-        (_, true) => t_string!(i18n, log_about),
-        (_, false) => t_string!(i18n, log_about_api),
+        (_, RadioLogWay::Syslog) => t_string!(i18n, log_about),
+        (_, RadioLogWay::Api) => t_string!(i18n, log_about_api),
+        (_, RadioLogWay::Bluetooth) => t_string!(i18n, log_about_ble),
     };
     let possible = move || log.with(|l| l.as_ref().is_none_or(|l| l.possible));
-    // Why not, if it cannot be.
-    let impossible = move || {
-        (!possible()).then(|| match way() {
-            RadioLogWay::Bluetooth => t_string!(i18n, log_no_bluetooth),
-            _ => t_string!(i18n, log_no_network),
-        })
-    };
+    // Why not, if it cannot be: by syslog, with no network.
+    let impossible = move || (!possible()).then(|| t_string!(i18n, log_no_network));
     let connected = move || {
         live.selected_radio()
             .is_some_and(|r| r.link == meshctl_api::LinkState::Ready)

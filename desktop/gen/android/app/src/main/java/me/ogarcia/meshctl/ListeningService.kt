@@ -201,7 +201,12 @@ class ListeningService : Service() {
 
   /** Radios by Bluetooth, their payloads to and from the daemon. */
   private val ble by lazy {
-    BleRadios(this, { handle, data -> onBleData(handle, data) }, { onBleClosed(it) })
+    BleRadios(
+      this,
+      { handle, data -> onBleData(handle, data) },
+      { handle, data -> onBleLog(handle, data) },
+      { onBleClosed(it) },
+    )
   }
 
   /** The radios heard nearby, as JSON; empty while the user is asked. */
@@ -360,6 +365,7 @@ class ListeningService : Service() {
   private external fun onUsbData(handle: Int, data: ByteArray)
   private external fun onUsbClosed(handle: Int)
   private external fun onBleData(handle: Int, data: ByteArray)
+  private external fun onBleLog(handle: Int, data: ByteArray)
   private external fun onBleClosed(handle: Int)
 
   companion object {

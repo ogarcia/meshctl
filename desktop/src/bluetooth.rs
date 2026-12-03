@@ -27,6 +27,8 @@ const MESHTASTIC: Uuid = uuid!("6ba1b218-15a8-461f-9fa8-5dcae273eafd");
 const TO_RADIO: Uuid = uuid!("f75c76d2-129e-4dad-a1dd-7866124401e7");
 const FROM_RADIO: Uuid = uuid!("2c55e69e-4993-11ed-b878-0242ac120002");
 const FROM_NUM: Uuid = uuid!("ed9da18c-a800-4f66-a670-aa7547e34453");
+/// Its log, its debug logs on: [`meshctl_core::link::ble::MESHTASTIC_LOG`].
+const LOG_RADIO: Uuid = uuid!("5a3d6e49-06e6-4423-9944-e9de8cdf9547");
 const UART: Uuid = uuid!("6e400001-b5a3-f393-e0a9-e50e24dcca9e");
 const UART_RX: Uuid = uuid!("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
 const UART_TX: Uuid = uuid!("6e400003-b5a3-f393-e0a9-e50e24dcca9e");
@@ -196,6 +198,13 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
             let from = characteristic(&peripheral, FROM_RADIO)?;
             let number = characteristic(&peripheral, FROM_NUM)?;
             peripheral.subscribe(&number).await.map_err(unpaired)?;
+            // Its log, if its firmware has it: only what it says with its
+            // debug logs on.
+            if let Ok(log) = characteristic(&peripheral, LOG_RADIO)
+                && let Err(error) = peripheral.subscribe(&log).await
+            {
+                tracing::debug!(%error, "cannot listen to the radio's log by Bluetooth");
+            }
             let ready = Arc::new(Notify::new());
             // Reading.
             tokio::spawn({
@@ -213,10 +222,24 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
                                 Err(_) => return,
                             }
                         }
-                        tokio::select! {
-                            () = ready.notified() => {}
-                            notified = notifications.next() => if notified.is_none() { return },
-                            event = gone(&mut events, &id) => if event { return },
+                        // Until it has something for the client: its log
+                        // goes as it comes, with nothing to read for it.
+                        loop {
+                            tokio::select! {
+                                () = ready.notified() => break,
+                                notified = notifications.next() => match notified {
+                                    Some(line) if line.uuid == LOG_RADIO => {
+                                        if let Some(payload) = meshctl_core::link::ble::logged(&line.value)
+                                            && incoming.send(payload).is_err()
+                                        {
+                                            return;
+                                        }
+                                    }
+                                    Some(_) => break,
+                                    None => return,
+                                },
+                                event = gone(&mut events, &id) => if event { return },
+                            }
                         }
                     }
                 }
@@ -320,5 +343,13 @@ mod tests {
             Some(Framing::Meshcore)
         );
         assert_eq!(framing_of(&[], Some("Auriculares")), None);
+    }
+
+    #[test]
+    fn its_log_is_listened_to_where_the_firmware_says_it() {
+        assert_eq!(
+            LOG_RADIO.to_string(),
+            meshctl_core::link::ble::MESHTASTIC_LOG
+        );
     }
 }

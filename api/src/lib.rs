@@ -1168,7 +1168,8 @@ pub enum RadioLogWay {
     /// On its link to meshctl, its debug logs on: a radio plugged in, by
     /// serial or USB.
     Api,
-    /// By Bluetooth, not yet.
+    /// By Bluetooth, its debug logs on: a radio reached by the app's
+    /// Bluetooth, on a characteristic of its own.
     Bluetooth,
 }
 
@@ -1181,7 +1182,7 @@ pub struct RadioLog {
     /// How: as it was taken, or as it would be.
     pub way: RadioLogWay,
     /// Whether the radio can send it so: by syslog, only with Wi-Fi or
-    /// Ethernet; not yet by Bluetooth.
+    /// Ethernet.
     pub possible: bool,
     /// By syslog, where the radio sends it now, as its settings say: none
     /// if nowhere, or if they are not known, the radio not connected.
