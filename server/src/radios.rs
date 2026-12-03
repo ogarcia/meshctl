@@ -651,7 +651,36 @@ async fn keep_reply(
     {
         let _ = changes.send(Change::Request(radio, request));
     }
+    if let mesh::Answer::Route { there, .. } = &reply.answer {
+        adopt_route(radio, mesh, reply.from, there);
+    }
     Ok(())
+}
+
+/// A route found to a node, taken by the radio if it keeps none to it, as
+/// it takes the way back of anything it floods there and is answered: the
+/// firmware leaves a route search's answer to its clients. Apart, as it asks
+/// the radio, which the link's events are read meanwhile for.
+fn adopt_route(radio: RadioId, mesh: &Mesh, node: u32, there: &[Vec<u8>]) {
+    let size = there.first().map_or(1, Vec::len);
+    if there.iter().any(|hop| hop.len() != size) {
+        return;
+    }
+    let Ok(hash_size) = u8::try_from(size) else {
+        return;
+    };
+    let route = mesh::ContactPath {
+        hash_size,
+        path: there.concat(),
+    };
+    let mesh = mesh.clone();
+    tokio::spawn(async move {
+        match mesh.meshcore_adopt_route(node, route).await {
+            Ok(true) => tracing::info!(%radio, node, "a route found, kept by the radio"),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(%radio, node, ?error, "a route found, not kept"),
+        }
+    });
 }
 
 /// Where a radio was last told the device is, in degrees, and when.

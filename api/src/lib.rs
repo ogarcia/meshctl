@@ -2233,8 +2233,9 @@ pub enum RequestKind {
     /// The way to a MeshCore node and back, found by a request flooded to
     /// it: each hop by its hash, and the node it most likely is. With no
     /// login to a companion; to a repeater, a room or a sensor, logged in to
-    /// as for `status`, as they read requests only from those. The radio
-    /// keeps the path it had.
+    /// as for `status`, as they read requests only from those. A radio that
+    /// keeps no path to it takes the one found, as meshctl gives it; one
+    /// that keeps one goes on with it.
     Route,
 }
 

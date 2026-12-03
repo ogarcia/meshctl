@@ -1849,6 +1849,27 @@ impl Mesh {
     /// it until it learns another, or is told to forget it. The contact is
     /// read from the radio and written back whole, its path changed.
     pub async fn meshcore_set_route(&self, num: u32, route: ContactPath) -> Result<(), AdminError> {
+        self.route_to(num, route, false).await.map(|_| ())
+    }
+
+    /// Has the radio go to a contact along a route found for it, as
+    /// [`Mesh::meshcore_set_route`] does, only if it keeps none to it now,
+    /// read from it: one it has, learnt or given, it goes on with. Whether
+    /// it took this one.
+    pub async fn meshcore_adopt_route(
+        &self,
+        num: u32,
+        route: ContactPath,
+    ) -> Result<bool, AdminError> {
+        self.route_to(num, route, true).await
+    }
+
+    async fn route_to(
+        &self,
+        num: u32,
+        route: ContactPath,
+        if_none: bool,
+    ) -> Result<bool, AdminError> {
         let path_len = route_len(&route).ok_or_else(|| AdminError::Refused("route".into()))?;
         let session = self.meshcore_session()?;
         if self.read(|state| state.local.as_ref().map(|l| l.num)) == Some(num) {
@@ -1858,6 +1879,9 @@ impl Mesh {
         let Some(mut contact) = contact_now(&session, &key).await? else {
             return Err(AdminError::UnknownNode);
         };
+        if if_none && contact.path_len.cast_unsigned() != NO_PATH {
+            return Ok(false);
+        }
         contact.path_len = path_len.cast_signed();
         contact.path.clone_from(&route.path);
         contact.last_modified = now();
@@ -1871,7 +1895,7 @@ impl Mesh {
             }
             None => Vec::new(),
         });
-        Ok(())
+        Ok(true)
     }
 
     /// Asks a sensor the radio logged in to what it kept of its readings
@@ -1897,7 +1921,8 @@ impl Mesh {
 
     /// Asks a contact the way to it and back, flooded: found, they come as
     /// an [`Event::Reply`] with the id it gives. The radio keeps the path it
-    /// had.
+    /// had, if any: the firmware takes none from the answer, which
+    /// [`Mesh::meshcore_adopt_route`] gives it.
     pub async fn meshcore_discover(&self, num: u32) -> Result<u32, AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
