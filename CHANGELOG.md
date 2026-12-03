@@ -3,6 +3,111 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.15.0 (2026-12-03)
+
+A Meshtastic radio's own log in the panel, by the network, by cable or by
+Bluetooth, a MeshCore radio's Wi-Fi, and meshctl in Portuguese.
+
+### A radio's log
+
+- What a Meshtastic radio's firmware tells of what it does, as it does it,
+  for finding out what is wrong with it: in its settings, under Device →
+  Log, turned on with a switch. meshctl keeps its last 5000 lines, in
+  memory only.
+- Over the network, by syslog: meshctl sets the radio's syslog server to
+  itself, keeps the one it had and passes on to it what comes, and puts it
+  back once turned off. The radio starts again for it, and the panel says
+  so before. meshctl listens on UDP only while some radio sends it its log.
+- The port: one given, in `MESHCTL_SYSLOG_PORT`, is kept to; while
+  something else has it, the panel says so, and meshctl tries again, later
+  each time, or at once when asked from the panel. None given, it takes the
+  one the radios were told, else 5514, else any free, and sets anew the
+  radios still sending where it was before. Behind a NAT,
+  `MESHCTL_SYSLOG_HOST` is the address the radio reaches, `host:port`. The
+  container's image gives 5514 and exposes it.
+- By serial or USB, and by Bluetooth in the apps: the radio's debug logs
+  on, for the link only, with no restart, and set again each time it comes
+  back; nothing is left changed on it.
+- A plugged radio's console is read too until meshctl speaks to it, so
+  what it says as it starts is in its log: a radio started again, as a
+  board whose USB is a bridge does without closing its port, is read again
+  at once, and one dropping off its port is looked for again every quarter
+  of a second for a while.
+- A radio set otherwise since, as by another app, reads as off, and meshctl
+  forgets it two minutes later, leaving it as it is.
+- Each line in its level's colour, warnings and errors on a tint of
+  theirs, and each part of the firmware that speaks in a colour of its
+  own. Filtered by level and by words, paused, downloaded, and enlarged to
+  the whole page, to read it as it comes.
+
+### MeshCore
+
+- A companion built with Wi-Fi, which takes apps by TCP on port 5000, has
+  a tab of its own in its settings: whether it uses the Wi-Fi, the network
+  and its password, and whether it is connected now. A radio without it
+  says so.
+
+### Portuguese
+
+- meshctl speaks Portugal's Portuguese beside English, Spanish and
+  Galician: the panel, its settings and the radios' codes, the export of a
+  node, the notifications on the desktop and on Android, the command line,
+  and the Flatpak's metadata; emojis searched by their Portuguese names. A
+  browser or system in Brazil's Portuguese gets it too.
+- It is a first draft, by someone who does not speak it: corrections from
+  those who do are most welcome.
+
+### Translations
+
+- Every text meshctl shows is now in `locales/`, a folder per catalog and
+  a JSON file per language, and its README says how to correct a text or
+  add a language.
+- Each translation keeps a print of the English it was checked against:
+  the tests tell which ones were left behind by a change to English.
+- The README of a node's export is laid out by meshctl, its files' names
+  in a column, whatever the language's words; translations no longer keep
+  its spaces by hand.
+- The website, <https://meshctl.ogarcia.me>, is made from templates and a
+  catalog of its own, as the rest, and is in Galician and Portuguese too;
+  its language is chosen from a menu.
+
+### Fixes
+
+- The bell that ends the firmware's canned messages, a character no
+  browser shows, reads as 🔔 in its bubble, its quotes, its details and
+  its notifications, as the apps show it. Kept as it came.
+- Two changes to a radio's settings at once, as its role and its device's
+  section, could undo each other; to another node, over the mesh, even
+  minutes apart. Each change now waits for the one before.
+- Saving a MeshCore radio's settings put back what had changed on it
+  meanwhile, as where meshctl told it it is: what was not edited now goes
+  as the radio has it.
+- A MeshCore radio's settings page lost what was being edited whenever the
+  radio said anything, as its battery.
+
+### API
+
+- `GET` and `PUT /radios/{radio}/log` read a Meshtastic radio's log and
+  turn it on or off; each line comes as a `radio_log` message on the
+  events. A syslog port given and taken answers `syslog_port_busy` (409),
+  and the log's `port_busy` tells it.
+- `GET` and `PUT /radios/{radio}/meshcore/wifi`, and
+  `.../wifi/password`, a MeshCore radio's Wi-Fi.
+- The preferences' `language` takes `pt`, and a node's export `lang=pt`.
+
+### Fake radios
+
+- The fake Meshtastic radio sends what it says by syslog, to the server
+  its network settings give, and to its clients as the firmware's serial
+  console does, with its debug logs on.
+- The fake MeshCore radio has Wi-Fi, or none (`wifi`, a knob of its API
+  and a field of `[fake]`), and answers its console's Wi-Fi commands as
+  firmware 1.18.0 does.
+
+### Under the hood
+
+- Tauri 2.13, `windows-rs` 0.101 and Kotlin 2.5.
+
 ## 0.14.0 (2026-12-02)
 
 A command line for the daemon, meshctl in Galician, a MeshCore node's route
