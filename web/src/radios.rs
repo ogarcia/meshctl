@@ -306,12 +306,16 @@ pub fn Switch(
     on: Signal<bool>,
     label: Signal<String>,
     flip: impl Fn(leptos::ev::MouseEvent) + 'static,
+    /// Not to be flipped now, as while what it does is under way.
+    #[prop(optional, into)]
+    disabled: Option<Signal<bool>>,
 ) -> impl IntoView {
     view! {
         <button
             type="button"
             role="switch"
             class="switch"
+            disabled=move || disabled.is_some_and(|d| d.get())
             class:on=move || on.get()
             aria-checked=move || on.get().to_string()
             title=move || label.get()

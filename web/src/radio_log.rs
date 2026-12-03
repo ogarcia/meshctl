@@ -9,6 +9,7 @@
 use crate::app::Live;
 use crate::daemon::{self, Failure};
 use crate::i18n::{t, t_string, use_i18n};
+use crate::radios::Switch;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use meshctl_api::{ErrorCode, LogLine, RadioLog, RadioLogState, RadioLogWay};
@@ -181,9 +182,6 @@ pub fn RadioLogPanel() -> impl IntoView {
                     asked.push_str("\n\n");
                 }
             }
-        } else if now.state == RadioLogState::Elsewhere {
-            asked.push_str(t_string!(i18n, log_confirm_forget));
-            asked.push_str("\n\n");
         } else {
             match now.before.as_deref() {
                 Some(before) => {
@@ -198,9 +196,7 @@ pub fn RadioLogPanel() -> impl IntoView {
                 }
             }
         }
-        if now.state != RadioLogState::Elsewhere || enabled {
-            asked.push_str(t_string!(i18n, log_confirm_reboot));
-        }
+        asked.push_str(t_string!(i18n, log_confirm_reboot));
         let sure = web_sys::window()
             .and_then(|w| w.confirm_with_message(asked.trim_end()).ok())
             .unwrap_or(false);
@@ -222,7 +218,6 @@ pub fn RadioLogPanel() -> impl IntoView {
         let (class, label) = match state() {
             Some(RadioLogState::Receiving) => ("badge ready", t_string!(i18n, log_receiving)),
             Some(RadioLogState::Waiting) => ("badge", t_string!(i18n, log_waiting)),
-            Some(RadioLogState::Elsewhere) => ("badge radio-down", t_string!(i18n, log_elsewhere)),
             _ => ("badge disabled", t_string!(i18n, log_off)),
         };
         view! { <span class=class>{label}</span> }
@@ -231,8 +226,6 @@ pub fn RadioLogPanel() -> impl IntoView {
     let syslog = move || way() == RadioLogWay::Syslog;
     let hint = move || match (state(), syslog()) {
         (Some(RadioLogState::Waiting), _) => t_string!(i18n, log_waiting_hint),
-        (Some(RadioLogState::Elsewhere), true) => t_string!(i18n, log_elsewhere_hint),
-        (Some(RadioLogState::Elsewhere), false) => t_string!(i18n, log_elsewhere_api_hint),
         (Some(RadioLogState::Receiving), _) => t_string!(i18n, log_receiving_hint),
         (_, true) => t_string!(i18n, log_about),
         (_, false) => t_string!(i18n, log_about_api),
@@ -249,28 +242,20 @@ pub fn RadioLogPanel() -> impl IntoView {
         live.selected_radio()
             .is_some_and(|r| r.link == meshctl_api::LinkState::Ready)
     };
-    let buttons = move || {
-        let off = state() == Some(RadioLogState::Off);
-        let elsewhere = state() == Some(RadioLogState::Elsewhere);
-        let disabled = move || busy.get() || !connected();
-        view! {
-            {(off || elsewhere).then(|| view! {
-                <button
-                    type="button"
-                    class="primary"
-                    disabled=move || disabled() || !possible()
-                    on:click=move |_| change(true)
-                >
-                    {move || if elsewhere { t_string!(i18n, log_enable_again) } else { t_string!(i18n, log_enable) }}
-                </button>
-            })}
-            {(!off).then(|| view! {
-                <button type="button" disabled=disabled on:click=move |_| change(false)>
-                    {t!(i18n, log_disable)}
-                </button>
-            })}
+    // On while taken, whether its lines come or not; turned on only if it
+    // can be.
+    let on = Signal::derive(move || state().is_some_and(|s| s != RadioLogState::Off));
+    let switch_label = Signal::derive(move || {
+        if on.get() {
+            t_string!(i18n, log_disable)
+        } else {
+            t_string!(i18n, log_enable)
         }
-    };
+        .to_owned()
+    });
+    let switch_disabled = Signal::derive(move || {
+        busy.get() || !connected() || state().is_none() || (!on.get() && !possible())
+    });
     let sends_to = move || {
         log.with(|l| {
             l.as_ref()
@@ -365,13 +350,17 @@ pub fn RadioLogPanel() -> impl IntoView {
             <div class="preferences">
                 <div class="pref-row">
                     <div class="pref-what">
-                        <span class="pref-title">{t!(i18n, log_title)}</span>
+                        <span class="pref-title log-heading">{t!(i18n, log_title)}{badge}</span>
                         <span class="dim">{hint}</span>
                         {move || impossible().map(|why| view! { <span class="dim">{why}</span> })}
                     </div>
-                    <div class="pref-control log-buttons">
-                        {badge}
-                        {buttons}
+                    <div class="pref-control switch-control log-switch">
+                        <Switch
+                            on=on
+                            label=switch_label
+                            disabled=switch_disabled
+                            flip=move |_| change(!on.get_untracked())
+                        />
                     </div>
                 </div>
                 // By syslog, where it goes; on its link, nowhere else.
@@ -418,10 +407,12 @@ pub fn RadioLogPanel() -> impl IntoView {
                         prop:value=move || search.get()
                         on:input=move |ev| search.set(event_target_value(&ev))
                     />
-                    <button type="button" class:on=paused on:click=pause>
-                        {move || if paused() { t_string!(i18n, packets_resume) } else { t_string!(i18n, packets_pause) }}
-                    </button>
-                    <button type="button" on:click=save>{t!(i18n, log_save)}</button>
+                    <div class="log-actions">
+                        <button type="button" class:on=paused on:click=pause>
+                            {move || if paused() { t_string!(i18n, packets_resume) } else { t_string!(i18n, packets_pause) }}
+                        </button>
+                        <button type="button" on:click=save>{t!(i18n, log_save)}</button>
+                    </div>
                 </div>
                 <div class="log-lines" node_ref=list role="log">
                     {move || shown.with(Vec::is_empty).then(|| view! {

@@ -3275,13 +3275,33 @@
       }
       /* A radio's own log: its state, then its lines, as a terminal has
          them, the newest at the bottom. */
-      .radio-log { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-      .radio-log .log-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+      .radio-log { display: flex; flex-direction: column; gap: 12px; min-width: 0; container: radio-log / inline-size; }
+      /* Its state beside its name, and a switch as narrow as it is: on one
+         row however narrow. */
+      .radio-log .log-heading { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
+      .radio-log .log-heading .badge { font-size: 12px; font-weight: 400; white-space: nowrap; }
+      .radio-log .pref-control.log-switch { width: auto; }
+      .radio-log .pref-row:first-child { flex-wrap: nowrap; }
+      .radio-log .pref-row:first-child .pref-what { min-width: 0; }
       .radio-log code { font-family: var(--mc-mono); font-size: 12px; overflow-wrap: anywhere; }
-      .log-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-      .log-tools select { min-height: 36px; }
-      .log-tools input { flex: 1; min-width: 160px; min-height: 36px; }
+      /* The level and the search on one row, its two buttons beside them;
+         narrow, the buttons below, together and as wide as the box, and the
+         level as narrow as it has to be: picked from a list anyway. */
+      .log-tools { display: flex; gap: 8px; align-items: center; }
+      .log-tools select { flex: none; min-width: 0; min-height: 36px; }
+      .log-tools input { flex: 1; min-width: 0; min-height: 36px; }
+      .log-tools .log-actions { flex: none; display: flex; gap: 8px; }
       .log-tools button.on { border-color: var(--mc-primary); }
+      @container radio-log (max-width: 640px) {
+        .log-tools {
+          display: grid;
+          grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+          grid-template-areas: "level search" "actions actions";
+        }
+        .log-tools select { grid-area: level; width: 100%; text-overflow: ellipsis; }
+        .log-tools input { grid-area: search; width: 100%; }
+        .log-tools .log-actions { grid-area: actions; display: grid; grid-template-columns: 1fr 1fr; }
+      }
       .log-lines {
         height: min(60vh, 560px);
         overflow-y: auto;
@@ -3298,6 +3318,12 @@
       .log-line .log-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .log-line .log-text { white-space: pre-wrap; overflow-wrap: anywhere; }
       .log-line .log-level { font-weight: 600; }
+      /* Narrow, what it says below when, how and who: as wide as the box. */
+      @container radio-log (max-width: 560px) {
+        .log-line { grid-template-columns: max-content 7ch minmax(0, 1fr); column-gap: 10px; row-gap: 0; padding: 3px 0; }
+        .log-line + .log-line { border-top: 1px solid var(--mc-border); }
+        .log-line .log-text { grid-column: 1 / -1; }
+      }
       .log-line.debug .log-level, .log-line.debug .log-text { color: var(--mc-muted); }
       .log-line.warning .log-level { color: var(--mc-warn); }
       .log-line.error .log-level, .log-line.critical .log-level { color: var(--mc-danger); }
