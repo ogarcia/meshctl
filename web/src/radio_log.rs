@@ -316,8 +316,10 @@ pub fn RadioLogPanel() -> impl IntoView {
         }
     });
     let paused = move || frozen.with(Option::is_some);
+    // The same, read from a handler, outside tracking.
+    let paused_now = move || frozen.with_untracked(Option::is_some);
     let pause = move |_| {
-        if paused() {
+        if paused_now() {
             frozen.set(None);
         } else {
             frozen.set(Some(live.radio_log.with_untracked(|(_, l)| l.clone())));
@@ -352,6 +354,42 @@ pub fn RadioLogPanel() -> impl IntoView {
             list.set_scroll_top(list.scroll_height());
         }
     });
+    // As large as the page below its heading, to read it as it comes; back
+    // as it was with its button again, or Escape.
+    let expanded = RwSignal::new(false);
+    let expand = move |on: bool| {
+        if on {
+            // From the top of the page, which it covers, not scrolled to it.
+            if let Some(page) = list
+                .get_untracked()
+                .and_then(|l| l.closest("main").ok().flatten())
+            {
+                page.set_scroll_top(0);
+            }
+        }
+        expanded.set(on);
+        // Still at the newest, now taller or shorter.
+        request_animation_frame(move || {
+            if !paused_now()
+                && let Some(list) = list.get_untracked()
+            {
+                list.set_scroll_top(list.scroll_height());
+            }
+        });
+    };
+    let escape = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" && expanded.get_untracked() {
+            expand(false);
+        }
+    });
+    on_cleanup(move || escape.remove());
+    let expand_label = move || {
+        if expanded.get() {
+            t_string!(i18n, log_collapse)
+        } else {
+            t_string!(i18n, log_expand)
+        }
+    };
     let has_viewer = move || {
         log.with(|l| l.as_ref().is_some_and(|l| l.state != RadioLogState::Off))
             || live.radio_log.with(|(_, lines)| !lines.is_empty())
@@ -398,6 +436,7 @@ pub fn RadioLogPanel() -> impl IntoView {
             </div>
             {notice_view}
             <Show when=has_viewer>
+                <div class="log-viewer" class:expanded=move || expanded.get()>
                 <div class="log-tools">
                     <select
                         aria-label=move || t_string!(i18n, log_level)
@@ -427,6 +466,37 @@ pub fn RadioLogPanel() -> impl IntoView {
                         <button type="button" on:click=save>{t!(i18n, log_save)}</button>
                     </div>
                 </div>
+                <div class="log-box">
+                <button
+                    type="button"
+                    class="icon-button log-expand"
+                    aria-pressed=move || expanded.get().to_string()
+                    aria-label=expand_label
+                    title=expand_label
+                    on:click=move |_| expand(!expanded.get_untracked())
+                >
+                    {move || if expanded.get() {
+                        // Arrows in, to the middle.
+                        view! {
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M4 14h6v6"></path>
+                                <path d="M20 10h-6v-6"></path>
+                                <path d="M14 10l7 -7"></path>
+                                <path d="M3 21l7 -7"></path>
+                            </svg>
+                        }
+                    } else {
+                        // Arrows out, to the corners.
+                        view! {
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M15 3h6v6"></path>
+                                <path d="M9 21h-6v-6"></path>
+                                <path d="M21 3l-7 7"></path>
+                                <path d="M3 21l7 -7"></path>
+                            </svg>
+                        }
+                    }}
+                </button>
                 <div class="log-lines" node_ref=list role="log">
                     {move || shown.with(Vec::is_empty).then(|| view! {
                         <p class="dim log-empty">{t!(i18n, log_empty)}</p>
@@ -447,6 +517,8 @@ pub fn RadioLogPanel() -> impl IntoView {
                             }
                         }
                     />
+                </div>
+                </div>
                 </div>
             </Show>
         </div>

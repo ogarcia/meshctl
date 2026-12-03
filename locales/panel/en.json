@@ -996,6 +996,8 @@
   "log_level_error": "Errors only",
   "log_search": "Search the log",
   "log_save": "Download",
+  "log_expand": "Enlarge the log",
+  "log_collapse": "Shrink the log",
   "log_empty": "Nothing yet.",
   "mc_tab_advanced": "Advanced",
   "mc_name": "Name",

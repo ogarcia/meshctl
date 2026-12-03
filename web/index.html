@@ -3330,6 +3330,35 @@
           --log-hue-5: #e599f7;
         }
       }
+      /*
+       * Its tools and its lines; enlarged, over the whole page below its
+       * heading, between the bar of tabs and it on a phone: the page, which
+       * is where it is placed from, is not scrolled meanwhile.
+       */
+      .log-viewer { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+      main:has(.log-viewer.expanded) { position: relative; overflow: hidden; }
+      .log-viewer.expanded {
+        position: absolute;
+        inset: 0;
+        z-index: 5;
+        padding: 12px;
+        background: var(--mc-page);
+      }
+      .log-box { position: relative; min-width: 0; }
+      .log-viewer.expanded .log-box { flex: 1; min-height: 0; }
+      .log-viewer.expanded .log-lines { height: 100%; }
+      /* Its button in its top right corner, over the lines. */
+      .log-box .log-expand {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        z-index: 1;
+        width: 30px;
+        height: 30px;
+        border: 1px solid var(--mc-border);
+        border-radius: 6px;
+        background: var(--mc-surface);
+      }
       .log-lines {
         height: min(60vh, 560px);
         overflow-y: auto;

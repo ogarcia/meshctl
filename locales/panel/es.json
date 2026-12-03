@@ -996,6 +996,8 @@
   "log_level_error": "Solo errores",
   "log_search": "Buscar en el registro",
   "log_save": "Descargar",
+  "log_expand": "Ampliar el registro",
+  "log_collapse": "Reducir el registro",
   "log_empty": "Nada todavía.",
   "mc_tab_advanced": "Avanzado",
   "mc_name": "Nombre",
