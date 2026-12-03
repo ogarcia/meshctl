@@ -147,7 +147,10 @@ async fn heard(radios: &Radios, radio: RadioId, message: &Message) {
         sender,
         radio_name: radios.radio_name(radio).await.unwrap_or_default(),
         channel,
-        text: settings.show_text.then(|| message.text.clone()),
+        // Its bell, as the apps show it: no character to be seen.
+        text: settings
+            .show_text
+            .then(|| message.text.replace('\u{7}', "🔔")),
         waypoint: None,
         contacts_full: false,
     };

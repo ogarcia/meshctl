@@ -386,7 +386,7 @@ fn said(text: &str, quoted: bool) -> AnyView {
     pieces(text)
         .into_iter()
         .map(|piece| match piece {
-            Piece::Text(text) => text.to_owned().into_any(),
+            Piece::Text(text) => shown(text).into_any(),
             Piece::Mention(name) => {
                 view! { <span class="mention">"@" {name.to_owned()}</span> }.into_any()
             }
@@ -409,6 +409,16 @@ fn said(text: &str, quoted: bool) -> AnyView {
         .collect_view()
         .into_any()
 }
+
+/// A message's text as shown: its bell, which asks its radio to ring, as
+/// the apps show it, 🔔, as it is no character to be seen.
+pub(crate) fn shown(text: &str) -> String {
+    text.replace(BELL, "🔔")
+}
+
+/// The bell character, as the firmware's canned messages and external
+/// notifications take it.
+const BELL: char = '\u{7}';
 
 /// A piece of a message's text: as written, a mention, or a link.
 #[derive(Debug, PartialEq, Eq)]
@@ -1195,7 +1205,7 @@ fn Bubble(message: Message, peer: Peer, first: bool) -> impl IntoView {
                 Some(answered) => view! {
                     <div class="quote" style=author_style(live, &answered)>
                         <span class="who">{author_of(live, &answered)}</span>
-                        <span class="what">{answered.text.clone()}</span>
+                        <span class="what">{shown(&answered.text)}</span>
                     </div>
                 }
                 .into_any(),
@@ -1823,7 +1833,7 @@ fn MessageDetails(peer: Peer) -> impl IntoView {
                         ></button>
                     </header>
                     <div class="modal-body">
-                        <p class="said">{message.text.clone()}</p>
+                        <p class="said">{shown(&message.text)}</p>
                         <dl class="facts compact">
                             {fact(
                                 if message.outgoing { t!(i18n, chat_sent_at).into_any() } else { t!(i18n, chat_heard_at).into_any() },
@@ -2570,7 +2580,7 @@ fn Composer(peer: Peer) -> impl IntoView {
                     <span class="who">
                         {move || t_string!(i18n, chat_replying).replace("{name}", &who)}
                     </span>
-                    <span class="what">{answered.text.clone()}</span>
+                    <span class="what">{shown(&answered.text)}</span>
                 </div>
                 <button
                     type="button"
@@ -2848,7 +2858,7 @@ fn Composer(peer: Peer) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_TEXT_BYTES, NEAR_TEXT_BYTES, Piece, past_limit, pieces};
+    use super::{MAX_TEXT_BYTES, NEAR_TEXT_BYTES, Piece, past_limit, pieces, shown};
 
     #[test]
     fn web_addresses_are_links_without_the_sentence_around_them() {
@@ -2882,6 +2892,12 @@ mod tests {
             vec![Text("foo@www.x.org swww.x.org www. https:// fin")]
         );
         assert_eq!(pieces(""), vec![]);
+    }
+
+    #[test]
+    fn a_bell_is_shown() {
+        assert_eq!(shown("Hola\u{7}"), "Hola🔔");
+        assert_eq!(shown("sin campana"), "sin campana");
     }
 
     #[test]
