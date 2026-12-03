@@ -1,0 +1,279 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+  meshctl's own page, made of the interface's own pieces, as Meshview's is. It
+  says less than the README, links to where the rest is, and shows the screens.
+  Made, in every language, from website/pages/index.html and the texts in
+  locales/website/: website/README.md says how.
+-->
+<html lang="{{ @lang }}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ index.head.title }}</title>
+
+    <meta name="description" content="{{ index.head.description }}" />
+    <link rel="canonical" href="{{ @url }}" />
+    {{ @alternates }}
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="meshctl" />
+    <meta property="og:title" content="{{ index.head.title }}" />
+    <meta property="og:description" content="{{ index.head.og_description }}" />
+    <meta property="og:url" content="{{ @url }}" />
+    <meta property="og:image" content="https://meshctl.ogarcia.me/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="{{ index.head.og_image_alt }}" />
+    <meta property="og:locale" content="{{ @locale }}" />
+    {{ @locale_alternates }}
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="icon" href="{{ @root }}favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="{{ @root }}apple-touch-icon.png" />
+
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)" />
+
+    <link rel="preload" href="{{ @root }}fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="{{ @root }}meshctl.css" />
+  </head>
+
+  <body>
+    <header class="mc-header">
+      <div class="mc-header-inner">
+        <a class="mc-brand" href="./">
+          <svg class="mc-logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path stroke-width="2.2" d="M9.31 18.25L6 26M17.9 15.37L26 20M6 26L26 20M18.17 9.15L25 6"/><g fill="currentColor" stroke="none"><circle cx="6" cy="26" r="4.1"/><circle cx="26" cy="20" r="4.1"/><circle cx="25" cy="6" r="4.1"/><path fill-rule="evenodd" d="M11.07 8.01L11.11 6.67L12.89 6.67L12.93 8.01L14.17 8.52L15.14 7.61L16.39 8.86L15.48 9.83L15.99 11.07L17.33 11.11L17.33 12.89L15.99 12.93L15.48 14.17L16.39 15.14L15.14 16.39L14.17 15.48L12.93 15.99L12.89 17.33L11.11 17.33L11.07 15.99L9.83 15.48L8.86 16.39L7.61 15.14L8.52 14.17L8.01 12.93L6.67 12.89L6.67 11.11L8.01 11.07L8.52 9.83L7.61 8.86L8.86 7.61L9.83 8.52ZM13.6 12A1.6 1.6 0 1 0 10.4 12A1.6 1.6 0 1 0 13.6 12Z"/></g></svg>
+          meshctl
+        </a>
+        <nav class="mc-nav" aria-label="{{ site.sections.aria-label }}">
+          <a class="wide" href="#features">{{ site.features }}</a>
+          <a class="wide" href="#screens">{{ site.screens }}</a>
+          <a class="wide" href="#install">{{ site.install }}</a>
+          <a href="guide.html">{{ site.guide }}</a>
+          <a href="fakes.html">{{ site.fake_radios }}</a>
+          <a href="https://github.com/ogarcia/meshctl">GitHub<span class="mc-nav-external" aria-hidden="true">↗</span></a>
+        </nav>
+        <details class="mc-lang">
+          <summary title="{{ site.language }}"><span class="ti ti-language" aria-hidden="true"></span><span class="mc-lang-code">{{ @code }}</span><span class="mc-sr">{{ site.language }}</span></summary>
+          <ul>
+            {{ @languages }}
+          </ul>
+        </details>
+      </div>
+    </header>
+
+    <main class="mc-content">
+      <section class="mc-hero">
+        <div>
+          <h1>{{ index.hero.your_mesh_radios_under }}</h1>
+          <p class="lead">{{ index.hero.meshctl_stays_connected_to }}</p>
+          <p class="note">{{ index.hero.one_small_binary_with }}</p>
+          <div class="mc-actions">
+            <a class="mc-button is-primary" href="#install"><span class="ti ti-download" aria-hidden="true"></span> {{ index.hero.install_it }}</a>
+            <a class="mc-button" href="https://github.com/ogarcia/meshctl"><span class="ti ti-brand-github" aria-hidden="true"></span> {{ index.hero.source_on_github }}</a>
+          </div>
+        </div>
+        <div class="mc-hero-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round"><path stroke-width="2.2" d="M9.31 18.25L6 26M17.9 15.37L26 20M6 26L26 20M18.17 9.15L25 6"/><g fill="currentColor" stroke="none"><circle cx="6" cy="26" r="4.1"/><circle cx="26" cy="20" r="4.1"/><circle cx="25" cy="6" r="4.1"/><path fill-rule="evenodd" d="M11.07 8.01L11.11 6.67L12.89 6.67L12.93 8.01L14.17 8.52L15.14 7.61L16.39 8.86L15.48 9.83L15.99 11.07L17.33 11.11L17.33 12.89L15.99 12.93L15.48 14.17L16.39 15.14L15.14 16.39L14.17 15.48L12.93 15.99L12.89 17.33L11.11 17.33L11.07 15.99L9.83 15.48L8.86 16.39L7.61 15.14L8.52 14.17L8.01 12.93L6.67 12.89L6.67 11.11L8.01 11.07L8.52 9.83L7.61 8.86L8.86 7.61L9.83 8.52ZM13.6 12A1.6 1.6 0 1 0 10.4 12A1.6 1.6 0 1 0 13.6 12Z"/></g></svg>
+        </div>
+      </section>
+
+      <section id="features">
+        <div class="mc-features">
+          <div class="mc-feature">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-broadcast"></span></span>
+            <h3>{{ index.features.your_radios }}</h3>
+            <p>{{ index.features.meshtastic_and_meshcore_as }}</p>
+          </div>
+          <div class="mc-feature">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-map-2"></span></span>
+            <h3>{{ index.features.the_mesh_on_a }}</h3>
+            <p>{{ index.features.every_node_heard_when }}</p>
+          </div>
+          <div class="mc-feature">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-id"></span></span>
+            <h3>{{ index.features.a_page_per_node }}</h3>
+            <p>{{ index.features.what_it_says_about }}</p>
+          </div>
+          <div class="mc-feature">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-message"></span></span>
+            <h3>Chat</h3>
+            <p>{{ index.features.channels_and_private_messages }}</p>
+          </div>
+          <div class="mc-feature">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-route"></span></span>
+            <h3>{{ index.features.routes }}</h3>
+            <p>{{ index.features.traceroutes_on_both_meshes }}</p>
+          </div>
+          <div class="mc-feature">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-robot"></span></span>
+            <h3>{{ index.features.automatic_replies }}</h3>
+            <p>{{ index.features.if_someone_writes_this }}</p>
+          </div>
+          <div class="mc-feature">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-activity"></span></span>
+            <h3>{{ index.features.live }}</h3>
+            <p>{{ index.features.every_packet_the_radio }}</p>
+          </div>
+          <div class="mc-feature">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-adjustments"></span></span>
+            <h3>{{ index.features.settings }}</h3>
+            <p>{{ index.features.a_radio_s_user }}</p>
+          </div>
+          <div class="mc-feature">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-qrcode"></span></span>
+            <h3>{{ index.features.links_and_qr_codes }}</h3>
+            <p>{{ index.features.nodes_channels_and_a }}</p>
+          </div>
+          <div class="mc-feature mc-feature-wide">
+            <span class="mc-feature-icon" aria-hidden="true"><span class="ti ti-device-desktop"></span></span>
+            <h3>{{ index.features.wherever_you_are }}</h3>
+            <p>{{ index.features.from_any_browser_or }}</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="screens">
+        <div class="mc-heading">
+          <h2>{{ site.screens }}</h2>
+          <p>{{ index.screens.the_mesh_around_a }}</p>
+        </div>
+
+        <figure class="mc-card">
+          <div class="mc-card-head"><span class="ti ti-map-2" aria-hidden="true"></span><h3>{{ index.features.the_mesh_on_a }}</h3></div>
+          <img
+            src="{{ @root }}shots/{{ @shots }}-map.webp" width="1600" height="900"
+            alt="{{ index.screens.a_map_of_a.alt }}"
+          />
+          <p>{{ index.screens.every_node_with_a }}</p>
+        </figure>
+
+        <figure class="mc-card">
+          <div class="mc-card-head"><span class="ti ti-message" aria-hidden="true"></span><h3>Chat</h3></div>
+          <img
+            src="{{ @root }}shots/{{ @shots }}-chat.webp" width="1600" height="900" loading="lazy"
+            alt="{{ index.screens.a_conversation_on_the.alt }}"
+          />
+          <p>{{ index.screens.replies_reactions_and_marks }}</p>
+        </figure>
+
+        <figure class="mc-card">
+          <div class="mc-card-head"><span class="ti ti-id" aria-hidden="true"></span><h3>{{ index.screens.a_node }}</h3></div>
+          <img
+            src="{{ @root }}shots/{{ @shots }}-node.webp" width="1600" height="900" loading="lazy"
+            alt="{{ index.screens.a_repeater_s_page.alt }}"
+          />
+          <p>{{ index.screens.its_position_what_it }}</p>
+        </figure>
+
+        <figure class="mc-card">
+          <div class="mc-card-head"><span class="ti ti-broadcast" aria-hidden="true"></span><h3>{{ index.screens.nodes }}</h3></div>
+          <img
+            src="{{ @root }}shots/{{ @shots }}-nodes.webp" width="1600" height="900" loading="lazy"
+            alt="{{ index.screens.the_list_of_nodes.alt }}"
+          />
+          <p>{{ index.screens.every_node_heard_to }}</p>
+        </figure>
+
+        <figure class="mc-card">
+          <div class="mc-card-head"><span class="ti ti-activity" aria-hidden="true"></span><h3>{{ index.features.live }}</h3></div>
+          <img
+            src="{{ @root }}shots/{{ @shots }}-live.webp" width="1600" height="900" loading="lazy"
+            alt="{{ index.screens.the_live_view_packets.alt }}"
+          />
+          <p>{{ index.screens.every_packet_as_it }}</p>
+        </figure>
+
+        <figure class="mc-card">
+          <div class="mc-card-head"><span class="ti ti-adjustments" aria-hidden="true"></span><h3>{{ index.features.settings }}</h3></div>
+          <img
+            src="{{ @root }}shots/{{ @shots }}-settings.webp" width="1600" height="900" loading="lazy"
+            alt="{{ index.screens.a_radio_s_lora.alt }}"
+          />
+          <p>{{ index.screens.each_setting_said_in }}</p>
+        </figure>
+
+        <figure class="mc-card">
+          <div class="mc-card-head"><span class="ti ti-qrcode" aria-hidden="true"></span><h3>{{ index.screens.from_a_link }}</h3></div>
+          <img
+            src="{{ @root }}shots/{{ @shots }}-link.webp" width="1600" height="900" loading="lazy"
+            alt="{{ index.screens.the_window_that_adds.alt }}"
+          />
+          <p>{{ index.screens.pasted_scanned_or_shared }}</p>
+        </figure>
+
+        <figure class="mc-card">
+          <div class="mc-card-head"><span class="ti ti-device-mobile" aria-hidden="true"></span><h3>{{ index.screens.on_a_phone }}</h3></div>
+          <div class="mc-phones">
+            <img
+              src="{{ @root }}shots/{{ @shots }}-phone-chat.webp" width="786" height="1702" loading="lazy"
+              alt="{{ index.screens.the_chat_on_a.alt }}"
+            />
+            <img
+              src="{{ @root }}shots/{{ @shots }}-phone-map.webp" width="786" height="1702" loading="lazy"
+              alt="{{ index.screens.the_map_on_a.alt }}"
+            />
+          </div>
+          <p>{{ index.screens.the_whole_panel_laid }}</p>
+        </figure>
+      </section>
+
+      <section id="install">
+        <div class="mc-heading">
+          <h2>{{ index.hero.install_it }}</h2>
+          <p>{{ index.install.each_release_brings_all }}</p>
+        </div>
+
+        <div class="mc-columns">
+          <div class="mc-card">
+            <div class="mc-card-head"><span class="ti ti-download" aria-hidden="true"></span><h3>{{ index.install.the_daemon }}</h3></div>
+            <pre><code>meshctld</code></pre>
+            <p>{{ index.install.one_binary_the_panel }}</p>
+            <p>{{ index.install.on_your_own_machine }}</p>
+          </div>
+
+          <div class="mc-card">
+            <div class="mc-card-head"><span class="ti ti-box" aria-hidden="true"></span><h3>{{ index.install.container }}</h3></div>
+            <pre><code>podman run -d --name meshctl \
+  -p 127.0.0.1:7434:7434 \
+  -v meshctl:/var/lib/meshctl \
+  ghcr.io/ogarcia/meshctl:latest</code></pre>
+            <p>{{ index.install.for_amd64_and_arm64 }}</p>
+          </div>
+        </div>
+
+        <div class="mc-columns">
+          <div class="mc-card">
+            <div class="mc-card-head"><span class="ti ti-device-desktop" aria-hidden="true"></span><h3>{{ index.install.desktop_app }}</h3></div>
+            <ul>
+              <li>{{ index.install.windows_a_portable_folder }}</li>
+              <li>{{ index.install.linux_a_flatpak_flatpak }}</li>
+            </ul>
+            <p>{{ index.install.the_daemon_inside_on }}</p>
+          </div>
+
+          <div class="mc-card">
+            <div class="mc-card-head"><span class="ti ti-device-mobile" aria-hidden="true"></span><h3>{{ index.install.on_your_phone }}</h3></div>
+            <p>{{ index.install.android_an_apk_android }}</p>
+            <p>{{ index.install.any_phone_with_meshctl }}</p>
+          </div>
+        </div>
+
+        <div class="mc-card">
+          <div class="mc-card-head"><span class="ti ti-flask" aria-hidden="true"></span><h3>{{ site.fake_radios }}</h3></div>
+          <p>{{ index.install.no_radio_at_hand }}</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="mc-footer">
+      <div class="mc-footer-inner">
+        <p>{{ site.made_with_in_galicia }} <img class="flag" src="{{ @root }}flags/eu.svg" width="21" height="14" alt=""> {{ site.by }}</p>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,345 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+  How to use meshctl, once it runs: what the panel does that is not plain at a
+  glance. Installing and running it is in the README. Made, in every language,
+  from website/pages/guide.html and the texts in locales/website/:
+  website/README.md says how.
+-->
+<html lang="{{ @lang }}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ guide.head.title }}</title>
+
+    <meta name="description" content="{{ guide.head.description }}" />
+    <link rel="canonical" href="{{ @url }}" />
+    {{ @alternates }}
+
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="meshctl" />
+    <meta property="og:title" content="{{ guide.head.og_title }}" />
+    <meta property="og:description" content="{{ guide.head.og_description }}" />
+    <meta property="og:url" content="{{ @url }}" />
+    <meta property="og:image" content="https://meshctl.ogarcia.me/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="{{ guide.head.og_image_alt }}" />
+    <meta property="og:locale" content="{{ @locale }}" />
+    {{ @locale_alternates }}
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="icon" href="{{ @root }}favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="{{ @root }}apple-touch-icon.png" />
+
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)" />
+
+    <link rel="preload" href="{{ @root }}fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="{{ @root }}meshctl.css" />
+  </head>
+
+  <body>
+    <header class="mc-header">
+      <div class="mc-header-inner">
+        <a class="mc-brand" href="./">
+          <svg class="mc-logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path stroke-width="2.2" d="M9.31 18.25L6 26M17.9 15.37L26 20M6 26L26 20M18.17 9.15L25 6"/><g fill="currentColor" stroke="none"><circle cx="6" cy="26" r="4.1"/><circle cx="26" cy="20" r="4.1"/><circle cx="25" cy="6" r="4.1"/><path fill-rule="evenodd" d="M11.07 8.01L11.11 6.67L12.89 6.67L12.93 8.01L14.17 8.52L15.14 7.61L16.39 8.86L15.48 9.83L15.99 11.07L17.33 11.11L17.33 12.89L15.99 12.93L15.48 14.17L16.39 15.14L15.14 16.39L14.17 15.48L12.93 15.99L12.89 17.33L11.11 17.33L11.07 15.99L9.83 15.48L8.86 16.39L7.61 15.14L8.52 14.17L8.01 12.93L6.67 12.89L6.67 11.11L8.01 11.07L8.52 9.83L7.61 8.86L8.86 7.61L9.83 8.52ZM13.6 12A1.6 1.6 0 1 0 10.4 12A1.6 1.6 0 1 0 13.6 12Z"/></g></svg>
+          meshctl
+        </a>
+        <nav class="mc-nav" aria-label="{{ site.sections.aria-label }}">
+          <a class="wide" href="./#features">{{ site.features }}</a>
+          <a class="wide" href="./#install">{{ site.install }}</a>
+          <a href="guide.html" aria-current="page">{{ site.guide }}</a>
+          <a href="fakes.html">{{ site.fake_radios }}</a>
+          <a href="https://github.com/ogarcia/meshctl">GitHub<span class="mc-nav-external" aria-hidden="true">↗</span></a>
+        </nav>
+        <details class="mc-lang">
+          <summary title="{{ site.language }}"><span class="ti ti-language" aria-hidden="true"></span><span class="mc-lang-code">{{ @code }}</span><span class="mc-sr">{{ site.language }}</span></summary>
+          <ul>
+            {{ @languages }}
+          </ul>
+        </details>
+      </div>
+    </header>
+
+    <main class="mc-content mc-guide">
+      <nav class="mc-toc" aria-label="{{ guide.intro.contents.aria-label }}">
+        <p class="mc-toc-title">{{ guide.intro.contents.aria-label }}</p>
+        <ol>
+          <li>{{ guide.intro.the_first_radio }}</li>
+          <li>{{ guide.intro.several_radios }}</li>
+          <li>{{ guide.intro.nodes }}</li>
+          <li>{{ guide.intro.the_map }}</li>
+          <li><a href="#waypoints">Waypoints</a></li>
+          <li><a href="#chat">Chat</a></li>
+          <li>{{ guide.intro.message_marks }}</li>
+          <li>{{ guide.intro.sharing_in_a_chat }}</li>
+          <li>{{ guide.intro.links_and_qr_codes }}</li>
+          <li>{{ guide.intro.notifications }}</li>
+          <li>{{ guide.intro.automatic_replies }}</li>
+          <li>{{ guide.intro.live }}</li>
+          <li>{{ guide.intro.a_radio_s_settings }}</li>
+          <li>{{ guide.intro.administering_a_node }}</li>
+          <li>{{ guide.intro.what_meshctl_keeps }}</li>
+          <li>{{ guide.intro.appearance }}</li>
+          <li>{{ guide.intro.the_command_line }}</li>
+        </ol>
+      </nav>
+
+      <div class="mc-guide-body">
+        <div class="mc-guide-intro">
+          <h1>{{ site.guide }}</h1>
+          <p class="lead">{{ guide.intro.what_meshctl_does_that }}</p>
+        </div>
+
+        <section id="first-radio">
+          <div class="mc-heading"><h2><span class="ti ti-plug" aria-hidden="true"></span> {{ guide.first-radio.the_first_radio }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.first-radio.with_no_radio_yet }}</p>
+            <ul>
+              <li>{{ guide.first-radio.on_the_network_its }}</li>
+              <li>{{ guide.first-radio.over_usb_the_device }}</li>
+              <li>{{ guide.first-radio.by_bluetooth_in_the }}</li>
+            </ul>
+            <p>{{ guide.first-radio.meshctl_connects_receives_its }}</p>
+            <p>{{ guide.first-radio.a_radio_serves_one }}</p>
+            <p>{{ guide.first-radio.if_meshctl_was_started }}</p>
+          </div>
+        </section>
+
+        <section id="radios">
+          <div class="mc-heading"><h2><span class="ti ti-radio" aria-hidden="true"></span> {{ guide.radios.several_radios }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.radios.each_radio_is_a }}</p>
+            <p>{{ guide.radios.the_gear_at_the }}</p>
+            <ul>
+              <li>{{ guide.radios.order_drag_a_row }}</li>
+              <li>{{ guide.radios.the_eye_hides_a }}</li>
+              <li>{{ guide.radios.the_switch_is_connect }}</li>
+              <li>{{ guide.radios.its_button_up_to }}</li>
+              <li>{{ guide.radios.share_the_phone_s }}</li>
+              <li>{{ guide.radios.its_battery_last_what }}</li>
+            </ul>
+            <p>{{ guide.radios.a_radio_that_runs }}</p>
+            <p>{{ guide.radios.on_android_a_radio }}</p>
+            <p>{{ guide.radios.a_radio_that_is }}</p>
+          </div>
+        </section>
+
+        <section id="nodes">
+          <div class="mc-heading"><h2><span class="ti ti-broadcast" aria-hidden="true"></span> {{ guide.nodes.nodes }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.nodes.nodes_lists_every_node }}</p>
+            <p>{{ guide.nodes.the_star_on_a }}</p>
+            <p>{{ guide.nodes.each_avatar_has_a }}</p>
+            <p>{{ guide.nodes.a_node_s_page }}</p>
+            <ul>
+              <li>{{ guide.nodes.meshtastic_node_info_position }}</li>
+              <li>{{ guide.nodes.meshcore_status_telemetry_owner }}</li>
+            </ul>
+            <p>{{ guide.nodes.its_page_also_has }}</p>
+            <p>{{ guide.nodes.on_meshcore_the_route }}</p>
+            <p>{{ guide.nodes.the_arrow_in_its }}</p>
+            <p>{{ guide.nodes.removing_a_node_offers }}</p>
+            <p>{{ guide.nodes.the_bin_in_the }}</p>
+          </div>
+        </section>
+
+        <section id="map">
+          <div class="mc-heading"><h2><span class="ti ti-map-2" aria-hidden="true"></span> {{ guide.map.the_map }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.map.every_node_that_has }}</p>
+            <p>{{ guide.map.the_three_dots_under }}</p>
+            <p>{{ guide.map.a_node_s_popup }}</p>
+          </div>
+        </section>
+
+        <section id="waypoints">
+          <div class="mc-heading"><h2><span class="ti ti-map-pin" aria-hidden="true"></span> Waypoints</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.waypoints.meshtastic_s_points_on }}</p>
+            <ul>
+              <li>{{ guide.waypoints.to_share_one_a }}</li>
+              <li>{{ guide.waypoints.hops_how_far_it }}</li>
+              <li>{{ guide.waypoints.locked_no_other_node }}</li>
+              <li>{{ guide.waypoints.only_in_meshctl_it }}</li>
+              <li>{{ guide.waypoints.its_popup_tells_who }}</li>
+              <li>{{ guide.waypoints.the_pin_under_the }}</li>
+            </ul>
+            <p>{{ guide.waypoints.a_waypoint_may_have }}</p>
+            <p>{{ guide.waypoints.a_node_going_in }}</p>
+            <p class="mc-warning"><span class="ti ti-alert-triangle" aria-hidden="true"></span> {{ guide.waypoints.the_firmware_takes_no }}</p>
+          </div>
+        </section>
+
+        <section id="chat">
+          <div class="mc-heading"><h2><span class="ti ti-message" aria-hidden="true"></span> Chat</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.chat.channels_direct_messages_and }}</p>
+            <ul>
+              <li>{{ guide.chat.a_message_s_menu }}</li>
+              <li>{{ guide.chat.and_a_name_mentions }}</li>
+              <li>{{ guide.chat.silence_in_the_chat }}</li>
+              <li>{{ guide.chat.empty_the_channel_or }}</li>
+            </ul>
+            <p>{{ guide.chat.on_meshcore_the_radio }}</p>
+          </div>
+        </section>
+
+        <section id="marks">
+          <div class="mc-heading"><h2><span class="ti ti-checks" aria-hidden="true"></span> {{ guide.marks.message_marks }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.marks.each_message_you_send }}</p>
+            <div class="mc-table">
+              <table>
+                <thead><tr><th>{{ guide.marks.mark }}</th><th>{{ guide.marks.what_it_means }}</th></tr></thead>
+                <tbody>
+                  <tr><td>{{ guide.marks.a_clock }}</td><td>{{ guide.marks.not_in_the_radio }}</td></tr>
+                  <tr><td>{{ guide.marks.one_grey_tick }}</td><td>{{ guide.marks.sent_with_nobody_known }}</td></tr>
+                  <tr><td>{{ guide.marks.two_blue_ticks }}</td><td>{{ guide.marks.got_on_a_channel }}</td></tr>
+                  <tr><td>{{ guide.marks.a_crossed_antenna }}</td><td>{{ guide.marks.nobody_heard_it_after }}</td></tr>
+                  <tr><td>{{ guide.marks.a_red_alert }}</td><td>{{ guide.marks.it_failed_otherwise_the }}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="sharing">
+          <div class="mc-heading"><h2><span class="ti ti-send" aria-hidden="true"></span> {{ guide.sharing.sharing_in_a_chat }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.sharing.the_beside_the_message }}</p>
+            <ul>
+              <li>{{ guide.sharing.a_contact_the_radio }}</li>
+              <li>{{ guide.sharing.a_channel_of_the }}</li>
+              <li>{{ guide.sharing.where_the_radio_is }}</li>
+            </ul>
+            <p>{{ guide.sharing.what_others_share_shows }}</p>
+          </div>
+        </section>
+
+        <section id="links">
+          <div class="mc-heading"><h2><span class="ti ti-qrcode" aria-hidden="true"></span> {{ guide.links.links_and_qr_codes }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.links.the_links_the_meshtastic }}</p>
+            <ul>
+              <li>{{ guide.links.a_contact_from_the }}</li>
+              <li>{{ guide.links.channels_from_the_radio }}</li>
+              <li>{{ guide.links.a_lora_from_the }}</li>
+            </ul>
+            <p>{{ guide.links.the_browser_allows_the }}</p>
+            <p>{{ guide.links.the_radio_s_own }}</p>
+          </div>
+        </section>
+
+        <section id="notifications">
+          <div class="mc-heading"><h2><span class="ti ti-bell-ringing" aria-hidden="true"></span> {{ guide.notifications.notifications }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.notifications.meshctl_s_settings_notifications }}</p>
+            <ul>
+              <li>{{ guide.notifications.where_for_each_radio }}</li>
+              <li>{{ guide.notifications.how_they_look_with }}</li>
+            </ul>
+            <p>{{ guide.notifications.never_of_the_conversation }}</p>
+          </div>
+        </section>
+
+        <section id="replies">
+          <div class="mc-heading"><h2><span class="ti ti-robot" aria-hidden="true"></span> {{ guide.replies.automatic_replies }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.replies.meshctl_s_settings_automatic }}</p>
+            <ul>
+              <li>{{ guide.replies.when_someone_writes_one }}</li>
+              <li>{{ guide.replies.answer_with_a_reaction }}</li>
+              <li>{{ guide.replies.where_for_each_radio }}</li>
+            </ul>
+            <p>{{ guide.replies.the_text_takes_variables }}</p>
+            <div class="mc-table">
+              <table>
+                <thead><tr><th>Variable</th><th>{{ guide.replies.what_it_says }}</th></tr></thead>
+                <tbody>
+                  <tr><td><code>{LONG_NAME}</code></td><td>{{ guide.replies.who_wrote_it_by }}</td></tr>
+                  <tr><td><code>{SHORT_NAME}</code></td><td>{{ guide.replies.who_wrote_it_by_2 }}</td></tr>
+                  <tr><td><code>{NODE_ID}</code></td><td>{{ guide.replies.who_wrote_it_by_3 }}</td></tr>
+                  <tr><td><code>{HOPS}</code></td><td>{{ guide.replies.the_hops_it_took }}</td></tr>
+                  <tr><td><code>{KANGAROO_HOPS}</code></td><td>{{ guide.replies.the_hops_it_took_2 }}</td></tr>
+                  <tr><td><code>{SNR}</code>, <code>{RSSI}</code></td><td>{{ guide.replies.the_signal_it_came }}</td></tr>
+                  <tr><td><code>{CHANNEL}</code></td><td>{{ guide.replies.the_channel_it_came }}</td></tr>
+                  <tr><td><code>{DATE}</code>, <code>{TIME}</code></td><td>{{ guide.replies.when_it_is_answered }}</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>{{ guide.replies.a_message_is_answered }}</p>
+          </div>
+        </section>
+
+        <section id="live">
+          <div class="mc-heading"><h2><span class="ti ti-activity" aria-hidden="true"></span> {{ guide.live.live }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.live.every_packet_the_radio }}</p>
+            <p>{{ guide.live.a_packet_opened_shows }}</p>
+          </div>
+        </section>
+
+        <section id="settings">
+          <div class="mc-heading"><h2><span class="ti ti-adjustments" aria-hidden="true"></span> {{ guide.settings.a_radio_s_settings }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.settings.the_radio_s_user }}</p>
+            <p><span class="ti ti-lock" aria-hidden="true"></span> {{ guide.settings.what_a_radio_keeps }}</p>
+            <p>{{ guide.settings.its_admin_keys_are }}</p>
+          </div>
+        </section>
+
+        <section id="admin">
+          <div class="mc-heading"><h2><span class="ti ti-settings" aria-hidden="true"></span> {{ guide.admin.administering_a_node }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.admin.meshctl_can_read_and }}</p>
+            <p>{{ guide.admin.the_node_has_to }}</p>
+            <p>{{ guide.admin.then_on_the_node }}</p>
+            <p>{{ guide.admin.nodes_under_device_changes }}</p>
+            <p class="mc-warning"><span class="ti ti-alert-triangle" aria-hidden="true"></span> {{ guide.admin.each_change_asks_first }}</p>
+            <p>{{ guide.admin.the_firmware_s_old }}</p>
+          </div>
+        </section>
+
+        <section id="data">
+          <div class="mc-heading"><h2><span class="ti ti-database" aria-hidden="true"></span> {{ guide.data.what_meshctl_keeps }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.data.meshctl_s_settings_data }}</p>
+            <p>{{ guide.data.it_cleans_on_its }}</p>
+          </div>
+        </section>
+
+        <section id="appearance">
+          <div class="mc-heading"><h2><span class="ti ti-sun" aria-hidden="true"></span> {{ guide.appearance.appearance }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.appearance.the_theme_light_dark }}</p>
+            <ul>
+              <li>{{ guide.appearance.openstreetmap_s_tiles_come }}</li>
+              <li>{{ guide.appearance.vector_maps_come_detailed }}</li>
+              <li>{{ guide.appearance.a_browser_that_cannot }}</li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="cli">
+          <div class="mc-heading"><h2><span class="ti ti-terminal-2" aria-hidden="true"></span> {{ guide.cli.the_command_line }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ guide.cli.meshctl_beside_the_daemon }}</p>
+            <pre>{{ guide.cli.meshctl_radios_the_radios }}</pre>
+            <p>{{ guide.cli.a_radio_is_said }}</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="mc-footer">
+      <div class="mc-footer-inner">
+        <p>{{ site.made_with_in_galicia }} <img class="flag" src="{{ @root }}flags/eu.svg" width="21" height="14" alt=""> {{ site.by }}</p>
+      </div>
+    </footer>
+  </body>
+</html>

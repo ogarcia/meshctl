@@ -1,0 +1,294 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+  The fake radios: what they are, how to get and run them, their panel, their
+  command line, scenarios, files and API. Their full reference is
+  fakes/README.md. Made, in every language, from website/pages/fakes.html and
+  the texts in locales/website/: website/README.md says how.
+-->
+<html lang="{{ @lang }}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ fakes.head.title }}</title>
+
+    <meta name="description" content="{{ fakes.head.description }}" />
+    <link rel="canonical" href="{{ @url }}" />
+    {{ @alternates }}
+
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="meshctl" />
+    <meta property="og:title" content="{{ fakes.head.og_title }}" />
+    <meta property="og:description" content="{{ fakes.head.og_description }}" />
+    <meta property="og:url" content="{{ @url }}" />
+    <meta property="og:image" content="https://meshctl.ogarcia.me/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="{{ fakes.head.og_image_alt }}" />
+    <meta property="og:locale" content="{{ @locale }}" />
+    {{ @locale_alternates }}
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="icon" href="{{ @root }}favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="{{ @root }}apple-touch-icon.png" />
+
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)" />
+
+    <link rel="preload" href="{{ @root }}fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="{{ @root }}meshctl.css" />
+  </head>
+
+  <body>
+    <header class="mc-header">
+      <div class="mc-header-inner">
+        <a class="mc-brand" href="./">
+          <svg class="mc-logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path stroke-width="2.2" d="M9.31 18.25L6 26M17.9 15.37L26 20M6 26L26 20M18.17 9.15L25 6"/><g fill="currentColor" stroke="none"><circle cx="6" cy="26" r="4.1"/><circle cx="26" cy="20" r="4.1"/><circle cx="25" cy="6" r="4.1"/><path fill-rule="evenodd" d="M11.07 8.01L11.11 6.67L12.89 6.67L12.93 8.01L14.17 8.52L15.14 7.61L16.39 8.86L15.48 9.83L15.99 11.07L17.33 11.11L17.33 12.89L15.99 12.93L15.48 14.17L16.39 15.14L15.14 16.39L14.17 15.48L12.93 15.99L12.89 17.33L11.11 17.33L11.07 15.99L9.83 15.48L8.86 16.39L7.61 15.14L8.52 14.17L8.01 12.93L6.67 12.89L6.67 11.11L8.01 11.07L8.52 9.83L7.61 8.86L8.86 7.61L9.83 8.52ZM13.6 12A1.6 1.6 0 1 0 10.4 12A1.6 1.6 0 1 0 13.6 12Z"/></g></svg>
+          meshctl
+        </a>
+        <nav class="mc-nav" aria-label="{{ site.sections.aria-label }}">
+          <a class="wide" href="./#features">{{ site.features }}</a>
+          <a class="wide" href="./#install">{{ site.install }}</a>
+          <a href="guide.html">{{ site.guide }}</a>
+          <a href="fakes.html" aria-current="page">{{ site.fake_radios }}</a>
+          <a href="https://github.com/ogarcia/meshctl">GitHub<span class="mc-nav-external" aria-hidden="true">↗</span></a>
+        </nav>
+        <details class="mc-lang">
+          <summary title="{{ site.language }}"><span class="ti ti-language" aria-hidden="true"></span><span class="mc-lang-code">{{ @code }}</span><span class="mc-sr">{{ site.language }}</span></summary>
+          <ul>
+            {{ @languages }}
+          </ul>
+        </details>
+      </div>
+    </header>
+
+    <main class="mc-content mc-guide">
+      <nav class="mc-toc" aria-label="{{ fakes.intro.contents.aria-label }}">
+        <p class="mc-toc-title">{{ fakes.intro.contents.aria-label }}</p>
+        <ol>
+          <li>{{ fakes.intro.what_they_are }}</li>
+          <li>{{ fakes.intro.getting_them }}</li>
+          <li>{{ fakes.intro.the_panel }}</li>
+          <li>{{ fakes.intro.the_command_line }}</li>
+          <li>{{ fakes.intro.scenarios }}</li>
+          <li>{{ fakes.intro.your_own_scenarios }}</li>
+          <li>{{ fakes.intro.the_node_s_file }}</li>
+          <li>{{ fakes.intro.the_api }}</li>
+          <li>{{ fakes.intro.the_crowd }}</li>
+        </ol>
+      </nav>
+
+      <div class="mc-guide-body">
+        <div class="mc-guide-intro">
+          <h1>{{ site.fake_radios }}</h1>
+          <p class="lead">{{ fakes.intro.a_meshtastic_radio_and }}</p>
+        </div>
+
+        <section id="what">
+          <div class="mc-heading"><h2><span class="ti ti-flask" aria-hidden="true"></span> {{ fakes.what.what_they_are }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ fakes.what.two_programs_fake_meshtastic }}</p>
+            <p>{{ fakes.what.around_them_a_mesh }}</p>
+            <ul>
+              <li>{{ fakes.what.nodes_that_answer_when }}</li>
+              <li>{{ fakes.what.a_crowd_of_up }}</li>
+              <li>{{ fakes.what.scenarios_conversations_direct_messages }}</li>
+              <li>{{ fakes.what.a_panel_in_the }}</li>
+            </ul>
+            <p>{{ fakes.what.they_are_meant_for }}</p>
+          </div>
+        </section>
+
+        <section id="get">
+          <div class="mc-heading"><h2><span class="ti ti-download" aria-hidden="true"></span> {{ fakes.get.getting_them }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ fakes.get.each_release_brings_an }}</p>
+            <pre><code>tar xzf meshctl-fakes-*-x86_64-unknown-linux-musl.tar.gz
+cd meshctl-fakes-*/
+./fake-meshtastic --config examples/meshtastic.toml</code></pre>
+            <p>{{ fakes.get.the_meshtastic_radio_listens }}</p>
+            <p>{{ fakes.get.then_add_it_to }}</p>
+            <p>{{ fakes.get.from_the_source_with }}</p>
+          </div>
+        </section>
+
+        <section id="panel">
+          <div class="mc-heading"><h2><span class="ti ti-device-desktop" aria-hidden="true"></span> {{ fakes.panel.the_panel }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ fakes.panel.a_terminal_in_the }}</p>
+            <figure>
+              <img src="{{ @root }}shots/fakes-do.webp" width="1600" height="900"
+                   alt="{{ fakes.panel.the_fake_meshtastic_radio.alt }}" />
+              <figcaption>{{ fakes.panel.do_your_scenarios_first }}</figcaption>
+            </figure>
+            <figure>
+              <img src="{{ @root }}shots/fakes-nodes.webp" width="1600" height="900" loading="lazy"
+                   alt="{{ fakes.panel.the_list_of_nodes.alt }}" />
+              <figcaption>{{ fakes.panel.nodes_every_node_it }}</figcaption>
+            </figure>
+            <figure>
+              <img src="{{ @root }}shots/fakes-chats.webp" width="1600" height="900" loading="lazy"
+                   alt="{{ fakes.panel.a_channel_s_conversation.alt }}" />
+              <figcaption>{{ fakes.panel.chats_its_conversations_as }}</figcaption>
+            </figure>
+            <figure>
+              <img src="{{ @root }}shots/fakes-meshcore-chats.webp" width="1600" height="900" loading="lazy"
+                   alt="{{ fakes.panel.the_fake_meshcore_radio.alt }}" />
+              <figcaption>{{ fakes.panel.the_meshcore_radio_the }}</figcaption>
+            </figure>
+            <figure>
+              <img src="{{ @root }}shots/fakes-node.webp" width="1600" height="900" loading="lazy"
+                   alt="{{ fakes.panel.the_node_s_settings.alt }}" />
+              <figcaption>{{ fakes.panel.node_the_node_it }}</figcaption>
+            </figure>
+            <p>{{ fakes.panel.state_shows_how_the }}</p>
+            <div class="mc-phones">
+              <img src="{{ @root }}shots/fakes-phone-do.webp" width="786" height="1702" loading="lazy"
+                   alt="{{ fakes.panel.the_panel_on_a.alt }}" />
+              <img src="{{ @root }}shots/fakes-phone-chats.webp" width="786" height="1702" loading="lazy"
+                   alt="{{ fakes.panel.a_conversation_on_a.alt }}" />
+            </div>
+          </div>
+        </section>
+
+        <section id="line">
+          <div class="mc-heading"><h2><span class="ti ti-terminal-2" aria-hidden="true"></span> {{ fakes.line.the_command_line }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ fakes.line.at_the_foot_of }}</p>
+            <figure>
+              <img src="{{ @root }}shots/fakes-line.webp" width="1600" height="900" loading="lazy"
+                   alt="{{ fakes.line.the_command_line_with.alt }}" />
+              <figcaption>{{ fakes.line.a_node_to_speak }}</figcaption>
+            </figure>
+            <pre>{{ fakes.line.run_lab_the_lab }}</pre>
+            <p>{{ fakes.line.the_same_program_is }}</p>
+            <pre><code>./fake-meshtastic do run chat 1
+printf 'crowd 50\nrun dms\n' | ./fake-meshtastic do
+./fake-meshcore do --api 192.168.1.20:5001 advert repeater</code></pre>
+          </div>
+        </section>
+
+        <section id="scenarios">
+          <div class="mc-heading"><h2><span class="ti ti-message" aria-hidden="true"></span> {{ fakes.scenarios.scenarios }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ fakes.scenarios.a_scenario_brings_the }}</p>
+            <div class="mc-table is-wrap">
+              <table>
+                <thead><tr><th>Meshtastic</th><th>{{ fakes.scenarios.what_it_does }}</th></tr></thead>
+                <tbody>
+                  <tr><td><code>chat &lt;slot&gt;</code></td><td>{{ fakes.scenarios.five_nodes_talk_on }}</td></tr>
+                  <tr><td><code>past &lt;slot&gt;</code></td><td>{{ fakes.scenarios.a_node_heard_on }}</td></tr>
+                  <tr><td><code>dms</code></td><td>{{ fakes.scenarios.nine_nodes_write_to }}</td></tr>
+                  <tr><td><code>waypoints &lt;slot&gt;</code></td><td>{{ fakes.scenarios.three_waypoints_shared_on }}</td></tr>
+                  <tr><td><code>history &lt;hours&gt;</code></td><td>{{ fakes.scenarios.a_weather_station_s }}</td></tr>
+                  <tr><td><code>storeforward</code></td><td>{{ fakes.scenarios.a_store_forward_router }}</td></tr>
+                  <tr><td><code>crowd</code>, <code>telemetry</code>, <code>position</code>, <code>waypoint</code>, <code>heartbeat</code>, <code>trace</code>, <code>drop</code></td><td>{{ fakes.scenarios.its_own_commands_a }}</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="mc-table is-wrap">
+              <table>
+                <thead><tr><th>MeshCore</th><th>{{ fakes.scenarios.what_it_does }}</th></tr></thead>
+                <tbody>
+                  <tr><td><code>chat &lt;slot&gt;</code></td><td>{{ fakes.scenarios.four_people_talk_on }}</td></tr>
+                  <tr><td><code>advert</code>, <code>crowd</code>, <code>trace</code>, <code>drop</code></td><td>{{ fakes.scenarios.its_own_commands_a_2 }}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="own">
+          <div class="mc-heading"><h2><span class="ti ti-file-code" aria-hidden="true"></span> {{ fakes.own.your_own_scenarios }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ fakes.own.a_scenario_is_a }}</p>
+            <pre><code>name = "hello"
+help = "A node greets a channel, and answers whoever writes there."
+undo = "its node"
+
+[[arg]]
+name = "slot"
+type = "slot"
+
+[[node]]
+as = "ana"
+long_name = "Ana"
+hops_away = 1
+
+[[step]]
+at = "1s"
+do = "say #{slot} as {ana} hello, anyone?"
+
+[[on]]
+heard = "#{slot}"
+do = "reply #{slot} as {ana} I read you: {text}"</code></pre>
+            <p>{{ fakes.own.the_radios_own_scenarios }}</p>
+          </div>
+        </section>
+
+        <section id="file">
+          <div class="mc-heading"><h2><span class="ti ti-settings" aria-hidden="true"></span> {{ fakes.file.the_node_s_file }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ fakes.file.with_config_the_radio }}</p>
+            <ul>
+              <li>{{ fakes.file.meshtastic_takes_the_shape }}</li>
+              <li>{{ fakes.file.meshcore_names_its_settings }}</li>
+            </ul>
+            <pre><code>[fake]
+port = 4403
+api = 4404
+listen = "0.0.0.0"
+scenarios = "scenarios"
+
+[[fake.start]]
+scenario = "lab"
+
+[[fake.node]]
+long_name = "Lab neighbour"
+short_name = "NBR"
+hops_away = 0
+answers = "sometimes"</code></pre>
+            <p>{{ fakes.file.a_real_node_s }}</p>
+          </div>
+        </section>
+
+        <section id="api">
+          <div class="mc-heading"><h2><span class="ti ti-api" aria-hidden="true"></span> {{ fakes.api.the_api }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ fakes.api.both_radios_answer_the }}</p>
+            <figure>
+              <img src="{{ @root }}shots/fakes-api.webp" width="1600" height="900" loading="lazy"
+                   alt="{{ fakes.api.the_api_s_reference.alt }}" />
+              <figcaption>{{ fakes.api.every_call_what_it }}</figcaption>
+            </figure>
+            <ul>
+              <li>{{ fakes.api.command_does_a_line }}</li>
+              <li>{{ fakes.api.scenarios_sets_them_up }}</li>
+              <li>{{ fakes.api.nodes_chats_node_and }}</li>
+              <li>{{ fakes.api.events_follows_all_it }}</li>
+            </ul>
+            <pre><code>curl -X POST http://127.0.0.1:4404/command \
+  -H 'Content-Type: application/json' -d '{"line": "run chat 0"}'</code></pre>
+          </div>
+        </section>
+
+        <section id="crowd">
+          <div class="mc-heading"><h2><span class="ti ti-map-pin" aria-hidden="true"></span> {{ fakes.crowd.the_crowd }}</h2></div>
+          <div class="mc-card mc-prose">
+            <p>{{ fakes.crowd.crowd_fills_the_radio }}</p>
+            <p>{{ fakes.crowd.of_every_role_and }}</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="mc-footer">
+      <div class="mc-footer-inner">
+        <p>{{ site.made_with_in_galicia }} <img class="flag" src="{{ @root }}flags/eu.svg" width="21" height="14" alt=""> {{ site.by }}</p>
+      </div>
+    </footer>
+  </body>
+</html>

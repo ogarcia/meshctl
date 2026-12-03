@@ -4,20 +4,30 @@ on:
   push:
     branches: [master]
     # Only what builds nothing: Markdown at the top (not intro.md, which the
-    # API's docs embed), the licence, what git ignores, the website.
+    # API's docs embed), the licence, what git ignores, the website but its
+    # pages, which are templates its tests check.
     paths-ignore:
       - "*.md"
       - "LICENSE"
       - ".gitignore"
-      - "website/**"
+      - "website/*"
+      - "website/flags/**"
+      - "website/fonts/**"
+      - "website/icons/**"
+      - "website/shots/**"
   pull_request:
     # Only what builds nothing: Markdown at the top (not intro.md, which the
-    # API's docs embed), the licence, what git ignores, the website.
+    # API's docs embed), the licence, what git ignores, the website but its
+    # pages, which are templates its tests check.
     paths-ignore:
       - "*.md"
       - "LICENSE"
       - ".gitignore"
-      - "website/**"
+      - "website/*"
+      - "website/flags/**"
+      - "website/fonts/**"
+      - "website/icons/**"
+      - "website/shots/**"
 
 env:
   CARGO_TERM_COLOR: always

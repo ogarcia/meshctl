@@ -3,11 +3,12 @@
 
 name: Website
 
-# The site in `website/` is HTML and one stylesheet, so there is nothing to
-# build: this uploads the directory as it stands and asks Pages to serve it.
-# It is a workflow rather than the branch setting because that setting can only
-# publish the root of the repository or `docs/`, and `docs/` is worth keeping
-# free for documentation.
+# The site is HTML and one stylesheet, its pages made in every language by
+# `meshctl-site` from their templates in `website/pages/` and their texts in
+# `locales/website/`: this makes them, with the rest of `website/` as it stands,
+# and asks Pages to serve the lot. It is a workflow rather than the branch
+# setting because that setting can only publish the root of the repository or
+# `docs/`, and `docs/` is worth keeping free for documentation.
 #
 # Pages has to be switched on for the repository with GitHub Actions as its
 # source, under Settings, or the deployment has nothing to deploy to and answers
@@ -24,6 +25,9 @@ on:
     branches: [master]
     paths:
       - 'website/**'
+      - 'locales/website/**'
+      - 'locales/src/**'
+      - 'site/**'
       - '.github/workflows/pages.yml'
   # For publishing the site again without a change to it — the first time it is
   # switched on, after the domain is pointed at it, or after a failure. This
@@ -55,13 +59,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # Its tests first: a page that uses a text there is none of, or a
+      # translation behind English or with markup of its own, is not published.
+      - name: Check the pages and their texts
+        run: cargo test -p meshctl-site -p meshctl-locales
+
+      - name: Make the site
+        run: cargo run -p meshctl-site -- _site
 
       # No `configure-pages` step: what it does is hand a generator the base URL
       # it should write links against, and every link on this site is either
-      # relative or absolute already.
+      # relative or absolute already, and its address comes from `CNAME`.
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: website
+          path: _site
 
   publish:
     name: Publish the site

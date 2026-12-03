@@ -6,12 +6,15 @@ on:
     # Bare semver tags: 0.1.0, 1.2.3-rc1 (no "v" prefix)
     tags: ["[0-9]*"]
     # Only what builds nothing: Markdown at the top (not intro.md, which the
-    # API's docs embed), the licence, what git ignores, the website.
+    # API's docs embed), the licence, what git ignores, the website, its texts
+    # and what makes it.
     paths-ignore:
       - "*.md"
       - "LICENSE"
       - ".gitignore"
       - "website/**"
+      - "locales/website/**"
+      - "site/**"
   pull_request:
     paths:
       - "Containerfile"
@@ -24,6 +27,7 @@ on:
       - "core/**"
       - "api/**"
       - "locales/**"
+      - "!locales/website/**"
       - "server/**"
       - "web/**"
       - ".github/workflows/container.yml"

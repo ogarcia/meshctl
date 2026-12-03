@@ -18,7 +18,7 @@
 # both: it needs WebKitGTK on Linux, which a daemon's build host need not
 # have; CI checks it on its own, and the desktop packages build it.
 [workspace]
-members = ["proto", "core", "api", "locales", "server", "web", "desktop", "cli", "fakes"]
+members = ["proto", "core", "api", "locales", "server", "web", "desktop", "cli", "fakes", "site"]
 default-members = ["proto", "core", "api", "locales", "server", "cli"]
 resolver = "3"
 

@@ -3,18 +3,24 @@
 Every text meshctl shows people is here, one JSON file per language in each
 catalog, English being the reference:
 
-| Catalog   | What it holds                                                    |
-| --------- | ---------------------------------------------------------------- |
-| `panel/`  | The interface: its menus, buttons, messages and notifications    |
-| `codes/`  | The radios' codes and the settings, in words (see below)         |
-| `system/` | What the daemon and the desktop app say outside the interface    |
-| `cli/`    | The command line, `meshctl`: its help and its messages           |
+| Catalog    | What it holds                                                   |
+| ---------- | --------------------------------------------------------------- |
+| `panel/`   | The interface: its menus, buttons, messages and notifications   |
+| `codes/`   | The radios' codes and the settings, in words (see below)        |
+| `system/`  | What the daemon and the desktop app say outside the interface   |
+| `cli/`     | The command line, `meshctl`: its help and its messages          |
+| `website/` | The website's pages, <https://meshctl.ogarcia.me>               |
 
 Each file is a flat object of texts by key, the same keys in every language.
 A text a language lacks shows in English meanwhile. `cargo test -p
 meshctl-locales` checks that every language has every key English has, and
 the same values in braces in each text: `{{ name }}` in the interface's,
 `{name}` in the others'.
+
+The website's are whole paragraphs, with their markup: a link, a word in bold.
+A translation keeps the markup and puts its own words around it. A language
+has the website in its own words only once its file is there and whole; until
+then, its pages are not made. `website/README.md` says how they are made.
 
 ## Correcting a text
 
@@ -66,7 +72,9 @@ A code with no words shows as it is, the code itself.
    its name in its own words, its BCP 47 tag, how it writes decimals and
    thousands, and the language of Emojibase's emoji names nearest to it.
 2. Copy each catalog's `en.json` to `<code>.json`, translate it, and record
-   it: `MESHCTL_LOCALES_CHECKED=1 cargo test -p meshctl-locales`.
+   it: `MESHCTL_LOCALES_CHECKED=1 cargo test -p meshctl-locales`. The
+   website's can come later: until it is there, the website is not made in
+   the language.
 3. The Android app and the Linux desktop entry keep their own few words
    where their platforms want them: `desktop/gen/android/app/src/main/res/
    values-<code>/strings.xml`, and `desktop/flatpak/`.

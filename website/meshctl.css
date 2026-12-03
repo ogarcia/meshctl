@@ -139,6 +139,7 @@ p, figure, h1, h2, h3 { margin: 0; }
 .ti-file-code { --icon: url(icons/file-code.svg); }
 .ti-api { --icon: url(icons/api.svg); }
 .ti-flask { --icon: url(icons/flask.svg); }
+.ti-language { --icon: url(icons/language.svg); }
 
 /* --- the bar on top, as the interface's headings ------------------------- */
 
@@ -195,13 +196,18 @@ p, figure, h1, h2, h3 { margin: 0; }
 .mc-nav a[aria-current="page"] { background: var(--mc-soft); color: var(--mc-primary); font-weight: 600; }
 .mc-nav-external { margin-left: 4px; font-size: 12px; color: var(--mc-muted); }
 
-/* The other language. */
+/* The language: a menu of them all, each by its own name, with no script; a
+   choice takes the page there, and the button closes it again. */
 .mc-lang {
+  position: relative;
   margin-left: auto;
+  flex-shrink: 0;
+}
+
+.mc-lang summary {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-width: 36px;
+  gap: 6px;
   height: 36px;
   padding: 0 10px;
   border: 1px solid var(--mc-border);
@@ -209,9 +215,52 @@ p, figure, h1, h2, h3 { margin: 0; }
   color: var(--mc-muted);
   font-size: 13px;
   font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
 }
 
-.mc-lang:hover { background: var(--mc-raised); color: var(--mc-text); text-decoration: none; }
+.mc-lang summary::-webkit-details-marker { display: none; }
+.mc-lang summary .ti { font-size: 18px; }
+.mc-lang summary:hover,
+.mc-lang[open] summary { background: var(--mc-raised); color: var(--mc-text); }
+
+.mc-lang ul {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 160px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--mc-surface);
+  border: 1px solid var(--mc-border);
+  border-radius: var(--mc-radius-sm);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.mc-lang li a {
+  display: block;
+  padding: 7px 12px;
+  border-radius: 6px;
+  color: var(--mc-text);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.mc-lang li a:hover { background: var(--mc-raised); color: var(--mc-text); text-decoration: none; }
+.mc-lang li a[aria-current="page"] { background: var(--mc-soft); color: var(--mc-primary); font-weight: 600; }
+
+/* Said to a screen reader, not shown. */
+.mc-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 /* --- the content --------------------------------------------------------- */
 

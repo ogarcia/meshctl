@@ -237,6 +237,26 @@ mod tests {
         ]
     }
 
+    /// The website's texts, which the `meshctl-site` crate puts in its pages
+    /// and checks, and no binary here takes in: read from their files, and a
+    /// language with none as having no texts.
+    fn website() -> &'static Catalog {
+        static CATALOG: OnceLock<Catalog> = OnceLock::new();
+        CATALOG.get_or_init(|| {
+            let files: Vec<&str> = LANGUAGES
+                .iter()
+                .map(|info| {
+                    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                        .join("website")
+                        .join(format!("{}.json", info.code));
+                    let json = std::fs::read_to_string(file).unwrap_or_else(|_| "{}".into());
+                    &*Box::leak(json.into_boxed_str())
+                })
+                .collect();
+            Catalog::read(&files)
+        })
+    }
+
     #[test]
     fn every_language_says_what_english_says_with_the_same_values() {
         for (folder, catalog) in catalogs() {
@@ -290,7 +310,7 @@ mod tests {
             .collect();
         let mut behind = Vec::new();
         let mut unrecorded = Vec::new();
-        for (folder, catalog) in catalogs() {
+        for (folder, catalog) in catalogs().into_iter().chain([("website", website())]) {
             let file = checked_file(folder);
             let mut before: Checked = std::fs::read_to_string(&file)
                 .map(|json| serde_json::from_str(&json).expect("checked.json is read"))
