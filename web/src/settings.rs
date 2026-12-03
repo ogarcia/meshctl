@@ -625,54 +625,65 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
         }
     };
 
+    // The MeshCore radio shown, while it is connected: its settings are its
+    // own. Drawn anew only for another radio, not each time this one says
+    // something, which would undo what is being edited of them.
+    let meshcore_ready = Memo::new(move |_| {
+        live.selected_radio()
+            .filter(|radio| {
+                radio.kind == RadioKind::Meshcore
+                    && matches!(radio.link, LinkState::Ready | LinkState::Syncing)
+            })
+            .map(|radio| radio.id)
+    });
+    // Why there are none to show otherwise.
+    let unavailable = move || {
+        let radio = live.selected_radio();
+        let name = radio.as_ref().map(|r| r.name.clone()).unwrap_or_default();
+        match radio {
+            // Switched off: it can be switched on from here.
+            Some(radio) if radio.link == LinkState::Disabled => view! {
+                <EmptyState
+                    icon=empty::POWER
+                    title=t!(i18n, empty_disabled_title, name = name.clone()).into_any()
+                    text=t!(i18n, empty_disabled_text).into_any()
+                >
+                    <button
+                        type="button"
+                        class="primary"
+                        on:click=move |_| crate::radios::quick(live, &radio, |s| s.enabled = true)
+                    >
+                        {t!(i18n, empty_enable)}
+                    </button>
+                </EmptyState>
+            }
+            .into_any(),
+            Some(radio) => {
+                let link = Signal::stored(radio.link);
+                view! {
+                    <EmptyState
+                        icon=empty::PLUG_OFF
+                        title=t!(i18n, empty_offline_title, name = name.clone()).into_any()
+                        text=t!(i18n, empty_offline_text).into_any()
+                    >
+                        <span class=move || format!("badge {}", live.link_class(link.get()))>
+                            <LinkLabel link />
+                        </span>
+                    </EmptyState>
+                }
+                .into_any()
+            }
+            None => ().into_any(),
+        }
+    };
+
     view! {
         <Show
             when=shown
             fallback=move || {
-                let radio = live.selected_radio();
-                let name = radio.as_ref().map(|r| r.name.clone()).unwrap_or_default();
-                match radio {
-                    // A MeshCore radio's settings are its own, while it is
-                    // connected.
-                    Some(radio)
-                        if radio.kind == RadioKind::Meshcore
-                            && matches!(radio.link, LinkState::Ready | LinkState::Syncing) =>
-                    {
-                        view! { <crate::meshcore_settings::MeshcoreSettingsView /> }.into_any()
-                    }
-                    // Switched off: it can be switched on from here.
-                    Some(radio) if radio.link == LinkState::Disabled => view! {
-                        <EmptyState
-                            icon=empty::POWER
-                            title=t!(i18n, empty_disabled_title, name = name.clone()).into_any()
-                            text=t!(i18n, empty_disabled_text).into_any()
-                        >
-                            <button
-                                type="button"
-                                class="primary"
-                                on:click=move |_| crate::radios::quick(live, &radio, |s| s.enabled = true)
-                            >
-                                {t!(i18n, empty_enable)}
-                            </button>
-                        </EmptyState>
-                    }
-                    .into_any(),
-                    Some(radio) => {
-                        let link = Signal::stored(radio.link);
-                        view! {
-                            <EmptyState
-                                icon=empty::PLUG_OFF
-                                title=t!(i18n, empty_offline_title, name = name.clone()).into_any()
-                                text=t!(i18n, empty_offline_text).into_any()
-                            >
-                                <span class=move || format!("badge {}", live.link_class(link.get()))>
-                                    <LinkLabel link />
-                                </span>
-                            </EmptyState>
-                        }
-                        .into_any()
-                    }
-                    None => ().into_any(),
+                move || match meshcore_ready.get() {
+                    Some(_) => view! { <crate::meshcore_settings::MeshcoreSettingsView /> }.into_any(),
+                    None => unavailable.into_any(),
                 }
             }
         >
