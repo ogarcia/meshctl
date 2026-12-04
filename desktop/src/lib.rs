@@ -82,11 +82,13 @@ fn data_dir() -> PathBuf {
     dirs::data_dir().map_or_else(|| PathBuf::from("data"), |dir| dir.join("meshctl"))
 }
 
-/// Where the app says what it does on Windows, which gives it no console:
+/// Where the app says what it does on Windows, which gives it no console,
+/// when RUST_LOG asks it to (`set RUST_LOG=info` before starting it):
 /// `meshctl.log` beside what it keeps, to be sent when something goes
 /// wrong. Each start anew, the one before kept as `meshctl.old.log`.
 #[cfg(target_os = "windows")]
 fn log_file() -> Option<std::fs::File> {
+    std::env::var_os("RUST_LOG")?;
     let dir = data_dir();
     std::fs::create_dir_all(&dir).ok()?;
     let log = dir.join("meshctl.log");
@@ -170,7 +172,8 @@ pub fn run() {
 
     // D-Bus's library, under the portal's, warns of what is not wrong: that
     // it read a request's properties before the portal made it. Its errors
-    // only, unless RUST_LOG says otherwise.
+    // only, unless RUST_LOG says otherwise. On Windows, written to a file
+    // only then.
     let subscriber = tracing_subscriber::fmt().with_env_filter(
         EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,zbus=error".into()),
     );
