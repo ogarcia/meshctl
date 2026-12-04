@@ -247,7 +247,8 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
             tokio::spawn({
                 let (peripheral, ready) = (peripheral.clone(), Arc::clone(&ready));
                 async move {
-                    let _kept = kept;
+                    // The adapter too: on Windows its events end with it.
+                    let _kept = (kept, adapter);
                     loop {
                         loop {
                             match peripheral.read(&from).await {
@@ -307,7 +308,8 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
             let tx = characteristic(&peripheral, UART_TX)?;
             peripheral.subscribe(&tx).await.map_err(unpaired)?;
             tokio::spawn(async move {
-                let _kept = kept;
+                // The adapter too: on Windows its events end with it.
+                let _kept = (kept, adapter);
                 loop {
                     tokio::select! {
                         notified = notifications.next() => match notified {
