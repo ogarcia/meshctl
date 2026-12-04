@@ -762,6 +762,7 @@
   "node_no_power": "It has no power sensors",
   "node_no_neighbors": "Its neighbours module is off",
   "node_coordinates": "Coordinates",
+  "node_coordinates_doubtful": "This node says it is near 0, 0, out at sea: most likely it has no position or is set up wrong. It is left off the map.",
   "node_on_map": "See on the map",
   "node_coordinates_copy": "Copy the coordinates",
   "node_uptime": "On for",

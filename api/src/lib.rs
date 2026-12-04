@@ -1639,6 +1639,20 @@ pub struct Position {
     pub source: Option<PositionSource>,
 }
 
+impl Position {
+    /// How near 0, 0 a position has to be, in degrees on each axis, to be
+    /// doubted: open sea, far from any mesh, and wider than a cell of the
+    /// coarsest precision a channel shares positions with.
+    pub const NOWHERE: f64 = 1.0;
+
+    /// Whether it is likely no place at all: a node with no fix, or set up
+    /// wrong, says 0, 0, and rounded to its precision it reads as the middle
+    /// of the cell 0, 0 falls in, a little off it.
+    pub fn doubtful(&self) -> bool {
+        self.latitude.abs() < Self::NOWHERE && self.longitude.abs() < Self::NOWHERE
+    }
+}
+
 /// How a node came by its position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1702,6 +1716,10 @@ pub struct Node {
     /// repeater or a sensor of the mesh's own: they can be sent all the same.
     pub unmessagable: bool,
     pub position: Option<Position>,
+    /// Where it says it is when that is likely nowhere, near 0, 0 (see
+    /// [`Position::doubtful`]): kept apart, off the map, its `position` none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doubtful_position: Option<Position>,
     /// When it was last heard, in seconds since the epoch.
     pub last_heard: Option<u32>,
     /// Signal to noise ratio of the last packet heard straight from it, in dB.

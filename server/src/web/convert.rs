@@ -77,6 +77,12 @@ pub fn route(route: &mesh::ContactPath) -> api::NodeRoute {
 
 pub fn node(node: &mesh::Node) -> api::Node {
     let user = node.user.as_ref();
+    // Near 0, 0 it is likely nowhere: told, but kept off the map.
+    let at = node.position.as_ref().map(position);
+    let (position, doubtful_position) = match at {
+        Some(at) if at.doubtful() => (None, Some(at)),
+        at => (at, None),
+    };
     api::Node {
         num: node.num,
         id: node.id(),
@@ -90,7 +96,8 @@ pub fn node(node: &mesh::Node) -> api::Node {
             .map(|key| BASE64.encode(key)),
         licensed: user.is_some_and(|u| u.licensed),
         unmessagable: user.is_some_and(|u| u.unmessagable),
-        position: node.position.as_ref().map(position),
+        position,
+        doubtful_position,
         last_heard: node.last_heard,
         snr: node.snr,
         rssi: node.rssi,
@@ -249,5 +256,54 @@ pub fn position(p: &mesh::Position) -> api::Position {
             mesh::PositionSource::Internal => api::PositionSource::Internal,
             mesh::PositionSource::External => api::PositionSource::External,
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn placed(latitude: f64, longitude: f64) -> mesh::Node {
+        mesh::Node {
+            num: 0x0432_c720,
+            user: None,
+            position: Some(mesh::Position {
+                latitude,
+                longitude,
+                altitude: None,
+                radius: Some(730),
+                source: None,
+            }),
+            last_heard: None,
+            snr: None,
+            rssi: None,
+            hops_away: None,
+            advert_hops: None,
+            route: None,
+            via_mqtt: false,
+            favorite: false,
+            ignored: false,
+            muted: false,
+            battery_level: None,
+            voltage: None,
+            channel_utilization: None,
+            on_radio: None,
+            status: None,
+            status_at: None,
+        }
+    }
+
+    #[test]
+    fn a_position_near_nowhere_is_kept_apart() {
+        // 0, 0 rounded to 15 bits, as a node with no fix shares it.
+        let nowhere = node(&placed(0.006_553_6, 0.006_553_6));
+        assert_eq!(nowhere.position, None);
+        assert_eq!(
+            nowhere.doubtful_position.map(|p| p.latitude),
+            Some(0.006_553_6)
+        );
+        let here = node(&placed(43.362_3, -8.411_5));
+        assert_eq!(here.position.map(|p| p.latitude), Some(43.362_3));
+        assert_eq!(here.doubtful_position, None);
     }
 }

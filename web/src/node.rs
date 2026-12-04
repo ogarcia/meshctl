@@ -1950,10 +1950,13 @@ fn PositionSection(at: Option<i64>) -> impl IntoView {
     let live = expect_context::<Live>();
     let asking = expect_context::<Asking>();
     let body = move || {
-        let Some(position) = live
-            .nodes
-            .with(|nodes| nodes.get(&asking.num).and_then(|n| n.position))
-        else {
+        // One near 0, 0 is told, but doubted: it is not on the map.
+        let Some((position, doubtful)) = live.nodes.with(|nodes| {
+            let node = nodes.get(&asking.num)?;
+            node.position
+                .map(|p| (p, false))
+                .or(node.doubtful_position.map(|p| (p, true)))
+        }) else {
             return nothing(i18n).into_any();
         };
         let place = format!("{:.5}, {:.5}", position.latitude, position.longitude);
@@ -1964,6 +1967,7 @@ fn PositionSection(at: Option<i64>) -> impl IntoView {
             PositionSource::External => t_string!(i18n, position_external).to_owned(),
         });
         view! {
+            {doubtful.then(|| view! { <p class="hint warn">{t!(i18n, node_coordinates_doubtful)}</p> })}
             <dl class="facts">
                 {fact(
                     t!(i18n, node_coordinates),

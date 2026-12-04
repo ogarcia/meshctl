@@ -762,6 +762,7 @@
   "node_no_power": "Non ten sensores de enerxía",
   "node_no_neighbors": "Non ten activado o módulo de veciños",
   "node_coordinates": "Coordenadas",
+  "node_coordinates_doubtful": "Este nodo di estar preto de 0, 0, no medio do mar: o máis probable é que non teña posición ou estea mal configurado. Non se amosa no mapa.",
   "node_on_map": "Ver no mapa",
   "node_coordinates_copy": "Copiar as coordenadas",
   "node_uptime": "Acendido",
