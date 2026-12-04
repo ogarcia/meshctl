@@ -3,6 +3,18 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.16.2 (2026-12-04)
+
+- On Windows, a radio by Bluetooth no longer reconnects over and over: the
+  link closed as soon as it opened. Windows is also asked to keep it while
+  in use.
+- On Windows, a radio on USB with USB of its own (nRF52, ESP32-S3) is told
+  someone is at the other end, as Linux and browsers do, so it speaks.
+- On Windows, with `RUST_LOG` set, the app writes what it does to
+  `meshctl.log`, beside what it keeps, the one before kept as
+  `meshctl.old.log`.
+- The container is based on Alpine 3.25.
+
 ## 0.16.1 (2026-12-04)
 
 - A node that says it is near 0, 0, as one with no fix or set up wrong
