@@ -166,11 +166,48 @@ fn write_type(characteristic: &Characteristic) -> WriteType {
     }
 }
 
+/// Windows lets a radio's connection go when it likes, a few seconds idle,
+/// unless asked to keep it, which btleplug does not: as long as this lives,
+/// it is kept.
+#[cfg(target_os = "windows")]
+struct Kept(#[allow(dead_code)] windows::Devices::Bluetooth::GenericAttributeProfile::GattSession);
+
+#[cfg(target_os = "windows")]
+async fn keep(address: &str) -> Option<Kept> {
+    use windows::Devices::Bluetooth::BluetoothLEDevice;
+    use windows::Devices::Bluetooth::GenericAttributeProfile::GattSession;
+    let raw = u64::from_str_radix(&address.replace(':', ""), 16).ok()?;
+    let kept = async {
+        let device = BluetoothLEDevice::FromBluetoothAddressAsync(raw)?.await?;
+        let session = GattSession::FromDeviceIdAsync(&device.BluetoothDeviceId()?)?.await?;
+        session.SetMaintainConnection(true)?;
+        windows::core::Result::Ok(session)
+    }
+    .await;
+    match kept {
+        Ok(session) => Some(Kept(session)),
+        Err(error) => {
+            tracing::warn!(%error, "cannot ask Windows to keep the radio's connection");
+            None
+        }
+    }
+}
+
+/// Elsewhere the system keeps it while it is used.
+#[cfg(not(target_os = "windows"))]
+type Kept = ();
+
+#[cfg(not(target_os = "windows"))]
+async fn keep(_address: &str) -> Option<Kept> {
+    None
+}
+
 /// Connects to a radio and passes its payloads both ways, until either
 /// side goes.
 async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
     let adapter = adapter().await?;
     let peripheral = find(&adapter, &address).await?;
+    let kept = keep(&address).await;
     tokio::time::timeout(CONNECTING, async {
         peripheral.connect().await?;
         peripheral.discover_services().await
@@ -210,6 +247,7 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
             tokio::spawn({
                 let (peripheral, ready) = (peripheral.clone(), Arc::clone(&ready));
                 async move {
+                    let _kept = kept;
                     loop {
                         loop {
                             match peripheral.read(&from).await {
@@ -219,7 +257,10 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
                                         return;
                                     }
                                 }
-                                Err(_) => return,
+                                Err(error) => {
+                                    tracing::warn!(%error, "cannot read from the radio by Bluetooth");
+                                    return;
+                                }
                             }
                         }
                         // Until it has something for the client: its log
@@ -236,7 +277,10 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
                                         }
                                     }
                                     Some(_) => break,
-                                    None => return,
+                                    None => {
+                                        tracing::warn!("the radio by Bluetooth stopped notifying");
+                                        return;
+                                    }
                                 },
                                 event = gone(&mut events, &id) => if event { return },
                             }
@@ -248,7 +292,8 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
             tokio::spawn(async move {
                 let kind = write_type(&to);
                 while let Some(payload) = outgoing.recv().await {
-                    if peripheral.write(&to, &payload, kind).await.is_err() {
+                    if let Err(error) = peripheral.write(&to, &payload, kind).await {
+                        tracing::warn!(%error, "cannot write to the radio by Bluetooth");
                         break;
                     }
                     ready.notify_one();
@@ -262,6 +307,7 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
             let tx = characteristic(&peripheral, UART_TX)?;
             peripheral.subscribe(&tx).await.map_err(unpaired)?;
             tokio::spawn(async move {
+                let _kept = kept;
                 loop {
                     tokio::select! {
                         notified = notifications.next() => match notified {
@@ -271,7 +317,10 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
                                 }
                             }
                             Some(_) => {}
-                            None => return,
+                            None => {
+                                tracing::warn!("the radio by Bluetooth stopped notifying");
+                                return;
+                            }
                         },
                         event = gone(&mut events, &id) => if event { return },
                     }
@@ -280,7 +329,8 @@ async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
             tokio::spawn(async move {
                 let kind = write_type(&rx);
                 while let Some(payload) = outgoing.recv().await {
-                    if peripheral.write(&rx, &payload, kind).await.is_err() {
+                    if let Err(error) = peripheral.write(&rx, &payload, kind).await {
+                        tracing::warn!(%error, "cannot write to the radio by Bluetooth");
                         break;
                     }
                 }
@@ -298,9 +348,15 @@ async fn gone(
     id: &btleplug::platform::PeripheralId,
 ) -> bool {
     match events.next().await {
-        Some(CentralEvent::DeviceDisconnected(went)) => &went == id,
+        Some(CentralEvent::DeviceDisconnected(went)) if &went == id => {
+            tracing::warn!("the system says the radio by Bluetooth went");
+            true
+        }
         Some(_) => false,
-        None => true,
+        None => {
+            tracing::warn!("the system's Bluetooth stopped telling");
+            true
+        }
     }
 }
 

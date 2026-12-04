@@ -82,6 +82,18 @@ fn data_dir() -> PathBuf {
     dirs::data_dir().map_or_else(|| PathBuf::from("data"), |dir| dir.join("meshctl"))
 }
 
+/// Where the app says what it does on Windows, which gives it no console:
+/// `meshctl.log` beside what it keeps, to be sent when something goes
+/// wrong. Each start anew, the one before kept as `meshctl.old.log`.
+#[cfg(target_os = "windows")]
+fn log_file() -> Option<std::fs::File> {
+    let dir = data_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let log = dir.join("meshctl.log");
+    let _ = std::fs::rename(&log, dir.join("meshctl.old.log"));
+    std::fs::File::create(log).ok()
+}
+
 /// The panel's address, or, for a link, the one it is shared to, as an
 /// installed web app is: the panel opens it to add what it holds.
 fn page(port: u16, link: Option<&Url>) -> Url {
@@ -159,11 +171,20 @@ pub fn run() {
     // D-Bus's library, under the portal's, warns of what is not wrong: that
     // it read a request's properties before the portal made it. Its errors
     // only, unless RUST_LOG says otherwise.
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,zbus=error".into()),
-        )
-        .init();
+    let subscriber = tracing_subscriber::fmt().with_env_filter(
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,zbus=error".into()),
+    );
+    #[cfg(target_os = "windows")]
+    let log = log_file();
+    #[cfg(not(target_os = "windows"))]
+    let log: Option<std::fs::File> = None;
+    match log {
+        Some(file) => subscriber
+            .with_ansi(false)
+            .with_writer(std::sync::Mutex::new(file))
+            .init(),
+        None => subscriber.init(),
+    }
 
     // On a desktop, a port free now; on Android, the daemon's own, which
     // its service, in a process of its own, serves on.
