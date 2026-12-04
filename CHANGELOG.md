@@ -3,6 +3,20 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.16.3 (2026-12-04)
+
+- A Meshtastic channel message no longer goes from one check to two and
+  then to nobody heard it. A radio with MQTT hears its own message back
+  from the broker and says someone got it, then goes on trying on the air
+  and gives up if no radio passes it on. Now only a radio passing it on
+  makes it two checks. One got through MQTT says so in its details and in
+  its mark's words, and the API tells it as `via_mqtt`, also on
+  `message_status` events.
+- The fake Meshtastic radio answers its own packet back from its MQTT
+  broker as the firmware does, and a text to a channel can go unrelayed,
+  with `radio channel_relayed=false`: after its tries it says nobody
+  answered.
+
 ## 0.16.2 (2026-12-04)
 
 - On Windows, a radio by Bluetooth no longer reconnects over and over: the
