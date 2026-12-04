@@ -191,21 +191,34 @@ enum Went {
     Out,
     /// Out, a Meshtastic direct message a relay passed on: still on its way.
     OnItsWay,
+    /// Out, a Meshtastic channel message back from the MQTT broker: got by
+    /// someone there, by no radio yet.
+    OutByMqtt,
     Got,
     Delivered,
     Unheard,
+    /// Heard by no radio, though got by someone through MQTT.
+    UnheardByMqtt,
     Failed,
 }
 
 impl Went {
     /// A status read so. A Meshtastic radio has it the moment it is handed
     /// over; another node passing on a channel message of it is someone who
-    /// got it. Given up on as nobody answered, it was heard by nobody.
-    fn of(meshcore: bool, status: MessageStatus, error: Option<&str>, to_channel: bool) -> Self {
+    /// got it. Given up on as nobody answered, it was heard by nobody. Back
+    /// from the MQTT broker, it says so, the radio mark as it was.
+    fn of(
+        meshcore: bool,
+        status: MessageStatus,
+        error: Option<&str>,
+        to_channel: bool,
+        via_mqtt: bool,
+    ) -> Self {
         match status {
             // Waiting its turn in meshctl, on either kind of radio.
             MessageStatus::Queued => Self::Pending,
             MessageStatus::Sending if meshcore => Self::Pending,
+            MessageStatus::Sending if to_channel && via_mqtt => Self::OutByMqtt,
             MessageStatus::Sending => Self::Out,
             MessageStatus::Sent if meshcore => Self::Out,
             MessageStatus::Sent if to_channel => Self::Got,
@@ -214,7 +227,11 @@ impl Went {
             MessageStatus::Failed
                 if matches!(error, Some("MAX_RETRANSMIT" | "NO_RESPONSE" | "TIMEOUT")) =>
             {
-                Self::Unheard
+                if via_mqtt {
+                    Self::UnheardByMqtt
+                } else {
+                    Self::Unheard
+                }
             }
             _ => Self::Failed,
         }
@@ -226,9 +243,11 @@ impl Went {
             Self::Pending => (CLOCK, "pending", t_string!(i18n, chat_sending)),
             Self::Out => (CHECK, "sent", t_string!(i18n, chat_sent)),
             Self::OnItsWay => (CHECK, "sent", t_string!(i18n, chat_on_its_way)),
+            Self::OutByMqtt => (CHECK, "sent", t_string!(i18n, chat_sent_mqtt)),
             Self::Got => (CHECKS, "delivered", t_string!(i18n, chat_got)),
             Self::Delivered => (CHECKS, "delivered", t_string!(i18n, chat_delivered)),
             Self::Unheard => (UNHEARD, "unheard", t_string!(i18n, chat_nobody)),
+            Self::UnheardByMqtt => (UNHEARD, "unheard", t_string!(i18n, chat_nobody_mqtt)),
             Self::Failed => (ALERT, "failed", t_string!(i18n, chat_failed)),
         }
     }
@@ -242,6 +261,7 @@ fn went(live: Live, message: &meshctl_api::Message) -> Went {
         message.status,
         message.error.as_deref(),
         message.to == meshctl_api::BROADCAST,
+        message.via_mqtt,
     )
 }
 
@@ -1708,6 +1728,9 @@ fn MessageDetails(peer: Peer) -> impl IntoView {
             };
             fact(t!(i18n, chat_status).into_any(), words.into_any())
         });
+        // One of ours someone got through MQTT, whatever radios did.
+        let went_by = (message.outgoing && message.via_mqtt)
+            .then(|| fact(t!(i18n, chat_via).into_any(), "MQTT".into_any()));
         // What the packet says: received, how it came; sent, nothing more
         // than the status says.
         let heard = move || {
@@ -1842,6 +1865,7 @@ fn MessageDetails(peer: Peer) -> impl IntoView {
                             {fact(t!(i18n, chat_from).into_any(), from.into_any())}
                             {fact(t!(i18n, chat_to).into_any(), title(live, peer).into_any())}
                             {status}
+                            {went_by}
                             {scope_fact}
                             {heard}
                             {reactions}

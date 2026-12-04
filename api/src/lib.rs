@@ -1904,10 +1904,11 @@ pub enum MessageStatus {
     /// takes one message after another, and a Meshtastic one drops a text
     /// sent within 2 s of the last.
     Queued,
-    /// Handed to the radio, with no answer yet.
+    /// Handed to the radio, with no answer yet; or, on a Meshtastic channel,
+    /// back from the MQTT broker only (`via_mqtt`).
     Sending,
     /// Heard relayed by another node, which for a channel message is as far
-    /// as anyone can tell.
+    /// as anyone can tell: by radio, on a Meshtastic channel.
     Sent,
     /// Acknowledged by the node it was sent to.
     Delivered,
@@ -1951,6 +1952,9 @@ pub struct Message {
     pub snr: Option<f32>,
     pub rssi: Option<i32>,
     pub hops_away: Option<u32>,
+    /// Heard through MQTT; for one of ours, got by someone through MQTT, as
+    /// its radio heard back. A Meshtastic channel message got so and by no
+    /// radio stays `sending`, then `failed` if no radio passes it on.
     pub via_mqtt: bool,
     /// The region it went flooded in, without `#`: sent scoped to one from
     /// meshctl, or heard in one through a MeshCore radio; `?` for a region

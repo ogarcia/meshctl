@@ -692,6 +692,33 @@ pub struct Ack {
     pub from: u32,
     /// Why it failed, as the protobufs name it; none if it did not.
     pub error: Option<String>,
+    /// How the radio heard it back.
+    pub way: AckWay,
+}
+
+/// How a radio heard back of a packet it sent: a channel's copy got back
+/// through MQTT or the network says someone got it, not that a radio did,
+/// and the radio goes on sending it until one does or it gives up.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AckWay {
+    /// By radio, or from the radio itself.
+    #[default]
+    Air,
+    /// Its own copy, back from the MQTT broker.
+    Mqtt,
+    /// A copy heard on the network, by multicast UDP.
+    Network,
+}
+
+impl AckWay {
+    fn of(transport: i32) -> Self {
+        use mesh_packet::TransportMechanism as T;
+        match T::try_from(transport) {
+            Ok(T::TransportMqtt) => Self::Mqtt,
+            Ok(T::TransportMulticastUdp) => Self::Network,
+            _ => Self::Air,
+        }
+    }
 }
 
 /// Everything known about the radio and the mesh.
@@ -1253,6 +1280,7 @@ fn said(packet: &pb::MeshPacket, now: u32) -> Option<Event> {
                             .map(|e| e.as_str_name())
                     })
                 }),
+                way: AckWay::of(packet.transport_mechanism),
             }))
         }
         _ => None,
@@ -1802,7 +1830,8 @@ mod tests {
             Some(&Event::Ack(Ack {
                 packet_id: 42,
                 from: 9,
-                error: None
+                error: None,
+                way: AckWay::Air,
             }))
         );
         let events = state.apply(
@@ -1813,6 +1842,31 @@ mod tests {
             panic!("an ack");
         };
         assert_eq!(ack.error.as_deref(), Some("MAX_RETRANSMIT"));
+    }
+
+    #[test]
+    fn how_an_answer_came_is_told() {
+        let mut state = ready();
+        for (transport, way) in [
+            (mesh_packet::TransportMechanism::TransportMqtt, AckWay::Mqtt),
+            (
+                mesh_packet::TransportMechanism::TransportMulticastUdp,
+                AckWay::Network,
+            ),
+            (mesh_packet::TransportMechanism::TransportLora, AckWay::Air),
+            (
+                mesh_packet::TransportMechanism::TransportInternal,
+                AckWay::Air,
+            ),
+        ] {
+            let mut answer = routing(1, 42, pb::routing::Error::None);
+            answer.transport_mechanism = transport as i32;
+            let events = state.apply(from_radio(V::Packet(answer)), 1);
+            let Some(Event::Ack(ack)) = events.last() else {
+                panic!("an ack");
+            };
+            assert_eq!(ack.way, way, "{transport:?}");
+        }
     }
 
     #[test]

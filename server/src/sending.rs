@@ -141,6 +141,7 @@ impl Radios {
             id: message.id,
             status: MessageStatus::Queued,
             error: None,
+            via_mqtt: false,
         });
         // As long after its refusal as after any other, which it was last.
         self.queue(
@@ -209,6 +210,7 @@ impl Radios {
                     id: waiting.message,
                     status: MessageStatus::Queued,
                     error: None,
+                    via_mqtt: false,
                 }),
                 // Gone meanwhile, or no longer to be sent.
                 Ok(false) => return false,
@@ -267,6 +269,7 @@ impl Radios {
                 id: message,
                 status: MessageStatus::Failed,
                 error: Some(why.to_owned()),
+                via_mqtt: false,
             }),
             Ok(false) => {}
             Err(err) => tracing::warn!(radio, error = format_args!("{err:#}"), "cannot store"),

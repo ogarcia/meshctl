@@ -28,8 +28,8 @@ pub mod raw;
 
 use crate::link::{self, Framing, Link, Transport};
 use crate::mesh::{
-    Ack, BROADCAST, Channel, ContactPath, Event, LinkState, LocalNode, MeshState, Node, Position,
-    TextMessage, User,
+    Ack, AckWay, BROADCAST, Channel, ContactPath, Event, LinkState, LocalNode, MeshState, Node,
+    Position, TextMessage, User,
 };
 use crate::radio::{
     AdminError, Mesh, OutgoingText, RECONNECT_MAX, RECONNECT_MIN, REREAD_INTERVAL, STABLE_SESSION,
@@ -1506,6 +1506,7 @@ impl Session {
                     packet_id: u32::from_le_bytes(id),
                     from: outgoing.to,
                     error: Some("TIMEOUT".to_owned()),
+                    way: AckWay::Air,
                 })]
             });
         }
@@ -2865,6 +2866,7 @@ fn acknowledged(mesh: &Mesh, session: &Session, tag: [u8; 4]) {
                 packet_id: u32::from_le_bytes(id),
                 from: to,
                 error: None,
+                way: AckWay::Air,
             })]
         });
     }

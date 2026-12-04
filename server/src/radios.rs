@@ -6,7 +6,7 @@
 //! that keeps that mesh current. They are started, restarted and stopped as
 //! radios are added, changed and removed.
 
-use crate::store::{NewMessageRow, RadioRecord, Store, now};
+use crate::store::{Answered, NewMessageRow, RadioRecord, Store, now};
 use anyhow::Result;
 use meshctl_api::{
     BADGE_COLORS, Badge, BadgeContent, ChannelSecret, Conversation, ErrorCode, FixedPosition, Hop,
@@ -17,7 +17,7 @@ use meshctl_api::{
     SettingsSection, SightingId, Status, TelemetryPoint, TelemetrySeries, Waits,
 };
 use meshctl_core::link::Transport;
-use meshctl_core::mesh::{self, MeshState};
+use meshctl_core::mesh::{self, AckWay, MeshState};
 use meshctl_core::radio::{AdminError, Ask, Mesh, OutgoingText, Protocol, SendError};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -83,6 +83,7 @@ pub enum Change {
         id: MessageId,
         status: MessageStatus,
         error: Option<String>,
+        via_mqtt: bool,
     },
     /// A packet a radio heard, as kept.
     Packet(RadioId, Packet),
@@ -119,6 +120,19 @@ pub enum Change {
     RadioLog(RadioId, meshctl_api::LogLine),
     /// Events of a radio were lost on their way here.
     Lagged,
+}
+
+impl Change {
+    /// What became of a message sent, once answered.
+    fn answered(radio: RadioId, answered: Answered) -> Self {
+        Self::MessageStatus {
+            radio,
+            id: answered.id,
+            status: answered.status,
+            error: answered.error,
+            via_mqtt: answered.via_mqtt,
+        }
+    }
 }
 
 /// The turn to log in to a node before a request.
@@ -5063,14 +5077,9 @@ impl Radios {
                         }
                         let kept = store.add_message(id, &row).await;
                         if let Some((asked, from)) = answered {
-                            match store.ack(id, asked, from, None).await {
-                                Ok(Some((message, status, error))) => {
-                                    let _ = changes.send(Change::MessageStatus {
-                                        radio: id,
-                                        id: message,
-                                        status,
-                                        error,
-                                    });
+                            match store.ack(id, asked, from, None, AckWay::Air).await {
+                                Ok(Some(answered)) => {
+                                    let _ = changes.send(Change::answered(id, answered));
                                 }
                                 Ok(None) => {}
                                 Err(err) => tracing::warn!(
@@ -5112,16 +5121,11 @@ impl Radios {
                             }
                         }
                         let answered = store
-                            .ack(id, ack.packet_id, ack.from, ack.error.as_deref())
+                            .ack(id, ack.packet_id, ack.from, ack.error.as_deref(), ack.way)
                             .await;
                         answered.map(|answered| {
-                            if let Some((message, status, error)) = answered {
-                                let _ = changes.send(Change::MessageStatus {
-                                    radio: id,
-                                    id: message,
-                                    status,
-                                    error,
-                                });
+                            if let Some(answered) = answered {
+                                let _ = changes.send(Change::answered(id, answered));
                             }
                         })
                     }

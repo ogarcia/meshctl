@@ -1452,11 +1452,13 @@ impl Live {
                     id,
                     status,
                     error,
+                    via_mqtt,
                 } if self.is_selected(radio) => {
                     self.thread.update(|thread| {
                         if let Some(message) = thread.iter_mut().find(|m| m.id == id) {
                             message.status = status;
                             message.error = error;
+                            message.via_mqtt = via_mqtt;
                         }
                     });
                     Ok(())

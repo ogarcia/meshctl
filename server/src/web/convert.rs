@@ -235,11 +235,13 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
             id,
             status,
             error,
+            via_mqtt,
         } => ServerMessage::MessageStatus {
             radio,
             id,
             status,
             error,
+            via_mqtt,
         },
     })
 }

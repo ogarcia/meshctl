@@ -11,7 +11,9 @@ use meshctl_api::{
     PacketFilter, PacketKind, PacketReach, Peer, Preferences, RadioId, RadioKind, RadioSettings,
     SightingId,
 };
-use meshctl_core::mesh::{ContactPath, Heard, LocalNode, Node, Position, PositionSource, User};
+use meshctl_core::mesh::{
+    AckWay, ContactPath, Heard, LocalNode, Node, Position, PositionSource, User,
+};
 use sqlx::SqliteConnection;
 use sqlx::sqlite::{
     SqliteAutoVacuum, SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions,
@@ -1188,7 +1190,8 @@ impl Store {
         sent_at: Option<i64>,
     ) -> Result<Option<Message>> {
         let done = sqlx::query(
-            "UPDATE message SET packet_id = ?, status = ?, sent_at = ?, error = NULL
+            "UPDATE message SET packet_id = ?, status = ?, sent_at = ?, error = NULL,
+                via_mqtt = 0
             WHERE id = ? AND status = 'queued'",
         )
         .bind(i64::from(packet_id))
@@ -1239,17 +1242,19 @@ impl Store {
         Ok(row.map(MessageRow::message))
     }
 
-    /// Takes in the answer to a message sent: `from` is who answered. Returns
-    /// the message's new status, if there is such a message.
+    /// Takes in the answer to a message sent: `from` is who answered, `way`
+    /// how the radio heard it. Returns what became of the message, if there
+    /// is such a message.
     pub async fn ack(
         &self,
         radio: RadioId,
         packet_id: u32,
         from: u32,
         error: Option<&str>,
-    ) -> Result<Option<(MessageId, MessageStatus, Option<String>)>> {
-        let row: Option<(i64, i64, String)> = sqlx::query_as(
-            "SELECT id, to_num, status FROM message
+        way: AckWay,
+    ) -> Result<Option<Answered>> {
+        let row: Option<(i64, i64, String, bool)> = sqlx::query_as(
+            "SELECT id, to_num, status, via_mqtt FROM message
             WHERE radio_id = ? AND outgoing = 1 AND packet_id = ?
             ORDER BY id DESC LIMIT 1",
         )
@@ -1257,26 +1262,38 @@ impl Store {
         .bind(i64::from(packet_id))
         .fetch_optional(&self.pool)
         .await?;
-        let Some((id, to, status)) = row else {
+        let Some((id, to, status, via_mqtt)) = row else {
             return Ok(None);
         };
+        // Got by someone through MQTT: whatever the radio says later.
+        let via_mqtt = via_mqtt || (error.is_none() && way == AckWay::Mqtt);
         let status = match (error, status_from(&status)) {
             // Once delivered, a late answer from a relay changes nothing.
             (_, MessageStatus::Delivered) => MessageStatus::Delivered,
             (Some(_), _) => MessageStatus::Failed,
             (None, _) if i64::from(from) == to => MessageStatus::Delivered,
+            // A channel's copy got back off the air says someone got it,
+            // not that a radio did: the radio goes on until one does, or
+            // gives up.
+            (None, status) if to == i64::from(BROADCAST) && way != AckWay::Air => status,
             (None, _) => MessageStatus::Sent,
         };
         let error = error
             .filter(|_| status == MessageStatus::Failed)
             .map(str::to_owned);
-        sqlx::query("UPDATE message SET status = ?, error = ? WHERE id = ?")
+        sqlx::query("UPDATE message SET status = ?, error = ?, via_mqtt = ? WHERE id = ?")
             .bind(status_name(status))
             .bind(&error)
+            .bind(via_mqtt)
             .bind(id)
             .execute(&self.pool)
             .await?;
-        Ok(Some((id, status, error)))
+        Ok(Some(Answered {
+            id,
+            status,
+            error,
+            via_mqtt,
+        }))
     }
 
     /// The messages exchanged with a peer, the newest `limit` before
@@ -1930,6 +1947,16 @@ pub fn peer_of(message: &Message) -> Peer {
     } else {
         Peer::Node { node: message.from }
     }
+}
+
+/// What became of a message sent, once answered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answered {
+    pub id: MessageId,
+    pub status: MessageStatus,
+    pub error: Option<String>,
+    /// Got by someone through MQTT.
+    pub via_mqtt: bool,
 }
 
 /// A message to keep, as heard or as sent.
@@ -2865,29 +2892,77 @@ mod tests {
             .add_message(radio, &text(2, 7, 9, true))
             .await
             .unwrap();
+        let status = async |packet, from, error| {
+            let answered = store
+                .ack(radio, packet, from, error, AckWay::Air)
+                .await
+                .unwrap()
+                .unwrap();
+            (answered.status, answered.error)
+        };
 
         // Heard relayed by the radio itself, then acknowledged by node 9.
-        let (_, status, _) = store.ack(radio, 1, 7, None).await.unwrap().unwrap();
-        assert_eq!(status, MessageStatus::Sent);
-        let (_, status, _) = store.ack(radio, 1, 9, None).await.unwrap().unwrap();
-        assert_eq!(status, MessageStatus::Delivered);
+        assert_eq!(status(1, 7, None).await.0, MessageStatus::Sent);
+        assert_eq!(status(1, 9, None).await.0, MessageStatus::Delivered);
         // A late answer does not take it back.
-        let (_, status, _) = store
-            .ack(radio, 1, 7, Some("MAX_RETRANSMIT"))
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(status, MessageStatus::Delivered);
+        assert_eq!(
+            status(1, 7, Some("MAX_RETRANSMIT")).await.0,
+            MessageStatus::Delivered
+        );
 
-        let (_, status, error) = store
-            .ack(radio, 2, 7, Some("MAX_RETRANSMIT"))
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(status, MessageStatus::Failed);
+        let (failed, error) = status(2, 7, Some("MAX_RETRANSMIT")).await;
+        assert_eq!(failed, MessageStatus::Failed);
         assert_eq!(error.as_deref(), Some("MAX_RETRANSMIT"));
 
-        assert!(store.ack(radio, 3, 7, None).await.unwrap().is_none());
+        assert!(
+            store
+                .ack(radio, 3, 7, None, AckWay::Air)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_channel_copy_back_through_mqtt_is_no_radio() {
+        let store = Store::in_memory().await;
+        let radio = store.add_radio(&home()).await.unwrap().id;
+        for packet in [1, 2] {
+            store
+                .add_message(radio, &text(packet, 7, BROADCAST, true))
+                .await
+                .unwrap();
+        }
+
+        // Back from the broker: got by someone, still out as far as radios
+        // go; then no radio passed it on.
+        let back = store
+            .ack(radio, 1, 7, None, AckWay::Mqtt)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(back.status, MessageStatus::Sending);
+        assert!(back.via_mqtt);
+        let given_up = store
+            .ack(radio, 1, 7, Some("MAX_RETRANSMIT"), AckWay::Air)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(given_up.status, MessageStatus::Failed);
+        assert!(given_up.via_mqtt);
+
+        // Back from the broker, then passed on by a radio.
+        store.ack(radio, 2, 7, None, AckWay::Network).await.unwrap();
+        let passed = store
+            .ack(radio, 2, 7, None, AckWay::Air)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(passed.status, MessageStatus::Sent);
+        assert!(!passed.via_mqtt);
+        assert!(!store.message(passed.id).await.unwrap().unwrap().via_mqtt);
+        let kept = store.message(back.id).await.unwrap().unwrap();
+        assert!(kept.via_mqtt);
     }
 
     #[tokio::test]

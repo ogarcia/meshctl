@@ -544,6 +544,7 @@ pub fn send(context: &Context, to: &str, text: &str, wait: bool) -> Result<()> {
                 id,
                 status: now,
                 error: why,
+                ..
             })) if r == radio.id && id == sent.id => {
                 status = now;
                 error = why;

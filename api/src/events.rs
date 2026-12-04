@@ -150,6 +150,9 @@ pub enum ServerMessage {
         id: MessageId,
         status: MessageStatus,
         error: Option<String>,
+        /// Got by someone through MQTT, as its radio heard back.
+        #[serde(default)]
+        via_mqtt: bool,
     },
     /// A MeshCore radio heard a node it would add, and had no room for it:
     /// its list of contacts is full, and it may not overwrite the oldest. Said
