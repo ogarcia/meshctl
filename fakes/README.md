@@ -337,6 +337,16 @@ for a test to have one refused: `radio pace_text=5` (or `PATCH /radio`),
 seconds, `pace_reports` for a position, waypoint, alert or telemetry, and
 `pace_traceroute`; `null`, the firmware's 2, 10 and 30.
 
+What its clients send to a channel wanting an acknowledgement gets one
+from the radio itself, as it hears a neighbour pass it on. With
+`radio channel_relayed=false` (or `PATCH /radio`) none does: after its
+tries, some 15 s, it says nobody answered, `MAX_RETRANSMIT`, as the
+firmware does. Its own packet back from its MQTT broker, on a channel
+with its downlink on, is an acknowledgement from itself marked as come
+through MQTT (`transport_mechanism` `TRANSPORT_MQTT`), as the firmware
+makes it: someone got it, which stops none of its tries on the air; so,
+without a neighbour, a client hears both, that one first.
+
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
 | `chat <slot>` | Five nodes of its own talk on a channel, a message every 1.5 s, as messages come every way: one heard directly, one through a hop, one three hops of three, one two of seven, one through MQTT; when a client writes there, two react to it and the first answers. | Its nodes, and what they said. |

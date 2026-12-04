@@ -392,7 +392,8 @@ impl Radio {
         use pb::telemetry::Variant as T;
         // A text that wants an acknowledgement gets one, as the firmware
         // gives it: on a channel, from the radio itself once it hears a
-        // neighbour pass it on; to the neighbour, from the neighbour once it
+        // neighbour pass it on, or after its tries that nobody answered if
+        // none does (`channel_relayed`); to the neighbour, from the neighbour once it
         // has it; to anyone else, after its tries, that nobody answered. A
         // position on a channel, the same; to the neighbour, its own answers
         // it.
@@ -438,11 +439,15 @@ impl Radio {
             let reached_node = self
                 .peer(packet.to)
                 .is_some_and(|peer| reached(peer.answers));
-            let (error, delay) = if reached_node || packet.to == BROADCAST {
+            let relayed = packet.to == BROADCAST && self.channel_relayed;
+            let (error, delay) = if reached_node || relayed {
                 (
                     pb::routing::Error::None,
                     Duration::from_millis(800 + random(1_500)),
                 )
+            } else if packet.to == BROADCAST {
+                // Its tries on a channel, as the firmware spaces them.
+                (pb::routing::Error::MaxRetransmit, Duration::from_secs(15))
             } else {
                 (pb::routing::Error::MaxRetransmit, Duration::from_secs(8))
             };

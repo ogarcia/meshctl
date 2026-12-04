@@ -283,6 +283,41 @@ fn opened(key: &[u8], id: u32, from: u32, encrypted: &[u8]) -> Option<Vec<u8>> {
     Some(plain)
 }
 
+/// Its own packet back from the broker, as it published it: an answer to
+/// its clients, as the firmware makes it, that someone got it (an
+/// acknowledgement from itself, through MQTT), which stops none of its
+/// tries on the air; none for anything else, or on a channel it does not
+/// read.
+fn echoed(wanted: &Wanted, envelope: &pb::ServiceEnvelope) -> Option<MeshPacket> {
+    let packet = envelope.packet.as_ref()?;
+    if envelope.gateway_id != format!("!{:08x}", me()) || packet.from != me() {
+        return None;
+    }
+    let channel = wanted
+        .channels
+        .iter()
+        .find(|c| c.down && c.name == envelope.channel_id)?;
+    Some(MeshPacket {
+        from: me(),
+        to: me(),
+        channel: channel.index,
+        payload_variant: Some(pb::mesh_packet::PayloadVariant::Decoded(pb::Data {
+            portnum: pb::PortNum::RoutingApp as i32,
+            payload: pb::Routing {
+                variant: Some(pb::routing::Variant::ErrorReason(
+                    pb::routing::Error::None as i32,
+                )),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+            request_id: packet.id,
+            ..Default::default()
+        })),
+        transport_mechanism: pb::mesh_packet::TransportMechanism::TransportMqtt as i32,
+        ..Default::default()
+    })
+}
+
 /// A packet as the radio takes it from MQTT: on the channel its hash names,
 /// opened with its key, marked as heard through MQTT; none if it is not one
 /// it reads, or not for it.
@@ -655,6 +690,11 @@ async fn serve(
                 let Some((_, payload)) = got? else { continue };
                 heard += 1;
                 let Ok(envelope) = pb::ServiceEnvelope::decode(payload.as_slice()) else { continue };
+                if let Some(answer) = echoed(wanted, &envelope) {
+                    meshctl_fakes::say!("mqtt: its own packet back from the broker: got by someone");
+                    let _ = events.send(Event::Heard(answer));
+                    continue;
+                }
                 let Some(packet) = taken(wanted, envelope) else { continue };
                 // What the radio is set to drop: a node ignored, or MQTT.
                 if radio.lock().unwrap_or_else(|e| e.into_inner()).drops_from_mqtt(packet.from) {
@@ -777,6 +817,21 @@ mod tests {
         // Its own, as it would publish it, never.
         assert!(taken(&wanted, envelope(me(), "!0a0b0c0d")).is_none());
         assert!(taken(&wanted, envelope(0x0c0f_fee0, &format!("!{:08x}", me()))).is_none());
+        // Its own back, as it published it: someone got it, through MQTT.
+        let mine = format!("!{:08x}", me());
+        let answer = echoed(&wanted, &envelope(me(), &mine)).unwrap();
+        assert_eq!((answer.from, answer.to), (me(), me()));
+        assert_eq!(
+            answer.transport_mechanism,
+            pb::mesh_packet::TransportMechanism::TransportMqtt as i32
+        );
+        let Some(pb::mesh_packet::PayloadVariant::Decoded(said)) = answer.payload_variant else {
+            panic!("an answer");
+        };
+        assert_eq!(said.request_id, 42);
+        assert_eq!(said.portnum, pb::PortNum::RoutingApp as i32);
+        assert!(echoed(&wanted, &envelope(0x0c0f_fee0, "!0a0b0c0d")).is_none());
+        assert!(echoed(&wanted, &envelope(me(), "!0a0b0c0d")).is_none());
         // On a channel it only publishes on, nothing.
         let only_up = Wanted {
             channels: vec![Linked {

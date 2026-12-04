@@ -241,6 +241,7 @@ impl Fake for Api {
             "pace_text": radio.metrics.paces.text,
             "pace_reports": radio.metrics.paces.reports,
             "pace_traceroute": radio.metrics.paces.traceroute,
+            "channel_relayed": radio.channel_relayed,
         })
     }
 
@@ -271,6 +272,9 @@ impl Fake for Api {
             {"key": "pace_traceroute", "label": "Seconds between a client's traceroutes", "type": "decimal",
              "min": 0, "max": 600, "default": 30, "secret": false, "repeated": false,
              "help": "null, the firmware's 30"},
+            {"key": "channel_relayed", "label": "A neighbour passes on what it sends to a channel", "type": "boolean",
+             "default": true, "secret": false, "repeated": false,
+             "help": "heard, it says so; if not, after its tries it says nobody answered (MAX_RETRANSMIT), as the firmware does, whatever its own copy back from its MQTT broker said before"},
         ]})
     }
 
@@ -290,6 +294,7 @@ impl Fake for Api {
                 "pace_traceroute",
                 "max_nodes",
                 "mqtt_uplink",
+                "channel_relayed",
             ]
             .contains(&k.as_str())
         }) {
@@ -372,7 +377,15 @@ impl Fake for Api {
             Some(Value::String(named)) => Some(Some(named.clone())),
             Some(_) => return Err("mqtt_uplink: the broker it may publish to, or null".into()),
         };
+        let relayed = match given.get("channel_relayed") {
+            None => None,
+            Some(Value::Bool(relayed)) => Some(*relayed),
+            Some(_) => return Err("channel_relayed: true or false".into()),
+        };
         let mut radio = self.radio();
+        if let Some(relayed) = relayed {
+            radio.channel_relayed = relayed;
+        }
         if let Some(uplink) = uplink
             && radio.set_uplink(uplink)
         {

@@ -130,6 +130,10 @@ pub struct Radio {
     pub ringtone: String,
     /// How it goes, as its device telemetry tells it.
     pub metrics: Metrics,
+    /// Whether a neighbour passes on what it sends to a channel, which it
+    /// hears and says so; if not, it tries again and again, and gives up
+    /// saying nobody answered, as the firmware does.
+    pub channel_relayed: bool,
 }
 
 /// How the radio goes, as its device telemetry tells it: its battery and
@@ -351,6 +355,7 @@ impl Radio {
                 queue_free: None,
                 paces: Paces::default(),
             },
+            channel_relayed: true,
         }
     }
 
