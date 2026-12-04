@@ -3,6 +3,13 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.16.1 (2026-12-04)
+
+- A node that says it is near 0, 0, as one with no fix or set up wrong
+  does once its channel rounds it, is left off the map: its page shows the
+  coordinates with a warning that they are likely wrong. The API gives
+  them as `doubtful_position`, its `position` none.
+
 ## 0.16.0 (2026-12-03)
 
 MeshCore's direct messages tried again until they arrive, and routes found
