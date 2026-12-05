@@ -97,7 +97,12 @@ pub fn control(
         }
         // A node's telemetry: now, at random or as given, or over the last
         // so many hours, stable (the same each time) or at random.
-        Some("telemetry") if line.split_whitespace().nth(1).is_some() => {
+        Some("telemetry")
+            if line
+                .split_whitespace()
+                .nth(1)
+                .is_some_and(|word| number(word) != Some(me())) =>
+        {
             let usage = "usage: telemetry [<node> [<hours> [stable|random] | <key>=<value>…]]";
             let Some(from) = words.next().and_then(number) else {
                 return usage.into();
@@ -401,7 +406,12 @@ pub fn control(
                 "a heartbeat".into()
             }
         }
+        // The radio's own, with no node or its own id: only now, as the
+        // firmware never tells its past.
         Some("telemetry") => {
+            if words.nth(1).is_some() {
+                return "telemetry: the radio tells only its telemetry now, no history nor values given".into();
+            }
             // As the firmware tells its client now and then: its device
             // telemetry, sent to the mesh too, and how it hears it.
             // As it goes, as its state has it.
@@ -660,5 +670,18 @@ mod given_telemetry {
         );
         assert!(told_telemetry(&["colour=blue"]).is_err());
         assert!(told_telemetry(&["battery=lots"]).is_err());
+    }
+
+    #[test]
+    fn the_radio_tells_its_own_telemetry_by_its_id_too_but_only_now() {
+        let shared = Arc::new(Mutex::new(Radio::new()));
+        let (events, mut heard) = broadcast::channel(16);
+        let own = format!("!{:08x}", me());
+        let said = control(&format!("telemetry {own}"), &shared, &events, 1);
+        assert_eq!(said, "its own telemetry and stats, told");
+        assert!(matches!(heard.try_recv(), Ok(Event::Heard(p)) if p.from == me()));
+        let refused = control(&format!("telemetry {own} 24h"), &shared, &events, 1);
+        assert!(refused.contains("only its telemetry now"), "{refused}");
+        assert!(control("telemetry !00000bad", &shared, &events, 1).contains("no node"));
     }
 }

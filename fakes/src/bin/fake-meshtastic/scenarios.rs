@@ -38,7 +38,11 @@ pub const COMMANDS: &[Scenario] = &[
                air_util_tx=1 uptime=3600 temperature=21.5 humidity=60 pressure=1013, \
                each kind only if one of its values is.",
         args: &[
-            Arg::optional("node", Kind::Node, "Whose; the radio's, if none."),
+            Arg::optional(
+                "node",
+                Kind::Node,
+                "Whose; the radio's, if none or its own (now only).",
+            ),
             Arg::optional(
                 "hours",
                 Kind::Word,
