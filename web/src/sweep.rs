@@ -3,7 +3,8 @@
 
 //! Many nodes removed at once, from the list of nodes, rather than waiting
 //! for meshctl to clean up on its own: of those the list shows, as searched
-//! and filtered, the ones not heard for a while, never a favourite. Each way
+//! and filtered, the ones not heard for a while, or all of them, never a
+//! favourite nor one ignored. Each way
 //! of a node's own drawer, one node after another, as far as it got shown,
 //! and stopped at will.
 
@@ -17,12 +18,15 @@ use meshctl_api::ErrorCode;
 
 /// How long unheard a node has to be, as offered, in seconds, and in short.
 const AGES: [(u32, &str); 5] = [
-    (28_800, "8 h"),
     (86_400, "24 h"),
     (259_200, "3 d"),
     (604_800, "7 d"),
+    (1_209_600, "14 d"),
     (2_592_000, "30 d"),
 ];
+
+/// Every node, however lately heard, as an age offered.
+const EVERY: u32 = 0;
 
 /// What a sweep came to: how many went, and how many the radio would not
 /// let go, or did not answer for.
@@ -39,7 +43,8 @@ struct Swept {
 pub fn Sweep(open: RwSignal<bool>, shown: Memo<Vec<u32>>) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
-    let age = RwSignal::new(AGES[4].0);
+    // A couple of weeks, unless said otherwise.
+    let age = RwSignal::new(AGES[3].0);
     // While going: how many are done, of how many; and whether to stop.
     let going = RwSignal::new(None::<(usize, usize)>);
     let stopping = RwSignal::new(false);
@@ -50,14 +55,15 @@ pub fn Sweep(open: RwSignal<bool>, shown: Memo<Vec<u32>>) -> impl IntoView {
     // ignored, which would lose the mark: by their numbers, and whether the
     // radio has each.
     let picked = Memo::new(move |_| {
-        let since = live.now.get().saturating_sub(age.get());
+        let age = age.get();
+        let since = live.now.get().saturating_sub(age);
         shown.with(|shown| {
             live.nodes.with(|nodes| {
                 shown
                     .iter()
                     .filter_map(|num| nodes.get(num))
                     .filter(|node| !node.favorite && !node.ignored)
-                    .filter(|node| node.last_heard.is_none_or(|at| at < since))
+                    .filter(|node| age == EVERY || node.last_heard.is_none_or(|at| at < since))
                     .map(|node| (node.num, node.on_radio != Some(false)))
                     .collect::<Vec<_>>()
             })
@@ -114,15 +120,24 @@ pub fn Sweep(open: RwSignal<bool>, shown: Memo<Vec<u32>>) -> impl IntoView {
     };
     let title = Signal::derive(move || t_string!(i18n, sweep_title).to_owned());
     let ages = move || {
-        AGES.iter()
-            .map(|&(seconds, short)| {
-                (
-                    Signal::derive(move || age.get() == seconds),
-                    Box::new(move || age.set(seconds)) as Box<dyn Fn() + Send + Sync>,
-                    Signal::derive(move || short.to_owned()),
-                )
-            })
-            .collect::<Vec<_>>()
+        // All of them first, as the list's own filters have it.
+        [(
+            EVERY,
+            Signal::derive(move || t_string!(i18n, sweep_every).to_owned()),
+        )]
+        .into_iter()
+        .chain(
+            AGES.iter()
+                .map(|&(seconds, short)| (seconds, Signal::derive(move || short.to_owned()))),
+        )
+        .map(|(seconds, label)| {
+            (
+                Signal::derive(move || age.get() == seconds),
+                Box::new(move || age.set(seconds)) as Box<dyn Fn() + Send + Sync>,
+                label,
+            )
+        })
+        .collect::<Vec<_>>()
     };
     view! {
         <Drawer open title>
