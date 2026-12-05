@@ -130,15 +130,15 @@ impl NodeFile {
     }
 
     /// Its node number as it starts: at random if told, its file's, or a
-    /// ship's.
-    pub fn starting_num(&self) -> Result<u32, String> {
+    /// ship's, the port's if stable.
+    pub fn starting_num(&self, stable: Option<u16>) -> Result<u32, String> {
         use meshctl_fakes::names;
         if self.at_random()?.id {
             return Ok(names::a_number());
         }
         match self.given_id() {
             Some(id) => node_num(id),
-            None => Ok(names::a_ship().num),
+            None => Ok(stable.map_or_else(names::a_ship, names::ship_on).num),
         }
     }
 

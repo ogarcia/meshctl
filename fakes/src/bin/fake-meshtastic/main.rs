@@ -8,7 +8,7 @@
 //! Its one neighbour answers what it is asked for. It transmits nothing,
 //! anywhere.
 //!
-//!     cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [port] [api port]
+//!     cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [--stable] [port] [api port]
 //!
 //! What it does, its node's file and its API are in the crate's README; the
 //! API's reference, at `/docs` on its port.
@@ -61,10 +61,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scenarios = meshctl_fakes::stories::scenarios(crate::scenarios::SCENARIOS);
     let start =
         meshctl_fakes::scenarios::lines(scenarios, crate::scenarios::COMMANDS, &file.fake.start)?;
+    // What it was started with, over its file, over a real radio's port.
+    let port = started.port.or(file.fake.port).unwrap_or(4403);
+    let api_port = meshctl_fakes::api_port(started.api, file.fake.api, port);
     // Who it is: its number first, as everything reads it, then its name,
     // its ship's, its file's, or one at random.
     let at_random = file.at_random()?;
-    radio::set_me(file.starting_num()?);
+    radio::set_me(file.starting_num(started.stable_on(port))?);
     let mut radio = Radio::new();
     radio.at_random = at_random;
     file.apply(&mut radio)?;
@@ -78,9 +81,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         radio.owner.long_name = named.long;
         radio.owner.short_name = named.short;
     }
-    // What it was started with, over its file, over a real radio's port.
-    let port = started.port.or(file.fake.port).unwrap_or(4403);
-    let api_port = meshctl_fakes::api_port(started.api, file.fake.api, port);
     let radio = Arc::new(Mutex::new(radio));
     // Room for a history's packets told at once, for every client and what
     // learns from them.

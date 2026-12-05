@@ -19,8 +19,8 @@ From a release's archive, `./fake-meshtastic` and `./fake-meshcore`, as
 below without `cargo run … --`; from the source:
 
 ```sh
-cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [--ready-file <file>] [port] [api port]
-cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [--ready-file <file>] [port] [api port]
+cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [--ready-file <file>] [--stable] [port] [api port]
+cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [--ready-file <file>] [--stable] [port] [api port]
 ```
 
 The port is the one clients reach the radio on, on every address: 4403 for
@@ -33,6 +33,13 @@ test starts a radio of its own, one for each, side by side. With
 `--ready-file`, once it listens it writes there, whole, the ports it got,
 `{"port": 43587, "api": 38193}` (`api` null without one): what a test
 waits for, to know it is ready and where.
+
+Each time it starts it is another radio, a name and number (a key, on
+MeshCore) picked at random, as a radio fresh from the factory would be.
+With `--stable`, or `MESHCTL_FAKE_STABLE=1` in its environment, it is the
+same one every time on the same port, and another on the next: what a test
+that restarts it, or a client that reconnects, counts on, with no file. A
+node's file that says who it is wins over both.
 
 With `--config`, the radio starts set up as its node's file says (see
 [A node's file](#a-nodes-file)). The ports given when it starts win over

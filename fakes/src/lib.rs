@@ -303,7 +303,9 @@ pub fn uptime() -> u32 {
 }
 
 /// What a radio is started with: `[--config <file>] [--ready-file <file>]
-/// [port [api port]]`. The ports, given, win over its file's.
+/// [--stable] [port [api port]]`. The ports, given, win over its file's.
+/// `--stable`, or `MESHCTL_FAKE_STABLE=1`, has it the same radio every time
+/// on the same port, unless its file says who it is.
 #[derive(Debug, Default)]
 pub struct Started {
     /// The node's file, if any.
@@ -316,6 +318,16 @@ pub struct Started {
     pub port: Option<u16>,
     /// The port its API listens on.
     pub api: Option<u16>,
+    /// Whether it is the same radio every time on the same port, not one
+    /// at random.
+    pub stable: bool,
+}
+
+impl Started {
+    /// The port it is the same radio on, if stable: the one it listens on.
+    pub fn stable_on(&self, port: u16) -> Option<u16> {
+        self.stable.then_some(port)
+    }
 }
 
 /// The radio's command line, as a client of one running: `do [--api
@@ -408,7 +420,10 @@ fn command(api: &str, line: &str) -> Result<String, String> {
 
 /// What this radio was started with.
 pub fn started() -> Result<Started, Box<dyn Error>> {
-    started_with(std::env::args().skip(1))
+    let mut started = started_with(std::env::args().skip(1))?;
+    started.stable |= std::env::var("MESHCTL_FAKE_STABLE")
+        .is_ok_and(|value| !matches!(value.as_str(), "" | "0" | "false" | "no"));
+    Ok(started)
 }
 
 fn started_with(args: impl IntoIterator<Item = String>) -> Result<Started, Box<dyn Error>> {
@@ -424,6 +439,8 @@ fn started_with(args: impl IntoIterator<Item = String>) -> Result<Started, Box<d
             started.ready_file = Some(args.next().ok_or("--ready-file needs a file")?.into());
         } else if let Some(file) = arg.strip_prefix("--ready-file=") {
             started.ready_file = Some(file.into());
+        } else if arg == "--stable" {
+            started.stable = true;
         } else {
             ports.push(
                 arg.parse::<u16>()
@@ -435,7 +452,9 @@ fn started_with(args: impl IntoIterator<Item = String>) -> Result<Started, Box<d
     started.port = ports.next();
     started.api = ports.next();
     if ports.next().is_some() {
-        return Err("usage: [--config <file>] [--ready-file <file>] [port [api port]]".into());
+        return Err(
+            "usage: [--config <file>] [--ready-file <file>] [--stable] [port [api port]]".into(),
+        );
     }
     Ok(started)
 }
@@ -662,5 +681,9 @@ mod tests {
         assert_eq!(started.ready_file, Some(PathBuf::from("ready.json")));
         assert_eq!(started.port, Some(0));
         assert!(started_with(args("--ready-file")).is_err());
+        let started = started_with(args("--stable 4242")).unwrap();
+        assert!(started.stable);
+        assert_eq!(started.stable_on(4242), Some(4242));
+        assert_eq!(started_with(args("4242")).unwrap().stable_on(4242), None);
     }
 }

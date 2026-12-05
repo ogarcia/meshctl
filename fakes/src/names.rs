@@ -161,6 +161,12 @@ pub fn a_ship() -> Ship {
     ship(crate::random(SHIPS.len() as u64) as usize)
 }
 
+/// The ship a radio on a port always is, for one started stable: the same
+/// every time, another on the next port.
+pub fn ship_on(port: u16) -> Ship {
+    ship(usize::from(port) % SHIPS.len())
+}
+
 /// The ship a node number is, if any.
 pub fn ship_numbered(num: u32) -> Option<Ship> {
     (0..SHIPS.len()).map(ship).find(|s| s.num == num)
@@ -422,6 +428,13 @@ mod tests {
         assert!(SHIPS.iter().all(|s| s.1.len() <= 24 && s.2.len() == 4));
         // Apart from the landmarks.
         assert!(SHIPS.iter().all(|s| LANDMARKS.iter().all(|l| l.0 != s.0)));
+    }
+
+    #[test]
+    fn a_stable_radio_is_the_same_ship_on_the_same_port() {
+        assert_eq!(ship_on(4403), ship_on(4403));
+        assert_ne!(ship_on(4403), ship_on(4404));
+        assert_eq!(ship_on(0), ship(0));
     }
 
     #[test]

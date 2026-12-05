@@ -179,8 +179,9 @@ impl NodeFile {
         meshctl_fakes::names::AtRandom::listed(self.fake.random.as_deref().unwrap_or_default())
     }
 
-    /// Its key as it starts: at random if told, its file's, or a ship's.
-    pub fn starting_key(&self) -> Result<[u8; 32], String> {
+    /// Its key as it starts: at random if told, its file's, or a ship's,
+    /// the port's if stable.
+    pub fn starting_key(&self, stable: Option<u16>) -> Result<[u8; 32], String> {
         use meshctl_fakes::names;
         if self.at_random()?.id {
             return Ok(names::a_key());
@@ -188,7 +189,7 @@ impl NodeFile {
         if let Some(key) = self.given_key() {
             return own_key(key);
         }
-        Ok(names::a_ship().key())
+        Ok(stable.map_or_else(names::a_ship, names::ship_on).key())
     }
 
     /// Lays the file over a radio.
