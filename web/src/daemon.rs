@@ -953,10 +953,18 @@ pub async fn set_channel_scope(
     answer(request.send().await).await.map(|_| ())
 }
 
-/// Empties a MeshCore radio's slot.
-pub async fn remove_meshcore_channel(radio: RadioId, index: u32) -> Result<(), Failure> {
+/// Empties a MeshCore radio's slot, its messages kept aside or forgotten.
+pub async fn remove_meshcore_channel(
+    radio: RadioId,
+    index: u32,
+    history: ChannelHistory,
+) -> Result<(), Failure> {
+    let history = match history {
+        ChannelHistory::Keep => "keep",
+        ChannelHistory::Forget => "forget",
+    };
     let request = with_token(Request::delete(&url(&format!(
-        "/radios/{radio}/meshcore/channels/{index}"
+        "/radios/{radio}/meshcore/channels/{index}?history={history}"
     ))));
     answer(request.send().await).await.map(|_| ())
 }

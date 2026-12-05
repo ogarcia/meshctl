@@ -1083,7 +1083,7 @@
   "mc_channel_invalid": "A radio non admite esa canle: revisa o nome (ata 31 bytes) e a chave.",
   "mc_channel_share": "Compartir",
   "mc_channel_share_hint": "Escanéao coa app de MeshCore para engadir a canle. Ou comparte a ligazón: leva a súa chave.",
-  "mc_channel_remove_question": "Quitar a canle da radio? A súa conversa queda en meshctl.",
+  "mc_channel_remove_question": "Quítase da radio, coa súa chave, e a súa rañura queda libre; as demais seguen onde están. E as súas mensaxes? Conservadas, non saen no chat, pero volven se volves engadir a mesma canle (nome e chave).",
   "mc_path": "Ruta",
   "mc_path_direct": "Directa",
   "mc_path_none": "Ningunha: o que se lle envía búscaa por inundación",

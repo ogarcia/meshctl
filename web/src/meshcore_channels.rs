@@ -10,7 +10,9 @@ use crate::daemon::{self, Failure};
 use crate::i18n::{t, t_string, use_i18n};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use meshctl_api::{ErrorCode, MeshcoreChannel, MeshcoreChannelChange, MeshcoreChannelKind};
+use meshctl_api::{
+    ChannelHistory, ErrorCode, MeshcoreChannel, MeshcoreChannelChange, MeshcoreChannelKind,
+};
 
 const HASH: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/hash.svg");
 const LOCK: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/lock.svg");
@@ -437,14 +439,14 @@ fn ChannelEditor(
             let _ = busy.try_set(false);
         });
     };
-    let remove = move |_| {
+    let remove = move |history: ChannelHistory| {
         let Some(radio) = live.selected.get_untracked() else {
             return;
         };
         busy.set(true);
         error.set(None);
         spawn_local(async move {
-            match daemon::remove_meshcore_channel(radio, slot).await {
+            match daemon::remove_meshcore_channel(radio, slot, history).await {
                 Ok(()) => {
                     reload();
                     close();
@@ -627,14 +629,29 @@ fn ChannelEditor(
                 </div>
                 <p class="error">{message}</p>
                 </div>
+                // Taking it off asks first what becomes of its messages, as
+                // a Meshtastic one does.
                 <div class="removing" class:gone=move || !removing.get()>
                     <p>{t!(i18n, mc_channel_remove_question)}</p>
                     <div class="buttons">
                         <button type="button" on:click=move |_| removing.set(false)>
                             {t!(i18n, radio_cancel)}
                         </button>
-                        <button type="button" class="danger" disabled=move || busy.get() on:click=remove>
-                            {t!(i18n, channel_remove)}
+                        <button
+                            type="button"
+                            class="danger"
+                            disabled=move || busy.get()
+                            on:click=move |_| remove(ChannelHistory::Forget)
+                        >
+                            {t!(i18n, channel_remove_forget)}
+                        </button>
+                        <button
+                            type="button"
+                            class="primary"
+                            disabled=move || busy.get()
+                            on:click=move |_| remove(ChannelHistory::Keep)
+                        >
+                            {t!(i18n, channel_remove_keep)}
                         </button>
                     </div>
                 </div>

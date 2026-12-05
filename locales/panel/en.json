@@ -1083,7 +1083,7 @@
   "mc_channel_invalid": "The radio does not take that channel: check the name (up to 31 bytes) and the key.",
   "mc_channel_share": "Share",
   "mc_channel_share_hint": "Scan it with the MeshCore app to add the channel. Or share the link: it carries its key.",
-  "mc_channel_remove_question": "Remove the channel from the radio? Its conversation stays in meshctl.",
+  "mc_channel_remove_question": "It goes off the radio, its key with it, and its slot is left free; the others stay where they are. And its messages? Kept, they are not in the chat, but they come back if you add the very same channel again (name and key).",
   "mc_path": "Path",
   "mc_path_direct": "Direct",
   "mc_path_none": "None: what is sent to it floods to find one",

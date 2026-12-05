@@ -3604,17 +3604,32 @@ impl Radios {
         &self,
         id: RadioId,
         index: u32,
+        forget: bool,
     ) -> Result<(), SettingsFailure> {
         let mesh = self.meshcore(id)?;
         let set = mesh.read(|state| state.channels.contains_key(&index));
         if !set {
             return Err(SettingsFailure::Invalid("index".into()));
         }
+        // Taken before: once written, the slot is read back empty.
+        let print = mesh.read(|state| {
+            crate::channels::slots_of(state)
+                .into_iter()
+                .find(|slot| slot.index == index)
+                .map(|slot| slot.fingerprint)
+        });
+        let slot = index;
         let index = u8::try_from(index).map_err(|_| SettingsFailure::Invalid("index".into()))?;
         mesh.meshcore_set_channel(index, "", &[0; 16])
             .await
             .map_err(meshcore_failure)?;
-        tracing::info!(radio = id, index, "MeshCore channel removed");
+        if forget
+            && let Some(print) = print
+            && let Err(err) = self.store.forget_channel_print(id, &print, slot).await
+        {
+            tracing::warn!(radio = id, error = format_args!("{err:#}"), "cannot store");
+        }
+        tracing::info!(radio = id, index, forget, "MeshCore channel removed");
         Ok(())
     }
 

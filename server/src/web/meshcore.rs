@@ -5,10 +5,10 @@
 //! Meshtastic's, and their figures, asked for now.
 
 use super::AppState;
-use super::settings::refused;
+use super::settings::{Removal, refused};
 use crate::radios::LoginFailure;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
@@ -451,7 +451,9 @@ async fn set_channel(
 
 /// Remove a MeshCore channel
 ///
-/// Empties its slot. Its conversation stays, as a channel gone.
+/// Empties its slot; the others stay where they are. Its conversation waits
+/// for it, in no slot, and is back should the very same channel come back
+/// (name and secret); or, with `history=forget`, is forgotten.
 #[utoipa::path(
     delete,
     path = "/radios/{radio}/meshcore/channels/{index}",
@@ -459,6 +461,7 @@ async fn set_channel(
     params(
         ("radio" = RadioId, Path, description = "The radio's id"),
         ("index" = u32, Path, description = "The channel's slot"),
+        Removal,
     ),
     responses(
         (status = 204, description = "Removed, and read back"),
@@ -472,8 +475,14 @@ async fn set_channel(
 async fn remove_channel(
     State(state): State<AppState>,
     Path((radio, index)): Path<(RadioId, u32)>,
+    Query(removal): Query<Removal>,
 ) -> Response {
-    match state.radios.remove_meshcore_channel(radio, index).await {
+    let forget = removal.history == meshctl_api::ChannelHistory::Forget;
+    match state
+        .radios
+        .remove_meshcore_channel(radio, index, forget)
+        .await
+    {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(failure) => refused(failure),
     }

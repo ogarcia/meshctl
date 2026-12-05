@@ -1904,6 +1904,28 @@ impl Store {
         Ok(())
     }
 
+    /// Forgets a channel's conversation, with its messages, by the channel
+    /// itself: one taken off its slot, whether the slot was read again or
+    /// not; not if another slot has the very same channel.
+    pub async fn forget_channel_print(
+        &self,
+        radio: RadioId,
+        print: &Fingerprint,
+        slot: u32,
+    ) -> Result<()> {
+        sqlx::query(
+            "DELETE FROM channel WHERE radio_id = ? AND fingerprint = ? AND NOT EXISTS (
+                SELECT 1 FROM channel_slot s WHERE s.channel_id = channel.id AND s.slot != ?
+            )",
+        )
+        .bind(radio)
+        .bind(print.as_slice())
+        .bind(i64::from(slot))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Every conversation that has messages, with the newest one in it.
     pub async fn conversations(&self, radio: RadioId) -> Result<Vec<Conversation>> {
         let rows: Vec<MessageRow> = sqlx::query_as(
@@ -3138,6 +3160,53 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, 2);
+    }
+
+    #[tokio::test]
+    async fn a_channel_taken_off_is_forgotten_by_itself() {
+        use crate::channels::fingerprint;
+        let store = Store::in_memory().await;
+        let radio = store.add_radio(&home()).await.unwrap().id;
+        let slot = |index: u32, name: &str| Slot {
+            index,
+            fingerprint: fingerprint(name, &[1]),
+            name: name.into(),
+        };
+        let on = |packet_id: u32, channel: u32| NewMessageRow {
+            channel,
+            ..text(packet_id, 9, BROADCAST, false)
+        };
+        let count = || async {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM message")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap()
+        };
+        let all = [slot(0, "A"), slot(1, "B"), slot(2, "C"), slot(3, "A")];
+        store.follow_channels(radio, &all, 10).await.unwrap();
+        for row in [on(1, 0), on(2, 1), on(3, 2)] {
+            store.add_message(radio, &row).await.unwrap();
+        }
+        // B, its slot still read as B: forgotten.
+        store
+            .forget_channel_print(radio, &fingerprint("B", &[1]), 1)
+            .await
+            .unwrap();
+        assert_eq!(count().await, 2);
+        // C, its slot already read back empty: forgotten too.
+        let without = [slot(0, "A"), slot(3, "A")];
+        store.follow_channels(radio, &without, 20).await.unwrap();
+        store
+            .forget_channel_print(radio, &fingerprint("C", &[1]), 2)
+            .await
+            .unwrap();
+        assert_eq!(count().await, 1);
+        // A, in another slot too: kept.
+        store
+            .forget_channel_print(radio, &fingerprint("A", &[1]), 3)
+            .await
+            .unwrap();
+        assert_eq!(count().await, 1);
     }
 
     #[tokio::test]
