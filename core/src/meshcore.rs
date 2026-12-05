@@ -1240,6 +1240,24 @@ pub mod request {
     pub const UNSUBSCRIBE: u8 = 0x09;
 }
 
+/// What of a companion's telemetry a contact may ask for, as the firmware's
+/// `TELEM_PERM_*` bits: its battery, where it is, its sensors.
+pub const TELEMETRY_BASE: u8 = 0x01;
+pub const TELEMETRY_LOCATION: u8 = 0x02;
+pub const TELEMETRY_ENVIRONMENT: u8 = 0x04;
+const TELEMETRY_ALL: u8 = TELEMETRY_BASE | TELEMETRY_LOCATION | TELEMETRY_ENVIRONMENT;
+
+/// What a contact may ask for, as its flags keep it: above the favourite's.
+fn access_of(flags: u8) -> u8 {
+    flags >> 1 & TELEMETRY_ALL
+}
+
+/// A contact's flags letting it ask for what is said, and no more: the
+/// favourite's bit, and any above these, as they were.
+fn with_access(flags: u8, access: u8) -> u8 {
+    (flags & !(TELEMETRY_ALL << 1)) | (access & TELEMETRY_ALL) << 1
+}
+
 /// The longest a node keeps sending its telemetry, asked once: firmware's
 /// `TELEM_SUBSCRIBE_MAX_SECS`.
 pub const SUBSCRIBE_MAX_SECONDS: u16 = 3600;
@@ -1971,6 +1989,44 @@ impl Mesh {
             None => Vec::new(),
         });
         Ok(())
+    }
+
+    /// What a contact may ask the radio for of its telemetry, as the radio
+    /// has it now: [`TELEMETRY_BASE`], [`TELEMETRY_LOCATION`] and
+    /// [`TELEMETRY_ENVIRONMENT`], as bits, which the firmware keeps above
+    /// the favourite's in the contact's flags. They count for each kind the
+    /// radio shares with those allowed only.
+    pub async fn meshcore_telemetry_access(&self, num: u32) -> Result<u8, AdminError> {
+        let session = self.meshcore_session()?;
+        if self.read(|state| state.local.as_ref().map(|l| l.num)) == Some(num) {
+            return Err(AdminError::OwnNode);
+        }
+        let key = self.meshcore_key(&session, num)?;
+        let contact = contact_now(&session, &key)
+            .await?
+            .ok_or(AdminError::UnknownNode)?;
+        Ok(access_of(contact.flags))
+    }
+
+    /// Lets a contact ask the radio for what of its telemetry is said, as
+    /// [`Mesh::meshcore_telemetry_access`] reads it, and no more: the rest
+    /// of the contact as the radio has it now, its favourite's bit with it.
+    pub async fn meshcore_set_telemetry_access(
+        &self,
+        num: u32,
+        access: u8,
+    ) -> Result<(), AdminError> {
+        let session = self.meshcore_session()?;
+        if self.read(|state| state.local.as_ref().map(|l| l.num)) == Some(num) {
+            return Err(AdminError::OwnNode);
+        }
+        let key = self.meshcore_key(&session, num)?;
+        let mut contact = contact_now(&session, &key)
+            .await?
+            .ok_or(AdminError::UnknownNode)?;
+        contact.flags = with_access(contact.flags, access);
+        contact.last_modified = now();
+        session.client.done(command::add_contact(&contact)).await
     }
 
     /// Ignores a node, or no longer, which a MeshCore radio does not know
@@ -3610,6 +3666,15 @@ mod tests {
             temperature: Some(-3.0),
         };
         assert_eq!(odd.lpp(), [1, 103, 0, 0]);
+    }
+
+    #[test]
+    fn what_a_contact_may_ask_for_sits_above_its_favourite() {
+        // A favourite, allowed its battery and its sensors.
+        assert_eq!(access_of(0b1011), TELEMETRY_BASE | TELEMETRY_ENVIRONMENT);
+        // Allowed where it is alone: still a favourite, the top bits kept.
+        assert_eq!(with_access(0b1000_1011, TELEMETRY_LOCATION), 0b1000_0101);
+        assert_eq!(with_access(0, 0xff), 0b1110);
     }
 
     #[test]
