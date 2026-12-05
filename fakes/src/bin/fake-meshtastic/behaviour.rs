@@ -523,26 +523,36 @@ impl Radio {
                 port,
                 peer.info.user.clone().unwrap_or_default().encode_to_vec(),
             ),
-            PortNum::PositionApp => (
-                port,
-                // Where it is, or about A Coruña if it is nowhere.
-                match peer.info.position {
-                    Some(position) => pb::Position {
-                        time: now(),
-                        ..position
-                    },
-                    None => pb::Position {
-                        latitude_i: Some(433_623_000 + random(2_000) as i32),
-                        longitude_i: Some(-84_115_000 + random(2_000) as i32),
-                        altitude: Some(30 + random(20) as i32),
-                        time: now(),
-                        location_source: pb::position::LocSource::LocInternal as i32,
-                        precision_bits: 32,
-                        ..Default::default()
-                    },
+            PortNum::PositionApp => match peer.info.position {
+                // Where it is.
+                Some(position)
+                    if position.latitude_i.unwrap_or(0) != 0
+                        || position.longitude_i.unwrap_or(0) != 0 =>
+                {
+                    (
+                        port,
+                        pb::Position {
+                            time: now(),
+                            ..position
+                        }
+                        .encode_to_vec(),
+                    )
                 }
-                .encode_to_vec(),
-            ),
+                // Nowhere, or at 0, 0: as the firmware, which sends no
+                // position then, nobody answers, a NAK.
+                _ => {
+                    let routing = pb::Routing {
+                        variant: Some(pb::routing::Variant::ErrorReason(
+                            pb::routing::Error::NoResponse as i32,
+                        )),
+                        ..Default::default()
+                    };
+                    return Some((
+                        delay,
+                        self.reply(packet, PortNum::RoutingApp, routing.encode_to_vec(), snr),
+                    ));
+                }
+            },
             PortNum::TelemetryApp => {
                 let asked = pb::Telemetry::decode(data.payload.as_slice()).ok()?;
                 let variant = match asked.variant? {

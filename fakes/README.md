@@ -555,7 +555,9 @@ few.
     telemetry, environment and local stats, its neighbours, traceroutes
     through one node at each hop on the way), direct messages acknowledged, admin
     requests. Within one to six seconds; sometimes, four times in ten not at
-    all and otherwise within up to 26 seconds.
+    all and otherwise within up to 26 seconds. One nowhere (or at 0, 0),
+    asked where it is, says nobody answers (`NO_RESPONSE`), as the firmware
+    does with no fix or sharing it on no channel.
   - `limits`: whether it keeps from answering its node info more than once
     a minute, and its position or neighbours once in three, as a node does.
   - `admin`: whether it takes the radio's key as an admin key. Then it
