@@ -164,7 +164,9 @@ mod tests {
             reply_id: None,
             want_response: false,
             pki: false,
-            at: 1000 + packet_id,
+            // Heard lately, a second apart: not cleaned away as old by the
+            // radios' cleaning, which may run while a test does.
+            at: u32::try_from(crate::store::now()).unwrap_or(u32::MAX) - 100 + packet_id,
             snr: Some(6.5),
             rssi: Some(-90),
             hop_limit: 3,
