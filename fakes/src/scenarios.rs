@@ -186,6 +186,15 @@ impl Arg {
         }
     }
 
+    /// Whether, left out, a value for what comes after it is told apart
+    /// from it: it is a choice, and the value none of its words.
+    pub fn skipped_for(&self, value: &Value) -> bool {
+        match self.kind {
+            Kind::Choice { values } => value.as_str().is_some_and(|word| !values.contains(&word)),
+            _ => false,
+        }
+    }
+
     /// A value given for it, as a word of the line; or what is wrong with it.
     fn word(&self, value: &Value) -> Result<String, String> {
         let wrong = |what: &str| format!("{}: {what}", self.name);
@@ -255,7 +264,7 @@ impl Scenario {
         }
         let mut line = self.name.to_owned();
         let mut glued = false;
-        let mut left_out = None;
+        let mut left_out: Option<&Arg> = None;
         for arg in self.args {
             let value = given.get(arg.name).filter(|value| !value.is_null());
             let Some(value) = value else {
@@ -263,12 +272,19 @@ impl Scenario {
                     return Err(format!("{}: needs {}", self.name, arg.name));
                 }
                 if arg.joined.is_none() {
-                    left_out.get_or_insert(arg.name);
+                    left_out.get_or_insert(arg);
                 }
                 continue;
             };
-            if let Some(gap) = left_out {
-                return Err(format!("{}: {} needs {gap} given too", self.name, arg.name));
+            // A choice left out is told apart from what comes after it, if
+            // that is none of its words.
+            if let Some(gap) = left_out
+                && !gap.skipped_for(value)
+            {
+                return Err(format!(
+                    "{}: {} needs {} given too",
+                    self.name, arg.name, gap.name
+                ));
             }
             if !glued {
                 line.push(' ');
@@ -364,13 +380,22 @@ mod tests {
         Scenario {
             name: "advert",
             help: "A node advertises.",
-            args: &[Arg::optional(
-                "kind",
-                Kind::Choice {
-                    values: &["chat", "repeater"],
-                },
-                "Its kind.",
-            )],
+            args: &[
+                Arg::optional(
+                    "kind",
+                    Kind::Choice {
+                        values: &["chat", "repeater"],
+                    },
+                    "Its kind.",
+                ),
+                Arg::optional(
+                    "heard",
+                    Kind::Choice {
+                        values: &["direct"],
+                    },
+                    "How.",
+                ),
+            ],
             undo: Undo::No("a test"),
         },
         Scenario {
@@ -414,7 +439,8 @@ mod tests {
     fn usage_says_each_action_as_the_control_port_takes_it() {
         assert_eq!(
             usage(SCENARIOS),
-            "commands: hear <slot> [<name>|]<text>, advert [chat|repeater], move <lat> <lon>, drop"
+            "commands: hear <slot> [<name>|]<text>, advert [chat|repeater] [direct], move <lat> <lon>, \
+             drop"
         );
     }
 
@@ -436,6 +462,15 @@ mod tests {
         assert_eq!(
             line("advert", json!({"kind": "repeater"})).unwrap(),
             "advert repeater"
+        );
+        // A choice left out, told apart from the one after it.
+        assert_eq!(
+            line("advert", json!({"heard": "direct"})).unwrap(),
+            "advert direct"
+        );
+        assert_eq!(
+            line("advert", json!({"kind": "chat", "heard": "direct"})).unwrap(),
+            "advert chat direct"
         );
         assert_eq!(
             line("move", json!({"lat": 43.36, "lon": -8.41})).unwrap(),

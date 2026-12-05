@@ -89,13 +89,17 @@ pub fn control(
     let mut radio = shared.lock().unwrap_or_else(|e| e.into_inner());
     match words.next() {
         Some("advert") => {
-            let (kind, called) = match words.next() {
-                None | Some("chat") => (1, ""),
-                Some("repeater") => (2, " Repeater"),
-                Some("room") => (3, " Room"),
-                Some("sensor") => (4, " Sensor"),
-                Some(_) => return "usage: advert [chat|repeater|room|sensor]".into(),
-            };
+            let (mut kind, mut called, mut direct) = (1, "", false);
+            for word in words {
+                match word {
+                    "chat" => (kind, called) = (1, ""),
+                    "repeater" => (kind, called) = (2, " Repeater"),
+                    "room" => (kind, called) = (3, " Room"),
+                    "sensor" => (kind, called) = (4, " Sensor"),
+                    "direct" => direct = true,
+                    _ => return "usage: advert [chat|repeater|room|sensor] [direct]".into(),
+                }
+            }
             let at = now();
             radio.adverts = radio.adverts.wrapping_add(1);
             let n = radio.adverts;
@@ -127,8 +131,9 @@ pub fn control(
                     ..Ways::of_kind(kind)
                 },
             };
-            // Heard raw, its advert flooded, twice: through two repeaters,
-            // and through one, the copy that came the shortest way.
+            // Heard raw: straight from it, once, if direct; or flooded,
+            // twice, through two repeaters and through one, the copy that
+            // came the shortest way.
             let mut payload = new.key.to_vec();
             payload.extend(at.to_le_bytes());
             payload.extend([0; 64]);
@@ -136,6 +141,11 @@ pub fn control(
             payload.extend(new.lat.to_le_bytes());
             payload.extend(new.lon.to_le_bytes());
             payload.extend(new.name.as_bytes());
+            if direct {
+                let packet = flooded(raw::PAYLOAD_ADVERT, &[], None, &payload);
+                let _ = events.send(Event::Push(rx_log(9, -78, &packet)));
+                return advertised(&mut radio, new, 0, events);
+            }
             let longer = flooded(raw::PAYLOAD_ADVERT, &[key(0x55), key(0x52)], None, &payload);
             let _ = events.send(Event::Push(rx_log(3, -101, &longer)));
             let packet = flooded(raw::PAYLOAD_ADVERT, &[key(0x52)], None, &payload);

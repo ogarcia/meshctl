@@ -143,10 +143,19 @@ pub fn reaction_hash(text: &str, at: u32) -> String {
         .collect()
 }
 
-/// A channel message, in the newer form: its sender only in its text.
-pub fn channel_message(slot: u8, at: u32, sender: &str, text: &str) -> Vec<u8> {
-    let snr = i8::try_from(random(40)).unwrap_or(0) - 20;
-    let mut frame = vec![0x11, snr.cast_unsigned(), 0, 0, slot, 2, 0];
+/// A channel message, in the newer form: its sender only in its text; as
+/// heard, its SNR in dB and its packet's path length byte, as the firmware
+/// gives them (its hash size in the top two bits, its hops in the rest).
+pub fn channel_message(
+    slot: u8,
+    at: u32,
+    sender: &str,
+    text: &str,
+    snr: i8,
+    path_len: u8,
+) -> Vec<u8> {
+    let snr = snr.saturating_mul(4);
+    let mut frame = vec![0x11, snr.cast_unsigned(), 0, 0, slot, path_len, 0];
     frame.extend(at.to_le_bytes());
     frame.extend(format!("{sender}: {text}").as_bytes());
     frame

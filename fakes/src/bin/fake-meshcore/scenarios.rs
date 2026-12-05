@@ -16,15 +16,25 @@ pub const SCENARIOS: &[Scenario] = &[];
 pub const COMMANDS: &[Scenario] = &[
     Scenario {
         name: "advert",
-        help: "A node not known before advertises, flooded, and the radio takes it as the \
-               firmware does: told of, added, in place of the oldest, or full.",
-        args: &[Arg::optional(
-            "kind",
-            Kind::Choice {
-                values: &["chat", "repeater", "room", "sensor"],
-            },
-            "Its kind; a companion, left out.",
-        )],
+        help: "A node not known before advertises, flooded, or heard straight from it, and \
+               the radio takes it as the firmware does: told of, added, in place of the \
+               oldest, or full.",
+        args: &[
+            Arg::optional(
+                "kind",
+                Kind::Choice {
+                    values: &["chat", "repeater", "room", "sensor"],
+                },
+                "Its kind; a companion, left out.",
+            ),
+            Arg::optional(
+                "heard",
+                Kind::Choice {
+                    values: &["direct"],
+                },
+                "direct: heard straight from it, no repeater between; flooded, left out.",
+            ),
+        ],
         undo: Undo::No("a command"),
     },
     Scenario {

@@ -122,9 +122,14 @@ pub fn say(
                 None => text.clone(),
             };
             radio.said.insert(slot, (name.clone(), words.clone(), at));
+            // As the first copy heard came: through the repeaters given, or
+            // through another repeater and Hércules Tower; its path and its
+            // SNR, the same in the message as in its packet logged.
+            let hops = said.via.as_ref().map_or(2, Vec::len);
+            let path_len = 0x40 | u8::try_from(hops.min(63)).unwrap_or(63);
             radio
                 .queued
-                .push_back(channel_message(slot, at, &name, &words));
+                .push_back(channel_message(slot, at, &name, &words, 6, path_len));
             // Heard passing through the repeaters given, once; or, if none,
             // twice through Hércules Tower and another repeater, if echoes are heard. On
             // Galicia, in its region.

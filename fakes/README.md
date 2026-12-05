@@ -110,7 +110,8 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   it, its clients given a copy, as the firmware does), and `as !1234abcd`
   or `@!1234abcd`, a node it does not know, heard for the first time a hop
   away with no name; `at=-3d` before what is said, heard so long ago; on MeshCore,
-  `via=REP1,REP2`, the repeaters it is heard passing through), `reply #1 as HOP1 I read you` and `react #1 👍 as HOP1` (to the
+  `via=REP1,REP2`, the repeaters it is heard passing through, `via=` none,
+  straight from its sender, the message saying so as its packet does), `reply #1 as HOP1 I read you` and `react #1 👍 as HOP1` (to the
   last message there); `node` for
   the nodes it sees: `node Ana* answers=always` (only the fields given, as
   `PATCH /nodes/{id}`; `route=OSCR,?,HERC` by their names, `?` a hop not
@@ -463,7 +464,7 @@ And its own commands, done at once, with no undo:
 
 | Command | What it does |
 | --- | --- |
-| `advert [chat\|repeater\|room\|sensor]` | A node not known before advertises, a companion if no kind is given, flooded: one copy through two repeaters, another through one. With no way to it known, as the firmware adds it. The radio takes it as the firmware does: only told of, not added, if its kind is not added by itself or it is further than the hops allowed; added if there is room; in place of the contact changed longest ago, never a favourite, if full and allowed to overwrite one, saying that one is gone; and if not, told of, and the radio says it is full. |
+| `advert [chat\|repeater\|room\|sensor] [direct]` | A node not known before advertises, a companion if no kind is given, named as people name theirs, flooded: one copy through two repeaters, another through one; `direct`, heard straight from it, once. With no way to it known, as the firmware adds it. The radio takes it as the firmware does: only told of, not added, if its kind is not added by itself or it is further than the hops allowed; added if there is room; in place of the contact changed longest ago, never a favourite, if full and allowed to overwrite one, saying that one is gone; and if not, told of, and the radio says it is full. |
 | `crowd <contacts>` | Many contacts, all over Galicia, named and placed as the Meshtastic crowd is (`Repeater`, `Room` or `Sensor` after what is not a companion), as many as asked for and the radio has room for, up to its 350 in all: six in ten companions, a quarter repeaters, the rest sensors and rooms; one in ten nowhere; a path known to most; heard minutes, days, weeks or more than a month ago; none answering. The same for the same number, in place of a crowd before. The link drops to have them read; `crowd 0`, none. |
 | `trace [<repeaters>]` | Someone else's trace heard going by, raw, along the repeaters given (by name, `via` between if wished), three made up if none. |
 | `drop` | The link to every client drops, which reads it all anew. |

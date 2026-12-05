@@ -34,7 +34,8 @@ const COMMANDS: &[Command] = &[
         what: "a node says something in a conversation: #slot, #channel or @node; on a channel, as \
                who (on MeshCore, any name); on Meshtastic, as me, typed on the radio itself, or \
                as the id of a node it does not know, heard for the first time; at=, heard so \
-               long ago; via=, on MeshCore, the repeaters it passes",
+               long ago; via=, on MeshCore, the repeaters it passes, none \
+               if heard straight from its sender",
         examples: &[
             "say #1 as OSCR hello, everyone",
             "say #1 as me typed on the radio",
@@ -709,7 +710,18 @@ fn help(fake: &dyn Fake) -> String {
 fn written_line(fake: &dyn Fake, scenario: &Scenario, rest: &[String]) -> Result<String, String> {
     let last = |kind: Kind| matches!(kind, Kind::Text | Kind::Nodes);
     let mut given = Map::new();
-    for (at, arg) in scenario.args.iter().enumerate() {
+    // Where in the words each goes: a choice left out, its word one of
+    // another's after it, takes none.
+    let mut at = 0;
+    for (place, arg) in scenario.args.iter().enumerate() {
+        if let (true, Kind::Choice { values }, Some(word)) = (arg.optional, arg.kind, rest.get(at))
+            && !values.contains(&word.as_str())
+            && scenario.args[place + 1..]
+                .iter()
+                .any(|later| matches!(later.kind, Kind::Choice { values } if values.contains(&word.as_str())))
+        {
+            continue;
+        }
         let raw = match arg.kind {
             Kind::Text => (at < rest.len()).then(|| rest[at..].join(" ")),
             // Its nodes, each a word of its own, `via` in between if wished.
@@ -731,6 +743,7 @@ fn written_line(fake: &dyn Fake, scenario: &Scenario, rest: &[String]) -> Result
                 .transpose()?,
             _ => rest.get(at).cloned(),
         };
+        at += 1;
         let Some(raw) = raw.filter(|raw| !raw.is_empty()) else {
             continue;
         };
