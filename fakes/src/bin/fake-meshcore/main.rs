@@ -14,6 +14,7 @@
 
 mod api;
 mod commands;
+mod console;
 mod control;
 mod crowd;
 mod file;

@@ -451,6 +451,19 @@ flood scope are kept as the firmware keeps them. It has a GPS, off at first:
 on, it says it is at the Tower of Hercules, whatever it was told, until it
 is off again.
 
+Its own console (RUN_CLI_COMMAND) answers as firmware 1.19's companion
+does, word for word, checking what it is given as the firmware does, and
+changing what the protocol's own commands change: `ver`, `board`, `get` and
+`set name`, `set pin`, `get` and `set ble.name`, `get` and `set tz.offset`,
+the Wi-Fi's (`wifi.ssid`, `wifi.pwd`, `wifi.enabled`, `wifi.clear`,
+`wifi.status`, `wifi.ip`); its radio's, `get` and `set` `radio` (`freq,bw,sf,cr`),
+`freq` (only `get`), `tx`, `af`, `dutycycle`, `rxdelay`, `txdelay`,
+`direct.txdelay`, `cad`, `int.thresh`, `agc.reset.interval`, `multi.acks`,
+`path.hash.mode` and `radio.rxgain`; its GPS's, `gps`, `gps on`, `gps
+off`, `gps fix` and `gps period`; and `reboot`, `poweroff` and `shutdown`.
+A line tagged `xx|` has its answer tagged so too; any other, "Unknown
+command", as `clock`, which only repeaters and rooms know.
+
 It starts as a radio from the factory, with Public as its only channel, and
 keeping no contacts, as its file gives none: `lab` brings six channels and a
 few contacts, one of each kind (see [Its nodes](#its-nodes)).

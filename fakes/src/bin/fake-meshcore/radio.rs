@@ -198,6 +198,21 @@ pub struct Radio {
     /// its password, both empty until set, and whether it uses it. None,
     /// built without it, as most radios are.
     pub wifi: Option<Wifi>,
+    /// What only its console sets, as the firmware keeps them: its BLE pin
+    /// and name (empty, its prefix and its name), listen before talk,
+    /// interference threshold, AGC reset interval (in fours of seconds),
+    /// boosted receive gain, flood and direct transmit delay factors, time
+    /// zone and how often its GPS wakes (0, always on).
+    pub ble_pin: u32,
+    pub ble_name: String,
+    pub cad: bool,
+    pub int_thresh: u8,
+    pub agc_reset: u8,
+    pub rx_gain: bool,
+    pub tx_delay: f32,
+    pub direct_tx_delay: f32,
+    pub tz_offset: f32,
+    pub gps_period: u32,
 }
 
 /// The Public channel's key, as the firmware has it (`PUBLIC_GROUP_PSK`,
@@ -476,8 +491,18 @@ impl Radio {
             client_version: 0,
             adverts: 0,
             model: "Heltec V4".into(),
-            firmware: "v1.18.0-fake".into(),
+            firmware: "v1.19.0-fake".into(),
             wifi: Some(Wifi::default()),
+            ble_pin: 0,
+            ble_name: String::new(),
+            cad: false,
+            int_thresh: 0,
+            agc_reset: 0,
+            rx_gain: false,
+            tx_delay: 0.0,
+            direct_tx_delay: 0.0,
+            tz_offset: 0.0,
+            gps_period: 0,
         }
     }
 

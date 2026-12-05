@@ -11,7 +11,7 @@ use crate::frames::{
 };
 use crate::nodes::{console, node_neighbours, node_series, node_status, node_telemetry, room_sync};
 use crate::radio::{
-    Contact, Event, GPS_AT, MAX_CONTACTS, REPEAT_FREQUENCIES, Radio, SendScope, Ways, key, me,
+    Contact, Event, MAX_CONTACTS, REPEAT_FREQUENCIES, Radio, SendScope, Ways, key, me,
 };
 use meshctl_core::meshcore::raw;
 use meshctl_fakes::{now, random};
@@ -309,22 +309,7 @@ pub fn answer(
                 }
                 _ => {}
             }
-            let mut words = command.split_whitespace();
-            let answer = match (words.next(), words.next()) {
-                (Some("ver"), _) => "v1.18.0-fake (Build: 24-Nov-2026)".to_owned(),
-                (Some("get"), Some("name")) => format!("> {}", radio.name),
-                (Some("get"), Some("radio")) => format!(
-                    "> {}.{:03},{},{},{}",
-                    radio.frequency / 1000,
-                    radio.frequency % 1000,
-                    f64::from(radio.bandwidth) / 1000.0,
-                    radio.spreading_factor,
-                    radio.coding_rate
-                ),
-                (Some("get"), Some("tx")) => format!("> {}", radio.tx_power),
-                (Some("get"), Some(other)) => format!("??: {other}"),
-                _ => "Unknown command".to_owned(),
-            };
+            let answer = crate::console::answer(&mut radio, &command);
             let mut reply = vec![0x1d];
             reply.extend(answer.as_bytes());
             vec![reply]
@@ -360,7 +345,7 @@ pub fn answer(
                     Some(node_series(radio.clock(), seconds))
                 }
                 (Some(_), 0x07) => {
-                    Some(format!("v1.18.0-fake\n{}\nmeshctl, A Coruña", to.name).into_bytes())
+                    Some(format!("v1.19.0-fake\n{}\nmeshctl, A Coruña", to.name).into_bytes())
                 }
                 (Some(3), 0x05) => {
                     let mut list = Vec::new();
@@ -687,22 +672,12 @@ pub fn answer(
         }
         // SET_CUSTOM_VAR: `gps:0` or `gps:1`, and `gps_interval`, taken.
         0x29 => match String::from_utf8_lossy(data).split_once(':') {
-            Some(("gps", "1")) => {
-                if radio.told.is_none() {
-                    radio.told = Some((radio.lat, radio.lon));
-                    (radio.lat, radio.lon) = GPS_AT;
-                }
-                meshctl_fakes::say!("GPS on: at {}, {}", radio.lat, radio.lon);
-                ok()
-            }
-            Some(("gps", _)) => {
-                if let Some(told) = radio.told.take() {
-                    (radio.lat, radio.lon) = told;
-                }
-                meshctl_fakes::say!("GPS off: at {}, {}", radio.lat, radio.lon);
+            Some(("gps", on)) => {
+                crate::console::gps_on(&mut radio, on == "1");
                 ok()
             }
             Some(("gps_interval", secs)) if secs.parse::<u32>().is_ok() => {
+                radio.gps_period = secs.parse().unwrap_or(0);
                 meshctl_fakes::say!("GPS every {secs} s");
                 ok()
             }

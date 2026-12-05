@@ -77,7 +77,7 @@ pub fn console(radio: &mut Radio, data: &[u8], events: &broadcast::Sender<Event>
     }
     let mut words = command.split_whitespace();
     let answer = match (words.next(), words.next()) {
-        (Some("ver"), _) => "v1.18.0-fake (Build: 24-Nov-2026)".to_owned(),
+        (Some("ver"), _) => "v1.19.0-fake (Build: 3-Dec-2026)".to_owned(),
         (Some("clock"), None) => {
             let clock = radio.clock();
             format!(
