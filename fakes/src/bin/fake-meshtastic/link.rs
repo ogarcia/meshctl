@@ -539,7 +539,10 @@ pub async fn serve(
                                 }
                                 _ => free_now,
                             };
-                            send(&mut writer, queued(&packet, free)).await?;
+                            // Taken, it is done though the client is gone,
+                            // as the firmware does what it has: a CLI's
+                            // reboot, sent as it closes, among them.
+                            let _ = send(&mut writer, queued(&packet, free)).await;
                         }
                         Err(Refused::Again) => {
                             refused(
