@@ -177,15 +177,24 @@ pub fn ready(fake: &dyn Fake, line: &str) -> bool {
     }
 }
 
-/// Words split as a shell would, quotes keeping what has spaces.
+/// Words split as a shell would, quotes keeping what has spaces; out of
+/// single quotes, a backslash writes what can't be typed: `\a`, the bell
+/// Meshtastic alerts with, `\n`, `\t`, `\xHH`, `\u{HHHH}`, or the
+/// character after it as it is (`\\`, `\"`, `\ `). Any other
+/// backslash is kept.
 fn words(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
     let mut quote = None;
     let mut started = false;
-    for c in line.chars() {
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
         match quote {
             Some(q) if c == q => quote = None,
+            Some('"') | None if c == '\\' => {
+                word.push_str(&escaped(&mut chars));
+                started = true;
+            }
             Some(_) => word.push(c),
             None if c == '"' || c == '\'' => {
                 quote = Some(c);
@@ -207,6 +216,52 @@ fn words(line: &str) -> Vec<String> {
         out.push(word);
     }
     out
+}
+
+/// What a backslash and the characters after it write.
+fn escaped(chars: &mut std::iter::Peekable<std::str::Chars>) -> String {
+    let code = |digits: &str| {
+        u32::from_str_radix(digits, 16)
+            .ok()
+            .and_then(char::from_u32)
+    };
+    let Some(&next) = chars.peek() else {
+        return "\\".into();
+    };
+    let out = match next {
+        'a' => '\u{7}',
+        'n' => '\n',
+        't' => '\t',
+        '\\' | '"' | '\'' | ' ' => next,
+        'x' => {
+            let digits: String = chars.clone().skip(1).take(2).collect();
+            match code(&digits).filter(|_| digits.len() == 2) {
+                Some(c) => {
+                    chars.nth(2);
+                    return c.to_string();
+                }
+                None => return "\\".into(),
+            }
+        }
+        'u' => {
+            let rest: String = chars.clone().skip(1).take(10).collect();
+            let digits = rest
+                .strip_prefix('{')
+                .and_then(|r| r.split_once('}'))
+                .map(|(d, _)| d);
+            match digits.filter(|d| !d.is_empty()).and_then(code) {
+                Some(c) => {
+                    let used = 3 + digits.map_or(0, str::len);
+                    chars.nth(used - 1);
+                    return c.to_string();
+                }
+                None => return "\\".into(),
+            }
+        }
+        _ => return "\\".into(),
+    };
+    chars.next();
+    out.to_string()
 }
 
 /// A word as written in a line: in quotes if it has spaces.
@@ -1258,6 +1313,24 @@ mod tests {
             ["say", "#1", "as", "One hop", "hello", "everyone"]
         );
         assert_eq!(words("node name ''"), ["node", "name", ""]);
+    }
+
+    #[test]
+    fn a_backslash_writes_what_cannot_be_typed() {
+        assert_eq!(words(r"say #1 hi\a"), ["say", "#1", "hi\u{7}"]);
+        assert_eq!(
+            words(r#"say #1 "ding \x07 \u{1F514}""#),
+            ["say", "#1", "ding \u{7} \u{1F514}"]
+        );
+        assert_eq!(words(r#"a\ b \\ \"q"#), ["a b", "\\", "\"q"]);
+        // Kept as written where it means nothing, and in single quotes.
+        assert_eq!(
+            words(r"C:\dir \xZZ \u{} end\"),
+            ["C:\\dir", "\\xZZ", "\\u{}", "end\\"]
+        );
+        assert_eq!(words(r"'\a'"), ["\\a"]);
+        // A bell sent as is through the API stays.
+        assert_eq!(words("say #1 hi\u{7}"), ["say", "#1", "hi\u{7}"]);
     }
 
     #[test]

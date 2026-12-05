@@ -114,7 +114,11 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   conversation forgotten, how it goes as by default, its clients dropped
   to read it anew) and `help`. Nodes are picked by id, short name or name, a glob (`Ana*`), a
   `field:value` or `*`; a value is JSON if it reads as such, the word if
-  not; what has spaces goes in quotes. It answers what it did, or why
+  not; what has spaces goes in quotes. Out of single quotes a backslash
+  writes what can't be typed: `\a`, the bell Meshtastic alerts with at
+  the end of a text (`say #0 as Ana ding\a`), `\n`, `\t`, `\xHH`,
+  `\u{HHHH}`, or the character after it (`\\`, `\"`, `\ `); any other
+  backslash is kept. It answers what it did, or why
   not. `GET /commands` says every command, with what it takes or lines
   that use it, and the scenarios, for help. `GET /command/complete?line=…`
   says how a line may go on: each way
