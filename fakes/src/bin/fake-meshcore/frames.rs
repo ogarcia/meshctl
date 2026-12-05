@@ -161,6 +161,39 @@ pub fn channel_message(
     frame
 }
 
+/// A response to a request, as the firmware types its payload.
+pub const PAYLOAD_RESPONSE: u8 = 0x01;
+/// A path sent back, as the firmware types its payload.
+pub const PAYLOAD_PATH: u8 = 0x08;
+
+/// A packet heard from a contact, raw, as the radio logs it before what
+/// it says comes of it: straight, by the way known to it, its path used up
+/// on the way; or flooded, through two hops made up, if none is known.
+/// Addressed to the radio from it by a byte of each key, `sealed` bytes
+/// sealed standing as bytes made up from `seed`; an ACK, its four bytes.
+pub fn heard_from(from: &Contact, payload_type: u8, seed: &[u8], sealed: usize) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    let (route, hops, snr, rssi) = match from.hops() {
+        Some(0) => (raw::ROUTE_DIRECT, 0, 9, -78),
+        Some(_) => (raw::ROUTE_DIRECT, 0, 4, -97),
+        None => (raw::ROUTE_FLOOD, 2, 3, -101),
+    };
+    let mut packet = vec![(payload_type << 2) | route, 0x40 | hops];
+    if hops == 2 {
+        packet.extend(&crate::radio::key(0x52)[..2]);
+        packet.extend(&crate::radio::key(0x55)[..2]);
+    }
+    if payload_type == raw::PAYLOAD_ACK {
+        packet.extend(seed.iter().take(4));
+    } else {
+        packet.extend([me()[0], from.key[0]]);
+        let digest = Sha256::digest(seed);
+        // Its MAC, then what is sealed, in blocks of 16.
+        packet.extend((0..2 + sealed.div_ceil(16) * 16).map(|i| digest[i % 32]));
+    }
+    rx_log(snr, rssi, &packet)
+}
+
 /// A packet heard, raw, as the radio logs it: its SNR in quarters of a dB,
 /// its RSSI, and the packet.
 pub fn rx_log(snr: i8, rssi: i8, packet: &[u8]) -> Vec<u8> {

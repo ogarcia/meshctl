@@ -432,6 +432,14 @@ know yet it refuses, as the firmware does a command it lacks. REBOOT, with
 every client dropped, its port closed for 5 seconds, what it queued lost;
 its console's `poweroff` and `shutdown`, until `power on`.
 
+Every packet it hears it logs raw first (LOG_RX_DATA), as the firmware
+does, with its SNR and RSSI: channel texts (and their echoes, `radio
+echoes`, on by default), adverts and traces; direct messages, the
+acknowledgements of its own, its logins' answers and a room's posts after
+them, other answers and paths sent back, each from its contact: straight,
+by the way known to it, or flooded through two hops if none is known. What
+is sealed in them it makes up, as only the radio could open it.
+
 Its own settings change as the firmware's do, each checked as it checks
 them. Its contacts are kept as a client writes them, byte for byte: their
 flags, a favourite among them, their path's length byte (its hash size in

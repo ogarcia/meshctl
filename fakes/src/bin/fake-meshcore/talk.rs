@@ -194,6 +194,14 @@ pub fn say(
                     _ => text.clone(),
                 };
                 radio.contacts[index].ways.said = Some((words.clone(), at));
+                // Heard raw first, as the radio logs it, then queued.
+                let seed = [&at.to_le_bytes()[..], words.as_bytes()].concat();
+                let _ = events.send(Event::Push(crate::frames::heard_from(
+                    &contact,
+                    raw::PAYLOAD_TXT_MSG,
+                    &seed,
+                    5 + words.len(),
+                )));
                 radio
                     .queued
                     .push_back(direct_message_at(&contact, at, &words));

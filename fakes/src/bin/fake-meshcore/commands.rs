@@ -6,8 +6,8 @@
 
 use crate::control::busy_secs;
 use crate::frames::{
-    channel_info, contact, device_info, error, field, flooded, i32_in, key_in, key_prefix, ok,
-    rx_log, self_info, u32_in,
+    PAYLOAD_PATH, PAYLOAD_RESPONSE, channel_info, contact, device_info, error, field, flooded,
+    heard_from, i32_in, key_in, key_prefix, ok, rx_log, self_info, u32_in,
 };
 use crate::nodes::{console, node_neighbours, node_series, node_status, node_telemetry, room_sync};
 use crate::radio::{
@@ -128,8 +128,10 @@ pub fn answer(
                         room.ways.posts.push((key_prefix(&me()), text, at));
                     }
                     let events = events.clone();
+                    let heard = heard_from(&to, raw::PAYLOAD_ACK, &tag, 0);
                     tokio::spawn(async move {
                         tokio::time::sleep(Duration::from_millis(900)).await;
+                        let _ = events.send(Event::Push(heard));
                         let mut ack = vec![0x82];
                         ack.extend(tag);
                         let _ = events.send(Event::Push(ack));
@@ -147,8 +149,10 @@ pub fn answer(
                 return vec![sent];
             }
             let events = events.clone();
+            let heard = heard_from(&to, raw::PAYLOAD_ACK, &tag, 0);
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(800 + random(2_000))).await;
+                let _ = events.send(Event::Push(heard));
                 let mut ack = vec![0x82];
                 ack.extend(tag);
                 let _ = events.send(Event::Push(ack));
@@ -197,11 +201,15 @@ pub fn answer(
             };
             let clock = radio.clock();
             let events = events.clone();
+            // Its answer heard, raw, as it comes: a response, and the posts
+            // a room sends after it.
+            let heard = heard_from(&to, PAYLOAD_RESPONSE, &tag, 12);
             match acl {
                 // Not a room: refused.
                 Some(0xff) => {
                     tokio::spawn(async move {
                         tokio::time::sleep(Duration::from_millis(900)).await;
+                        let _ = events.send(Event::Push(heard));
                         let mut refused = vec![0x86, 0];
                         refused.extend(&key[..6]);
                         let _ = events.send(Event::Push(refused));
@@ -212,8 +220,15 @@ pub fn answer(
                         logged.ways.login = Some(acl);
                     }
                     let waiting = if room { room_sync(&mut radio, &key) } else { 0 };
+                    let posts: Vec<Vec<u8>> = (0..waiting)
+                        .map(|n| {
+                            let seed = [&tag[..], &n.to_le_bytes()].concat();
+                            heard_from(&to, raw::PAYLOAD_TXT_MSG, &seed, 40)
+                        })
+                        .collect();
                     tokio::spawn(async move {
                         tokio::time::sleep(Duration::from_millis(900)).await;
+                        let _ = events.send(Event::Push(heard));
                         let mut taken = vec![0x85, u8::from(acl == 3)];
                         taken.extend(&key[..6]);
                         taken.extend(clock.to_le_bytes());
@@ -221,6 +236,9 @@ pub fn answer(
                         let _ = events.send(Event::Push(taken));
                         if waiting > 0 {
                             tokio::time::sleep(Duration::from_millis(1_500)).await;
+                            for post in posts {
+                                let _ = events.send(Event::Push(post));
+                            }
                             let _ = events.send(Event::Push(vec![0x83]));
                         }
                     });
@@ -257,8 +275,10 @@ pub fn answer(
             if owner && !flood && matches!(to.kind, 2 | 3) {
                 let events = events.clone();
                 let said = format!("{}\nmeshctl, A Coruña", to.name);
+                let heard = heard_from(&to, PAYLOAD_RESPONSE, &tag, 8 + said.len());
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(600 + random(900))).await;
+                    let _ = events.send(Event::Push(heard));
                     let mut answer = vec![0x8c, 0];
                     answer.extend(tag);
                     answer.extend(now().to_le_bytes());
@@ -271,8 +291,10 @@ pub fn answer(
                 // Each its own, and its clock as far behind as it is.
                 let said = to.ways.regions.clone().into_bytes();
                 let behind = to.ways.behind;
+                let heard = heard_from(&to, PAYLOAD_RESPONSE, &tag, 12 + said.len());
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(600 + random(1_200))).await;
+                    let _ = events.send(Event::Push(heard));
                     let mut answer = vec![0x8c, 0];
                     answer.extend(tag);
                     // A repeater's clock, behind as real ones often are.
@@ -362,8 +384,10 @@ pub fn answer(
             };
             if let Some(answer) = answer {
                 let events = events.clone();
+                let heard = heard_from(&to, PAYLOAD_RESPONSE, &tag, 4 + answer.len());
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(700 + random(1_000))).await;
+                    let _ = events.send(Event::Push(heard));
                     let mut push = vec![0x8c, 0];
                     push.extend(tag);
                     push.extend(answer);
@@ -387,6 +411,7 @@ pub fn answer(
                 return error(2);
             };
             let answers = sought.ways.answers;
+            let heard = heard_from(sought, PAYLOAD_PATH, &key, 4 + 64);
             // Its way as fixed, or through another repeater and Hércules Tower; back, the
             // other way round.
             let there: Vec<[u8; 32]> = sought
@@ -405,6 +430,7 @@ pub fn answer(
                 let events = events.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(1_500 + random(1_000))).await;
+                    let _ = events.send(Event::Push(heard));
                     // Each way its length, by two bytes a hop, and the hops.
                     let mut push = vec![0x8d, 0];
                     push.extend(&key[..6]);
