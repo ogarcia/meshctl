@@ -1254,6 +1254,7 @@
   "access_no_answer": "Non contestou: pode estar lonxe, ou non aceptar o contrasinal.",
   "access_hint": "Sen contrasinal entras como convidado, se o nodo o permite. O que se lle pide entra antes, se fai falla.",
   "telemetry_access_title": "O que pode pedir",
+  "telemetry_access_location": "Posición",
   "telemetry_access_unread": "Sen ler: a radio non está conectada, ou non o ten como contacto.",
   "telemetry_access_hint": "O que este contacto pode pedirlle á túa radio da súa telemetría. Conta para o que a túa radio comparte con «Contactos con permiso», nos seus axustes de MeshCore; sen telemetría, non se lle contesta nada.",
   "node_regions": "Rexións",

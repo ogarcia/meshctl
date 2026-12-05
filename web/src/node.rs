@@ -3469,7 +3469,8 @@ fn TelemetryAccessSection() -> impl IntoView {
     let row = move |which: u8| {
         let label = move || match which {
             0 => t_string!(i18n, mc_telemetry_base),
-            1 => t_string!(i18n, mc_telemetry_location),
+            // Under its title, a place needs no more words.
+            1 => t_string!(i18n, telemetry_access_location),
             _ => t_string!(i18n, mc_telemetry_environment),
         };
         let on = move || {
@@ -3483,13 +3484,13 @@ fn TelemetryAccessSection() -> impl IntoView {
         };
         view! {
             <div class="follow-head">
+                <span>{label}</span>
                 <crate::radios::Switch
                     on=Signal::derive(on)
                     label=Signal::derive(move || label().to_owned())
                     flip=move |_| flip(which)
                     disabled=Signal::derive(move || busy.get() || access.with(Option::is_none))
                 />
-                <span>{label}</span>
             </div>
         }
     };
@@ -3669,13 +3670,13 @@ fn TelemetryFollow() -> impl IntoView {
     view! {
         <div class="follow">
             <div class="follow-head">
+                <span>{t!(i18n, follow_title)}</span>
                 <crate::radios::Switch
                     on=Signal::derive(on)
                     label=Signal::derive(move || t_string!(i18n, follow_title).to_owned())
                     flip
                     disabled=Signal::derive(move || busy.get())
                 />
-                <span>{t!(i18n, follow_title)}</span>
             </div>
             <Show when=on>
                 <div class="follow-fields">{field(true)} {field(false)}</div>

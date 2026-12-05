@@ -1254,6 +1254,7 @@
   "access_no_answer": "Não respondeu: pode estar longe, ou não aceitar a palavra-passe.",
   "access_hint": "Sem palavra-passe entra como convidado, se o nó o permitir. O que lhe é pedido entra primeiro, se for preciso.",
   "telemetry_access_title": "O que pode pedir",
+  "telemetry_access_location": "Posição",
   "telemetry_access_unread": "Por ler: o rádio não está ligado, ou não o tem como contacto.",
   "telemetry_access_hint": "O que este contacto pode pedir ao seu rádio da sua telemetria. Conta para o que o seu rádio partilha com «Contactos com permissão», nas definições de MeshCore; sem telemetria, não lhe é respondido nada.",
   "node_regions": "Regiões",

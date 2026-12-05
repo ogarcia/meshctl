@@ -1254,6 +1254,7 @@
   "access_no_answer": "It did not answer: it may be far off, or not take the password.",
   "access_hint": "With no password you log in as a guest, if the node allows it. What it is asked logs in first, if needed.",
   "telemetry_access_title": "What it may ask for",
+  "telemetry_access_location": "Position",
   "telemetry_access_unread": "Not read: the radio is not connected, or does not keep it as a contact.",
   "telemetry_access_hint": "What this contact may ask your radio for of its telemetry. It counts for what your radio shares with “Contacts allowed to”, in its MeshCore settings; without telemetry, it is told nothing.",
   "node_regions": "Regions",
