@@ -354,7 +354,7 @@ pub fn export(radio: &Radio, secrets: bool, ports: (u16, Option<u16>)) -> serde_
         radio
             .contacts
             .iter()
-            .filter(|contact| contact.key[0] != 0xcc)
+            .filter(|contact| !contact.ways.crowd)
             .map(crate::made::given)
             .collect::<Vec<_>>()
             .into(),

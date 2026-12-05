@@ -90,18 +90,26 @@ pub fn control(
     match words.next() {
         Some("advert") => {
             let (kind, called) = match words.next() {
-                None | Some("chat") => (1, "Nodo nuevo"),
-                Some("repeater") => (2, "New repeater"),
-                Some("room") => (3, "New room"),
-                Some("sensor") => (4, "New sensor"),
+                None | Some("chat") => (1, ""),
+                Some("repeater") => (2, " Repeater"),
+                Some("room") => (3, " Room"),
+                Some("sensor") => (4, " Sensor"),
                 Some(_) => return "usage: advert [chat|repeater|room|sensor]".into(),
             };
             let at = now();
             radio.adverts = radio.adverts.wrapping_add(1);
             let n = radio.adverts;
-            let mut new_key = key(0x60);
-            new_key[0] = 0xad;
-            new_key[1..3].copy_from_slice(&n.to_be_bytes());
+            // Named as people name theirs, none as a contact it has or
+            // itself, and keyed as random as a real one looks: the same
+            // for the same advert, apart from the crowd's.
+            let mut taken: std::collections::HashSet<String> =
+                radio.contacts.iter().map(|c| c.name.clone()).collect();
+            taken.insert(radio.name.clone());
+            let name = format!("{}{called}", meshctl_fakes::names::a_name(&taken).long);
+            let new_key = (u32::from(n)..)
+                .map(|seed| crate::radio::seeded_key(&format!("advert {seed}")))
+                .find(|key| !radio.contacts.iter().any(|c| c.key[..4] == key[..4]))
+                .unwrap_or_default();
             let new = Contact {
                 key: new_key,
                 kind,
@@ -109,7 +117,7 @@ pub fn control(
                 // No way to it known, as the firmware adds one heard.
                 out_path_len: crate::radio::NO_PATH,
                 out_path: [0; 64],
-                name: format!("{called} {n}"),
+                name,
                 last_advert: at,
                 lat: 43_350_000 + i32::try_from(random(40_000)).unwrap_or(0),
                 lon: -8_420_000 + i32::try_from(random(40_000)).unwrap_or(0),
@@ -139,7 +147,7 @@ pub fn control(
                 return format!("usage: crowd <contacts, up to {MAX_CONTACTS} in all>");
             };
             // In place of a crowd before.
-            radio.contacts.retain(|c| c.key[0] != 0xcc);
+            radio.contacts.retain(|c| !c.ways.crowd);
             let room = u32::from(MAX_CONTACTS)
                 .saturating_sub(u32::try_from(radio.contacts.len()).unwrap_or(u32::MAX));
             let clock = radio.clock();

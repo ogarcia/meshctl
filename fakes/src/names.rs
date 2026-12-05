@@ -188,15 +188,14 @@ pub fn a_number() -> u32 {
     }
 }
 
-/// A key at random, for a MeshCore radio told to be one: none a ship's, nor
-/// one a crowd's contacts start with (0xcc).
+/// A key at random, for a MeshCore radio told to be one: none a ship's.
 pub fn a_key() -> [u8; 32] {
     loop {
         let mut key = [0u8; 32];
         for byte in &mut key {
             *byte = u8::try_from(crate::random(256)).unwrap_or(0);
         }
-        if key[0] != 0xcc && ship_keyed(&key).is_none() {
+        if ship_keyed(&key).is_none() {
             return key;
         }
     }
@@ -486,11 +485,8 @@ mod tests {
         assert_eq!(deadbeef.long, "So Much For Subtlety");
         assert_eq!(&deadbeef.key()[..6], &[0xde, 0xad, 0xbe, 0xef, 0xde, 0xad]);
         assert_eq!(ship_keyed(&deadbeef.key()), Some(deadbeef));
-        // Never a crowd's contact's, on MeshCore.
-        assert!(ships.iter().all(|s| s.key()[0] != 0xcc));
         // At random, none of them.
         assert!((0..200).all(|_| ship_numbered(a_number()).is_none()));
-        assert!((0..50).all(|_| a_key()[0] != 0xcc));
         let named = a_name(&HashSet::new());
         assert!(!named.landmark && !named.ship && named.short.chars().count() <= 4);
     }

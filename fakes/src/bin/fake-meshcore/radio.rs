@@ -104,6 +104,8 @@ pub struct Ways {
     pub route: Option<Vec<[u8; 32]>>,
     /// The scenario's run that brought it, if one did.
     pub run: Option<u32>,
+    /// One of the crowd's, which `crowd` makes again.
+    pub crowd: bool,
 }
 
 impl Ways {
@@ -390,6 +392,13 @@ pub fn made_path(hops: Option<u8>) -> (u8, [u8; 64]) {
         };
     }
     (hops, path)
+}
+
+/// A key made up from a word, as random as a real one looks, the same
+/// every time: the SHA-256 of it.
+pub fn seeded_key(seed: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(seed.as_bytes()).into()
 }
 
 pub fn key(first: u8) -> [u8; 32] {

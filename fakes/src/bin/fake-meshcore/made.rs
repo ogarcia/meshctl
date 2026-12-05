@@ -16,11 +16,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-/// The first byte of the crowd's keys.
-const CROWD: u8 = 0xcc;
-/// The first byte of the keys of those made without one.
-const MADE: u8 = 0xee;
-
 const KINDS: [&str; 4] = ["chat", "repeater", "room", "sensor"];
 
 /// A contact as the file and the API give it.
@@ -317,8 +312,8 @@ fn path_bytes(contact: &Contact) -> usize {
 }
 
 /// Where a contact comes from: the crowd's, or made.
-fn origin(key: &[u8; 32]) -> &'static str {
-    if key[0] == CROWD { "crowd" } else { "made" }
+fn origin(contact: &Contact) -> &'static str {
+    if contact.ways.crowd { "crowd" } else { "made" }
 }
 
 /// A contact as `/nodes` lists it, and, but `origin` and `last_advert`, as
@@ -327,7 +322,7 @@ fn shown(contact: &Contact) -> Value {
     let placed = contact.lat != 0 || contact.lon != 0;
     json!({
         "id": hex(&contact.key),
-        "origin": origin(&contact.key),
+        "origin": origin(contact),
         "name": contact.name,
         "kind": KINDS.get(usize::from(contact.kind.max(1)) - 1).copied().unwrap_or("chat"),
         "path_len": contact.hops(),
@@ -404,10 +399,10 @@ fn key_for(radio: &Radio, given: &Given) -> Result<[u8; 32], String> {
         }
         return Ok(key);
     }
-    let mut key = crate::radio::key(MADE);
+    // As random as a real one looks, the same for the same contacts.
     let mut serial = u32::try_from(radio.contacts.len()).unwrap_or(0);
     loop {
-        key[1..5].copy_from_slice(&serial.to_be_bytes());
+        let key = crate::radio::seeded_key(&format!("made {serial}"));
         if !radio.contacts.iter().any(|c| c.key[..4] == key[..4]) {
             return Ok(key);
         }

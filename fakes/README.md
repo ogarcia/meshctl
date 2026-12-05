@@ -525,7 +525,8 @@ few.
     dropped to make room in a full node list, and what an ignored node says
     is dropped. Left as they are when a change does not say them; clients
     see them when they read the nodes again (`drop`), as on the radio.
-- **fake-meshcore**: each contact says who it is (`name`, `kind`), how it is
+- **fake-meshcore**: each contact says who it is (`id`, its key, one as random as a real
+  one looks made up if none, the same every time; `name`, `kind`), how it is
   reached (`path_len`, its hops, a path made up of them; or, as the
   firmware keeps it, `out_path_len`, its length byte, and `out_path`, its
   bytes in hex; or `out_path` as its hops, a list of the repeaters' keys, a

@@ -43,17 +43,11 @@ fn age(index: u32) -> u32 {
     }
 }
 
-/// A key of its own for each, told apart from every other the radio has
-/// by its first byte, and from the rest of the crowd by the next two:
-/// meshctl numbers a MeshCore node by the first four bytes of its key.
+/// A key of its own for each, as random as a real one looks, the same
+/// for the same index: none of a thousand shares its first four bytes,
+/// which meshctl numbers a MeshCore node by, with another.
 fn key_of(index: u32) -> [u8; 32] {
-    let mut key = [0u8; 32];
-    key[0] = 0xcc;
-    key[1..3].copy_from_slice(&u16::try_from(index).unwrap_or(u16::MAX).to_be_bytes());
-    for (i, byte) in key.iter_mut().enumerate().skip(3) {
-        *byte = (mix(index, 20 + u32::try_from(i).unwrap_or(0)) & 0xff) as u8;
-    }
-    key
+    crate::radio::seeded_key(&format!("crowd {index}"))
 }
 
 /// The crowd's contacts, `count` of them, as heard by the radio's clock at
@@ -113,9 +107,32 @@ pub fn crowd(count: u32, at: u32, taken: &std::collections::HashSet<String>) -> 
                 // Heard, all of them, but none answers.
                 ways: Ways {
                     answers: false,
+                    crowd: true,
                     ..Ways::of_kind(kind)
                 },
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn made_up_keys_look_random_and_none_shares_its_first_four_bytes() {
+        let keys: Vec<[u8; 32]> = (0..1_000)
+            .map(key_of)
+            .chain((0..1_000).map(|n| crate::radio::seeded_key(&format!("made {n}"))))
+            .chain((1..1_000).map(|n| crate::radio::seeded_key(&format!("advert {n}"))))
+            .collect();
+        let numbers: HashSet<[u8; 4]> = keys.iter().map(|k| [k[0], k[1], k[2], k[3]]).collect();
+        assert_eq!(numbers.len(), keys.len());
+        // Their first bytes, what apps colour a node by, all over.
+        let firsts: HashSet<u8> = keys.iter().map(|k| k[0]).collect();
+        assert!(firsts.len() > 200, "{}", firsts.len());
+        // The same every time.
+        assert_eq!(key_of(7), key_of(7));
+    }
 }
