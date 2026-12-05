@@ -147,6 +147,15 @@ pub const COMMANDS: &[Scenario] = &[
         undo: Undo::No("a command"),
     },
     Scenario {
+        name: "traceroute",
+        help: "The radio traces a node, as when a client asks it to: the node's answer, the \
+               way there and back as its route, route_back and way_back say, through MQTT if \
+               it is heard so, given to the radio's clients when it comes; none if it does \
+               not answer.",
+        args: &[Arg::new("node", Kind::Node, "Whom it traces.")],
+        undo: Undo::No("a command"),
+    },
+    Scenario {
         name: "drop",
         help: "The link to every client drops, which reads it all anew.",
         args: &[],

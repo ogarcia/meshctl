@@ -890,14 +890,25 @@ fn when_said(given: &str) -> Result<u32, String> {
 /// A node's `route` as a line gives it, nodes by their names, by commas,
 /// as the API takes it: their ids.
 fn routed(fake: &dyn Fake, mut given: Map<String, Value>) -> Result<Map<String, Value>, String> {
-    if let Some(Value::String(route)) = given.get("route").cloned() {
+    for key in ["route", "route_back"] {
+        let Some(Value::String(route)) = given.get(key).cloned() else {
+            continue;
+        };
+        // By name or id; `?`, a hop not known; on Meshtastic, the id of a
+        // node it does not know.
         let ids = route
             .split(',')
             .map(str::trim)
             .filter(|name| !name.is_empty())
-            .map(|name| one(fake, name).map(|node| node["id"].clone()))
+            .map(|name| match name {
+                "?" => Ok(Value::from("!ffffffff")),
+                _ => match one(fake, name) {
+                    Ok(node) => Ok(node["id"].clone()),
+                    Err(wrong) => unknown(fake, name).map(Value::from).ok_or(wrong),
+                },
+            })
             .collect::<Result<Vec<Value>, String>>()?;
-        given.insert("route".into(), Value::Array(ids));
+        given.insert(key.into(), Value::Array(ids));
     }
     Ok(given)
 }

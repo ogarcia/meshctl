@@ -91,8 +91,13 @@ pub struct Peer {
     /// Its environment's telemetry, as it last told it, if it has.
     pub environment: Option<pb::EnvironmentMetrics>,
     /// The way to it a traceroute finds, node by node, if fixed; if not,
-    /// the nearer nodes, as many as it is hops away.
+    /// one the radio hears at each hop, or a hop not known.
     pub route: Option<Vec<u32>>,
+    /// The way back from it, if fixed; if not, the way there turned round.
+    pub route_back: Option<Vec<u32>>,
+    /// Whether its traceroute answers tell the way back at all; not, as an
+    /// incomplete trace has it.
+    pub way_back: bool,
     /// The scenario's run that brought it, if one did.
     pub run: Option<u32>,
 }
@@ -112,6 +117,8 @@ impl Peer {
             status: None,
             environment: None,
             route: None,
+            route_back: None,
+            way_back: true,
             run: None,
         }
     }
@@ -620,8 +627,16 @@ impl Radio {
             PortNum::TracerouteApp => {
                 // Its way there as fixed; or one relay at each hop, the
                 // nearest first, those the radio hears none at not known.
-                let fixed = self.peer(num).and_then(|peer| peer.route.clone());
+                let fixed = peer.route.clone();
                 let route = fixed.unwrap_or_else(|| self.way_out(num, hops));
+                // Back as fixed, or the same way turned round; or not told.
+                let back = peer.way_back.then(|| {
+                    peer.route_back.clone().unwrap_or_else(|| {
+                        let mut back = route.clone();
+                        back.reverse();
+                        back
+                    })
+                });
                 // Each hop's SNR as it heard the packet, the last the end's.
                 let snrs = |route: &[u32], base: f32| -> Vec<i32> {
                     (0..=route.len())
@@ -633,15 +648,15 @@ impl Radio {
                         })
                         .collect()
                 };
-                let mut back = route.clone();
-                back.reverse();
                 (
                     port,
                     pb::RouteDiscovery {
                         snr_towards: snrs(&route, snr),
-                        snr_back: snrs(&back, snr - 1.0),
+                        snr_back: back
+                            .as_deref()
+                            .map_or_else(Vec::new, |back| snrs(back, snr - 1.0)),
                         route,
-                        route_back: back,
+                        route_back: back.unwrap_or_default(),
                     }
                     .encode_to_vec(),
                 )
@@ -664,12 +679,14 @@ impl Radio {
         snr: f32,
     ) -> MeshPacket {
         static NEXT_ID: AtomicU32 = AtomicU32::new(0x6000_0000);
-        let hops = self
-            .peer(packet.to)
+        let peer = self.peer(packet.to);
+        let hops = peer
             .and_then(|peer| peer.info.hops_away)
             .unwrap_or(0)
             .min(7);
         let start = hops.max(3);
+        // Through MQTT, as the node is heard.
+        let via_mqtt = peer.is_some_and(|peer| peer.info.via_mqtt);
         MeshPacket {
             from: packet.to,
             to: me(),
@@ -680,6 +697,7 @@ impl Radio {
             rx_rssi: Some(-60 - random(40) as i32),
             hop_limit: start - hops,
             hop_start: start,
+            via_mqtt,
             payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
                 portnum: port as i32,
                 payload,

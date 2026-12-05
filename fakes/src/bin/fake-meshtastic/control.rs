@@ -462,6 +462,45 @@ pub fn control(
         // A node traces its way to the radio: the traceroute heard, as it
         // came, through the nodes given or the nearer ones. The radio's
         // clients hear it.
+        // The radio traces a node, as when a client asks it to: the answer,
+        // there and back, given to its clients.
+        Some("traceroute") => {
+            let Some(to) = words.next().and_then(number) else {
+                return "usage: traceroute <node>".into();
+            };
+            static ASKED: AtomicU32 = AtomicU32::new(0x6900_0000);
+            let data = pb::Data {
+                portnum: PortNum::TracerouteApp as i32,
+                payload: pb::RouteDiscovery::default().encode_to_vec(),
+                want_response: true,
+                ..Default::default()
+            };
+            let asked = MeshPacket {
+                from: me(),
+                to,
+                id: fresh_id(&ASKED),
+                want_ack: true,
+                payload_variant: Some(mesh_packet::PayloadVariant::Decoded(data.clone())),
+                ..Default::default()
+            };
+            let mut radio = lock();
+            if radio.peer(to).is_none() {
+                return format!("trace: no node !{to:08x}");
+            }
+            let Some((delay, answer)) = radio.ask(&asked, &data) else {
+                return format!("!{to:08x} traced, but it does not answer");
+            };
+            drop(radio);
+            let events = events.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(delay).await;
+                let _ = events.send(Event::Heard(answer));
+            });
+            format!(
+                "!{to:08x} traced; its answer in {:.1} s",
+                delay.as_secs_f32()
+            )
+        }
         Some("trace") => {
             let Some(from) = words.next().and_then(number) else {
                 return "usage: trace <node> [<nodes on the way>]".into();

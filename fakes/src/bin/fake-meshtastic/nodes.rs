@@ -60,6 +60,12 @@ pub struct Given {
     /// The way to it a traceroute finds, node by node, by their ids; none,
     /// one the radio hears at each hop, or a hop not known.
     pub route: Option<Vec<String>>,
+    /// The way back from it, node by node; none, the way there turned
+    /// round.
+    pub route_back: Option<Vec<String>>,
+    /// Whether its traceroute answers tell the way back; not, as an
+    /// incomplete trace.
+    pub way_back: Option<bool>,
     /// When it was last heard: so long ago, as `10m` or `3d` (a `-` before
     /// it, or not), over `last_heard`, in seconds since the epoch; now if
     /// neither is given.
@@ -141,7 +147,9 @@ pub fn schema() -> Value {
         helped(field("temperature", "Temperature, in °C", "decimal", Value::Null), "As last told"),
         helped(field("humidity", "Humidity, in %", "decimal", Value::Null), "As last told"),
         helped(field("pressure", "Pressure, in hPa", "decimal", Value::Null), "As last told"),
-        repeated(helped(field("route", "Traceroute route", "string", json!([])), "Node ids in order; none, one heard at each hop")),
+        repeated(helped(field("route", "Traceroute route", "string", json!([])), "Node ids in order, !ffffffff not known; none, one heard at each hop")),
+        repeated(helped(field("route_back", "Traceroute way back", "string", json!([])), "Node ids in order; none, the route turned round")),
+        bulk(helped(field("way_back", "Traceroute tells the way back", "boolean", json!(true)), "Off, an incomplete trace")),
         bulk(helped(field("favorite", "Favourite", "boolean", json!(false)), "Never dropped to make room")),
         bulk(helped(field("ignored", "Ignored", "boolean", json!(false)), "What it says, dropped")),
     ]})
@@ -262,18 +270,23 @@ impl Given {
         if status.as_ref().is_some_and(|s| s.len() > 80) {
             return Err("status: 80 bytes at most".into());
         }
-        let route = match &self.route {
-            None => None,
-            Some(ids) if ids.is_empty() => None,
-            Some(ids) => Some(
-                ids.iter()
-                    .map(|id| number(id).ok_or_else(|| format!("route: {id}, not a node's id")))
-                    .collect::<Result<Vec<u32>, String>>()?,
-            ),
+        let way = |key: &str, ids: &Option<Vec<String>>| -> Result<Option<Vec<u32>>, String> {
+            let way = match ids {
+                None => None,
+                Some(ids) if ids.is_empty() => None,
+                Some(ids) => Some(
+                    ids.iter()
+                        .map(|id| number(id).ok_or_else(|| format!("{key}: {id}, not a node's id")))
+                        .collect::<Result<Vec<u32>, String>>()?,
+                ),
+            };
+            if way.as_ref().is_some_and(|way| way.len() > 7) {
+                return Err(format!("{key}: seven nodes at most"));
+            }
+            Ok(way)
         };
-        if route.as_ref().is_some_and(|route| route.len() > 7) {
-            return Err("route: seven nodes at most".into());
-        }
+        let route = way("route", &self.route)?;
+        let route_back = way("route_back", &self.route_back)?;
         Ok(Peer {
             answers,
             limits: self.limits.unwrap_or(true),
@@ -281,6 +294,8 @@ impl Given {
             old_firmware,
             status,
             route,
+            route_back,
+            way_back: self.way_back.unwrap_or(true),
             environment,
             ..Peer::made(info)
         })
@@ -343,16 +358,18 @@ pub fn shown(radio: &Radio, peer: Option<&Peer>, info: &pb::NodeInfo, origin: &s
         out["temperature"] = environment.and_then(|e| e.temperature).into();
         out["humidity"] = environment.and_then(|e| e.relative_humidity).into();
         out["pressure"] = environment.and_then(|e| e.barometric_pressure).into();
-        out["route"] = peer
-            .route
-            .as_ref()
-            .map(|route| {
-                route
-                    .iter()
-                    .map(|num| format!("!{num:08x}"))
-                    .collect::<Vec<_>>()
-            })
-            .into();
+        let ids = |way: &Option<Vec<u32>>| -> Value {
+            way.as_ref()
+                .map(|way| {
+                    way.iter()
+                        .map(|num| format!("!{num:08x}"))
+                        .collect::<Vec<_>>()
+                })
+                .into()
+        };
+        out["route"] = ids(&peer.route);
+        out["route_back"] = ids(&peer.route_back);
+        out["way_back"] = peer.way_back.into();
     }
     out
 }

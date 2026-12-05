@@ -1346,4 +1346,50 @@ mod learning {
         assert_eq!(crate::behaviour::leg_snr(Some(1), -40.0), -127);
         assert_eq!(crate::behaviour::leg_snr(None, 2.5), 10);
     }
+
+    #[test]
+    fn a_traceroute_answer_tells_the_way_as_the_node_has_it() {
+        use crate::behaviour::UNKNOWN_HOP;
+        let mut radio = Radio::new();
+        let mut far = node(9, 100, true);
+        far.info.hops_away = Some(2);
+        far.info.via_mqtt = true;
+        far.route = Some(vec![1, UNKNOWN_HOP]);
+        far.route_back = Some(vec![3, 1]);
+        radio.nodes = vec![far];
+        let data = pb::Data {
+            portnum: pb::PortNum::TracerouteApp as i32,
+            want_response: true,
+            ..Default::default()
+        };
+        let asked = MeshPacket {
+            from: me(),
+            to: 9,
+            id: 77,
+            ..Default::default()
+        };
+        let answer = |radio: &mut Radio| {
+            let (_, packet) = radio.ask(&asked, &data).expect("an answer");
+            let Some(pb::mesh_packet::PayloadVariant::Decoded(data)) = &packet.payload_variant
+            else {
+                panic!("not decoded");
+            };
+            assert_eq!(data.request_id, 77);
+            (
+                packet.via_mqtt,
+                pb::RouteDiscovery::decode(data.payload.as_slice()).unwrap(),
+            )
+        };
+        let (via_mqtt, route) = answer(&mut radio);
+        assert!(via_mqtt, "heard through MQTT");
+        assert_eq!(route.route, [1, UNKNOWN_HOP]);
+        assert_eq!(route.snr_towards.len(), 3);
+        assert_eq!(route.snr_towards[1], -128, "a hop not known");
+        assert_eq!(route.route_back, [3, 1]);
+        assert_eq!(route.snr_back.len(), 3);
+        // Not telling the way back: an incomplete trace.
+        radio.peer_mut(9).unwrap().way_back = false;
+        let (_, route) = answer(&mut radio);
+        assert!(route.route_back.is_empty() && route.snr_back.is_empty());
+    }
 }

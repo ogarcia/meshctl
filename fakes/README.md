@@ -106,7 +106,8 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   `via=REP1,REP2`, the repeaters it is heard passing through), `reply #1 as HOP1 I read you` and `react #1 👍 as HOP1` (to the
   last message there); `node` for
   the nodes it sees: `node Ana* answers=always` (only the fields given, as
-  `PATCH /nodes/{id}`; `route=OSCR,HERC` by their names), `node add
+  `PATCH /nodes/{id}`; `route=OSCR,?,HERC` by their names, `?` a hop not
+  known, and `route_back` alike), `node add
   long_name=Ana short_name=ANA`, `node forget origin:crowd`, `node list
   role:ROUTER`; `radio` for the node it is: `radio name "New node" NN`,
   `radio pos 43.36 -8.41 [alt]`, `radio battery=55` (how it goes, as
@@ -376,6 +377,7 @@ And its own commands, done at once, with no undo:
 | `waypoint <slot> <node> <lat> <lon> [options] <name> [\| <description>]` | A node shares a waypoint on a channel, its options first: `icon=🤝`, `radius=` in metres, `expire=` as `1h`, `locked` to who shared it, `notify=enter\|exit\|both`, `box=south,west,north,east`. Undone with the scenario that shared it, deleted for everyone by whoever did. |
 | `heartbeat <node> [stats]` | A Store & Forward router's heartbeat, and its statistics if asked. |
 | `trace <node> [via <nodes>]` | A node traces its way to the radio, as a traceroute does, through the nodes given or one the radio hears at each hop on the way, a hop not known where it hears none; the radio's clients hear it. |
+| `traceroute <node>` | The radio traces a node, as when a client asks it to: the node's answer, there and back as its `route`, `route_back` and `way_back` say, through MQTT if it is heard so, given to the radio's clients when it comes, as an answer to a client's would be; none if the node does not answer. |
 | `drop` | The link to every client drops, which reads it all anew. |
 
 It sends its log by syslog as a radio on Wi-Fi does, where its network
@@ -489,7 +491,10 @@ few.
     order, and back the other way round; none, a node the radio hears at
     each hop on the way, the same each time, and a hop not known
     (`!ffffffff`, its SNR -128, as the firmware marks it) where it hears
-    none.
+    none; `!ffffffff` given is a hop not known too. `route_back`, the way
+    back, the same way turned round if not given; `way_back` off, its
+    answers tell no way back at all, as an incomplete trace. Answers from a
+    node heard through MQTT (`via_mqtt`) come through MQTT.
   - `favorite` and `ignored`, as a client marks them: a favourite is never
     dropped to make room in a full node list, and what an ignored node says
     is dropped. Left as they are when a change does not say them; clients
