@@ -587,8 +587,11 @@ few.
   of them), where it is, `favorite` (or all its `flags`), when it
   changed and advertised (`last_modified`, `last_advert`, now if not
   given), and how it behaves, as its
-  kind has it: a **companion** acknowledges direct messages, and writes
-  nothing on its own, as no node does unless told to (`say`, a scenario);
+  kind has it: a **companion** acknowledges direct messages, writes
+  nothing on its own, as no node does unless told to (`say`, a scenario),
+  and asked for its telemetry, tells what it shares with the radio in
+  `shares_telemetry` (`base`, `location`, `environment`, a comma between;
+  none, by default, as from the factory, and nothing without `base`);
   a **room** takes its `admin_password` and its
   `guest_password` (to write), lets in to read with any other unless
   `strict`, and after a login sends the posts the radio does not have; a

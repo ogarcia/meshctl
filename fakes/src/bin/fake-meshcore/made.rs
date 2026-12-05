@@ -62,6 +62,9 @@ pub struct Given {
     /// A repeater's or a sensor's read-only password, to come in to read, as
     /// firmware 1.19 has; none if empty.
     pub read_only_password: Option<String>,
+    /// What a companion tells the radio of its telemetry, asked: `base`,
+    /// `location`, `environment`, a comma between; none, by default.
+    pub shares_telemetry: Option<String>,
     /// A room that says nothing to a wrong password.
     pub strict: Option<bool>,
     /// Listed but not found to log in to.
@@ -170,6 +173,7 @@ pub fn schema() -> Value {
         helped(field("admin_password", "Admin's password", "string", json!("")), "A repeater's, a room's or a sensor's"),
         helped(field("guest_password", "Guests' password", "string", json!("")), "Empty, none"),
         helped(field("read_only_password", "Read-only password", "string", json!("")), "A repeater's or a sensor's, to read, as firmware 1.19 has; empty, none"),
+        helped(field("shares_telemetry", "Telemetry it tells", "string", json!("")), "A companion's, asked: base, location, environment, a comma between; empty, none"),
         bulk(field("strict", "A room that says nothing to a wrong password", "boolean", json!(false))),
         bulk(field("missing", "Listed but not found to log in to", "boolean", json!(false))),
         repeated(helped(field("route", "Discovered route", "string", json!([])), "What a path discovery finds: repeater keys in order; none, another repeater and Hércules Tower")),
@@ -235,6 +239,10 @@ impl Given {
             .read_only_password
             .clone()
             .unwrap_or(fresh.read_only_password);
+        ways.shares = match &self.shares_telemetry {
+            None => fresh.shares,
+            Some(given) => shares_of(given)?,
+        };
         ways.strict = self.strict.unwrap_or(false);
         ways.missing = self.missing.unwrap_or(false);
         ways.route = match &self.route {
@@ -347,6 +355,7 @@ fn shown(contact: &Contact) -> Value {
         "admin_password": contact.ways.admin_password,
         "guest_password": contact.ways.guest_password,
         "read_only_password": contact.ways.read_only_password,
+        "shares_telemetry": shares_named(contact.ways.shares),
         "strict": contact.ways.strict,
         "missing": contact.ways.missing,
         "route": contact.ways.route.as_ref().map(|route| route.iter().map(|key| hex(key)).collect::<Vec<_>>()),
@@ -354,6 +363,34 @@ fn shown(contact: &Contact) -> Value {
         "regions": contact.ways.regions,
         "clock_behind": (contact.ways.behind > 0).then(|| format!("{}s", contact.ways.behind)),
     })
+}
+
+/// The telemetry a companion tells, by name, as the firmware's bits.
+const SHARED: [(&str, u8); 3] = [("base", 0x01), ("location", 0x02), ("environment", 0x04)];
+
+/// What a companion tells, as given: its names, a comma between.
+fn shares_of(given: &str) -> Result<u8, String> {
+    given
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .try_fold(0, |bits, name| {
+            SHARED
+                .iter()
+                .find(|(known, _)| *known == name)
+                .map(|(_, bit)| bits | bit)
+                .ok_or_else(|| format!("shares_telemetry: {name}: base, location or environment"))
+        })
+}
+
+/// What a companion tells, as given back.
+fn shares_named(bits: u8) -> String {
+    SHARED
+        .iter()
+        .filter(|(_, bit)| bits & bit != 0)
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// Every contact the radio keeps, as `/nodes` lists them.

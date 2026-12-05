@@ -362,7 +362,15 @@ pub fn answer(
             let acl = to.ways.login;
             let what = data.get(32).copied().unwrap_or(0);
             meshctl_fakes::say!("request {what:#04x} to {:?}, logged in as {acl:?}", to.name);
+            // A companion takes no login: it tells its telemetry as it
+            // shares it, masked as asked, or nothing.
+            let companion = (to.kind == 1 && what == 0x03 && to.ways.answers)
+                .then(|| {
+                    crate::nodes::companion_telemetry(&to, !data.get(33).copied().unwrap_or(0))
+                })
+                .flatten();
             let answer = match (acl.filter(|_| to.ways.answers), what) {
+                _ if to.kind == 1 => companion,
                 (None, _) => None,
                 (Some(_), 0x01) => Some(node_status(&to, to.kind == 3)),
                 (Some(acl), 0x03) => Some(node_telemetry(acl == 3)),
@@ -1161,6 +1169,31 @@ mod as_the_firmware {
         radio.lock().unwrap().keyed(&key).unwrap().ways.regions = "*".into();
         answer(&subscribe(), &radio, &events);
         assert_eq!(subscribed(&radio), None);
+    }
+
+    #[test]
+    fn a_companion_tells_what_it_shares_as_asked() {
+        let (radio, events) = radio();
+        let key = [0x43; 32];
+        answer(&add_contact(key), &radio, &events);
+        let mut radio = radio.lock().unwrap();
+        let companion = radio.keyed(&key).unwrap();
+        // As from the factory: nothing.
+        assert_eq!(crate::nodes::companion_telemetry(companion, 0xff), None);
+        // Its battery and its sensors: both, or its battery alone, as
+        // asked; never without its battery.
+        companion.ways.shares = 0x05;
+        let told = crate::nodes::companion_telemetry(companion, 0xff).unwrap();
+        assert_eq!(told[..2], [1, 116]);
+        assert_eq!(told[4..6], [1, 103]);
+        let battery = crate::nodes::companion_telemetry(companion, 0x01).unwrap();
+        assert_eq!(battery.len(), 4);
+        assert_eq!(crate::nodes::companion_telemetry(companion, 0x04), None);
+        // Where it is, three bytes each.
+        companion.ways.shares = 0x03;
+        let placed = crate::nodes::companion_telemetry(companion, 0xff).unwrap();
+        assert_eq!(placed[4..6], [1, 136]);
+        assert_eq!(placed.len(), 4 + 2 + 9);
     }
 
     #[test]

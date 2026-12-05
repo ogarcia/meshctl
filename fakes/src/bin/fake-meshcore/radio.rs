@@ -89,6 +89,11 @@ pub struct Ways {
     /// in to read, which a subscription to its telemetry takes; none if
     /// empty.
     pub read_only_password: String,
+    /// What a companion tells the radio of its telemetry, asked, as the
+    /// firmware's `TELEM_PERM_*` bits: its battery (without which it says
+    /// nothing), where it is, its sensors. None by default, as a factory
+    /// companion.
+    pub shares: u8,
     /// What a repeater or a sensor was asked to send of its own accord, if
     /// anything.
     pub subscription: Option<Subscription>,

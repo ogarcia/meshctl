@@ -171,6 +171,35 @@ pub fn node_telemetry(admin: bool) -> Vec<u8> {
     data
 }
 
+/// What a companion tells the radio of its telemetry, asked, in Cayenne
+/// LPP: as much as it shares, and as asked, its battery always first, where
+/// it is if it shares it, its temperature if its sensors; nothing without
+/// its battery.
+pub fn companion_telemetry(node: &Contact, asked: u8) -> Option<Vec<u8>> {
+    let shares = node.ways.shares & asked;
+    if shares & 0x01 == 0 {
+        return None;
+    }
+    let volts = 380 + u16::try_from(random(40)).unwrap_or(0);
+    let mut data = vec![1, 116];
+    data.extend(volts.to_be_bytes());
+    if shares & 0x02 != 0 {
+        // Ten-thousandths of a degree, and hundredths of a metre, three
+        // bytes each.
+        let three = |v: i32| v.to_be_bytes()[1..].to_vec();
+        data.extend([1, 136]);
+        data.extend(three(node.lat / 100));
+        data.extend(three(node.lon / 100));
+        data.extend(three(1_200));
+    }
+    if shares & 0x04 != 0 {
+        let tenths = 190 + i16::try_from(random(40)).unwrap_or(0);
+        data.extend([1, 103]);
+        data.extend(tenths.to_be_bytes());
+    }
+    Some(data)
+}
+
 /// What a sensor kept over the last `seconds`: its clock, then its battery
 /// and a sensor's temperature, each its lowest, highest and mean, wider
 /// apart the longer back.
