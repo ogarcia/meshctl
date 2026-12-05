@@ -246,6 +246,71 @@ mod tests {
         }
     }
 
+    /// The names in each slot, as the radio tells them.
+    fn names(fake: &Arc<dyn meshctl_fakes::api::Fake>) -> Vec<String> {
+        fake.channels(false)
+            .iter()
+            .map(|channel| match channel["role"].as_str() {
+                Some("DISABLED") => String::new(),
+                _ => channel["settings"]["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn lab_brings_its_channels_and_takes_back_only_those_as_left() {
+        let _ = meshctl_fakes::stories::load(STORIES, None);
+        let (events, _kept) = broadcast::channel(4096);
+        let fake: Arc<dyn meshctl_fakes::api::Fake> = Arc::new(crate::api::Api {
+            radio: Arc::new(Mutex::new(Radio::new())),
+            events,
+            ports: (0, None),
+        });
+        // From the factory, the primary alone.
+        assert_eq!(names(&fake), ["", "", "", "", "", "", "", ""]);
+        let (run, said) = meshctl_fakes::stories::set_up(&fake, "lab");
+        assert!(said.starts_with("6 channels, 4 nodes"), "{said}");
+        assert_eq!(
+            names(&fake),
+            [
+                "",
+                "Iberia",
+                "Galicia",
+                "ACoruña",
+                "Lugo",
+                "Ourense",
+                "Pontevedra",
+                ""
+            ]
+        );
+        let iberia = &fake.channels(true)[1];
+        assert_eq!(iberia["role"], "SECONDARY");
+        assert_eq!(iberia["settings"]["psk"], "AQ==");
+        // One changed since, kept as it is.
+        fake.set_channel(2, json!({"settings": {"name": "Mine", "psk": "AQ=="}}))
+            .unwrap();
+        let said = meshctl_fakes::stories::undo(fake.as_ref(), run.unwrap());
+        assert!(said.starts_with("5 channels freed"), "{said}");
+        assert_eq!(names(&fake), ["", "", "Mine", "", "", "", "", ""]);
+        // With few slots free, those it fits, and said so.
+        for slot in 3..7 {
+            fake.set_channel(slot, json!({"settings": {"name": "Taken", "psk": "AQ=="}}))
+                .unwrap();
+        }
+        let (run, said) = meshctl_fakes::stories::set_up(&fake, "lab");
+        assert!(
+            said.starts_with("2 channels, 4 nodes brought, 4 not"),
+            "{said}"
+        );
+        assert_eq!(names(&fake)[1], "Iberia");
+        assert_eq!(names(&fake)[7], "Galicia");
+        meshctl_fakes::stories::undo(fake.as_ref(), run.unwrap());
+        assert_eq!(names(&fake)[1], "");
+    }
+
     #[test]
     fn every_scenario_file_reads_and_does_what_the_radio_does() {
         for (file, text) in STORIES {

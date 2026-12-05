@@ -1,8 +1,36 @@
-# The contacts a radio around A Coruña keeps, one of each kind: what to
-# have a radio with life in it, from empty.
+# The channels and contacts a radio around A Coruña keeps, one of each kind:
+# what to have a radio with life in it, from a factory one.
 name = "lab"
-help = "Five contacts around A Coruña, one of each kind: Cristina A Coruña, a companion heard directly; Coruña room, a room with posts of its own, `room` its guests' password, a hop away through Hércules Tower; Hércules Tower, a repeater heard directly; Punta Nariga Lighthouse, a repeater a hop away through Hércules Tower; and Farum Finisterrae, a sensor two hops away, through Hércules Tower and Punta Nariga."
-undo = "its five contacts, and the room's posts"
+help = "Six channels after Public, #Iberia, #Galicia, #ACoruña, #Lugo, #Ourense and #Pontevedra, in the first slots free; and six contacts around A Coruña: Óscar Pastoriza, a companion heard directly; Cristina A Coruña, a companion heard directly; Agustín Laracha, a companion two hops away; Hércules Tower, a repeater heard directly; Coruña room, a room with posts of its own, `room` its guests' password, a hop away through Hércules Tower; and Farum Finisterrae, a sensor a hop away through Hércules Tower."
+undo = "its channels, those still as it left them; its six contacts, and the room's posts"
+
+[[channel]]
+name = "#Iberia"
+
+[[channel]]
+name = "#Galicia"
+
+[[channel]]
+name = "#ACoruña"
+
+[[channel]]
+name = "#Lugo"
+
+[[channel]]
+name = "#Ourense"
+
+[[channel]]
+name = "#Pontevedra"
+
+# A neighbour, by the Quinto Pino in Pastoriza, Arteixo.
+[[node]]
+as = "oscar"
+id = "4f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a2128"
+name = "Óscar Pastoriza"
+kind = "chat"
+path_len = 0
+lat = 43.3118
+lon = -8.4985
 
 # A companion in A Coruña, in Elviña.
 [[node]]
@@ -14,6 +42,16 @@ path_len = 0
 lat = 43.3330
 lon = -8.4107
 
+# Further away, in A Laracha, two hops away.
+[[node]]
+as = "agustin"
+id = "61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a"
+name = "Agustín Laracha"
+kind = "chat"
+path_len = 2
+lat = 43.2510
+lon = -8.5848
+
 # The repeater on the Tower of Hercules, heard directly.
 [[node]]
 as = "tower"
@@ -24,22 +62,8 @@ path_len = 0
 lat = 43.3859
 lon = -8.4065
 
-# The repeater on Punta Nariga's lighthouse, in Malpica, a hop away through
-# the tower; its clock far behind, as real ones often are, and regions of
-# its own.
-[[node]]
-as = "nariga"
-id = "525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b"
-name = "Punta Nariga Lighthouse"
-kind = "repeater"
-out_path = ["{tower}"]
-lat = 43.3206
-lon = -8.9108
-regions = "*,europe,galicia"
-clock_behind = "900d"
-
 # A room in A Coruña, a hop away through the tower: `room` lets in to
-# write.
+# write; its clock behind, as real ones often are, and regions of its own.
 [[node]]
 as = "room"
 id = "535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c"
@@ -52,14 +76,14 @@ guest_password = "room"
 regions = "coruna,galicia,"
 clock_behind = "3d"
 
-# A sensor at the lighthouse of Cape Finisterre, two hops away: through the
-# tower, then Punta Nariga.
+# A sensor at the lighthouse of Cape Finisterre, a hop away through the
+# tower.
 [[node]]
 as = "farum"
 id = "545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d"
 name = "Farum Finisterrae"
 kind = "sensor"
-out_path = ["{tower}", "{nariga}"]
+out_path = ["{tower}"]
 lat = 42.8825
 lon = -9.2715
 

@@ -928,10 +928,10 @@ mod tests {
             ]
         );
         let (topic, _, sent, envelope) = &out[1];
-        assert_eq!(topic, &format!("msh/EU_868/2/e/LongFast/!{:08x}", me()));
+        assert_eq!(topic, &format!("msh/EU_868/2/e/NarrowFast/!{:08x}", me()));
         assert_eq!(
             (sent.from, sent.to, sent.id, sent.channel),
-            (me(), BROADCAST, 77, 8)
+            (me(), BROADCAST, 77, 21)
         );
         assert_eq!(envelope.gateway_id, format!("!{:08x}", me()));
         // Its own, never taken back as the broker hands it again; sealed

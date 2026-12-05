@@ -330,7 +330,7 @@ async fn undo(State(fake): State<Shared>, Path(id): Path<u32>) -> Response {
     let Some(run) = crate::scenarios::take(id) else {
         return refused(StatusCode::NOT_FOUND, format!("no run {id}"));
     };
-    let said = fake.undo(id);
+    let said = crate::stories::undo(&*fake, id);
     crate::tell!(
         StateChanged,
         {"via": "scenario", "line": run.line, "undone": true, "said": said},

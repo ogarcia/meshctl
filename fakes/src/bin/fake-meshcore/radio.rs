@@ -3,7 +3,7 @@
 
 //! The radio: what it has and is set to, as the firmware keeps it.
 
-use crate::frames::{hex_of, region_key};
+use crate::frames::hex_of;
 use meshctl_fakes::now;
 use std::collections::VecDeque;
 
@@ -100,7 +100,7 @@ pub struct Ways {
     pub regions: String,
     pub behind: u32,
     /// The way to it a path discovery finds, repeater by repeater, by their
-    /// keys, if fixed; if not, through Punta Nariga and Hércules Tower.
+    /// keys, if fixed; if not, through another repeater and Hércules Tower.
     pub route: Option<Vec<[u8; 32]>>,
     /// The scenario's run that brought it, if one did.
     pub run: Option<u32>,
@@ -199,6 +199,12 @@ pub struct Radio {
     /// built without it, as most radios are.
     pub wifi: Option<Wifi>,
 }
+
+/// The Public channel's key, as the firmware has it (`PUBLIC_GROUP_PSK`,
+/// `izOH6cXN6mrJ5e26oRXNcg==`).
+pub const PUBLIC_KEY: [u8; 16] = [
+    0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72,
+];
 
 /// A radio's Wi-Fi, as its console sets and tells it.
 #[derive(Debug, Clone)]
@@ -370,7 +376,7 @@ impl Contact {
 }
 
 /// A path out of so many hops, made up, a byte each: through Hércules Tower
-/// first, Punta Nariga after it, as `lab` has them; none known if none is
+/// first, as `lab` has it, another repeater after it; none known if none is
 /// said.
 pub fn made_path(hops: Option<u8>) -> (u8, [u8; 64]) {
     let mut path = [0u8; 64];
@@ -416,25 +422,11 @@ impl Radio {
 
     pub fn new() -> Self {
         let at = now();
+        // As the firmware makes them on its first start: Public, with the
+        // key everyone knows, and the rest free (the `lab` scenario brings
+        // some).
         let mut channels = vec![(String::new(), [0u8; 16]); usize::from(MAX_CHANNELS)];
-        // Galicia's, as a radio there has them: the first after the preset
-        // the mesh there uses, and then the provinces'. Each a #name, kept
-        // as the apps keep it, without its `#`, its secret the start of the
-        // SHA-256 of `#name`.
-        for (slot, name) in [
-            "NarrowFast",
-            "Iberia",
-            "Galicia",
-            "ACoruña",
-            "Lugo",
-            "Ourense",
-            "Pontevedra",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            channels[slot] = (name.into(), region_key(name));
-        }
+        channels[0] = ("Public".into(), PUBLIC_KEY);
         Self {
             // A ship of the Culture's, as Iain M. Banks named them: the one
             // its key is, or one picked as it starts; its file names it

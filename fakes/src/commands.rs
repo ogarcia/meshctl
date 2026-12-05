@@ -584,7 +584,7 @@ pub fn run_in(shared: &Arc<dyn Fake>, line: &str, run: Option<u32>) -> Result<St
             let runs = scenarios::runs();
             for run in &runs {
                 if scenarios::take(run.id).is_some() {
-                    fake.undo(run.id);
+                    crate::stories::undo(fake, run.id);
                 }
             }
             let said = fake.reset();
@@ -733,7 +733,7 @@ fn undo(fake: &dyn Fake, rest: &[String]) -> Result<String, String> {
             .ok_or("nothing set up to undo")?,
     };
     let run = scenarios::take(id).ok_or_else(|| format!("no run {id}"))?;
-    let said = fake.undo(id);
+    let said = crate::stories::undo(fake, id);
     crate::tell!(
         StateChanged,
         {"via": "scenario", "line": run.line, "undone": true, "said": said},

@@ -34,7 +34,7 @@ pub struct Said<'a> {
     /// When it was heard; now, if not said.
     pub at: Option<u32>,
     /// On a channel, the repeaters it is heard passing through, in order;
-    /// twice through Hércules Tower and Punta Nariga, if none.
+    /// twice through Hércules Tower and another repeater, if none.
     pub via: Option<Vec<[u8; 32]>>,
     /// The scenario's run that has it said, if one does.
     pub run: Option<u32>,
@@ -126,7 +126,7 @@ pub fn say(
                 .queued
                 .push_back(channel_message(slot, at, &name, &words));
             // Heard passing through the repeaters given, once; or, if none,
-            // twice through Hércules Tower and Punta Nariga, if echoes are heard. On
+            // twice through Hércules Tower and another repeater, if echoes are heard. On
             // Galicia, in its region.
             if let Some(via) = &said.via {
                 let payload = raw::seal_channel_text(&secret, at, &format!("{name}: {words}"));

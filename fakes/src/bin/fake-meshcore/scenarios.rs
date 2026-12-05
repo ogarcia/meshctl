@@ -134,6 +134,56 @@ mod tests {
         }
     }
 
+    /// The names in each slot, as the radio tells them.
+    fn names(fake: &Arc<dyn meshctl_fakes::api::Fake>) -> Vec<String> {
+        fake.channels(false)
+            .iter()
+            .map(|channel| channel["name"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn lab_brings_its_channels_and_takes_back_only_those_as_left() {
+        let _ = meshctl_fakes::stories::load(STORIES, None);
+        let (events, _kept) = broadcast::channel(4096);
+        let fake: Arc<dyn meshctl_fakes::api::Fake> = Arc::new(crate::api::Api {
+            radio: Arc::new(Mutex::new(Radio::new())),
+            events,
+            ports: (0, None),
+        });
+        // From the factory, Public alone.
+        let factory = names(&fake);
+        assert_eq!(factory[0], "Public");
+        assert!(factory[1..].iter().all(String::is_empty));
+        let (run, said) = meshctl_fakes::stories::set_up(&fake, "lab");
+        assert!(said.starts_with("6 channels, 6 nodes"), "{said}");
+        assert_eq!(
+            names(&fake)[..8],
+            [
+                "Public",
+                "Iberia",
+                "Galicia",
+                "ACoruña",
+                "Lugo",
+                "Ourense",
+                "Pontevedra",
+                ""
+            ]
+        );
+        assert_eq!(fake.channels(true)[1]["hashtag"], true);
+        // One changed since, kept as it is.
+        fake.set_channel(
+            2,
+            json!({"name": "Mine", "secret": "00112233445566778899aabbccddeeff"}),
+        )
+        .unwrap();
+        let said = meshctl_fakes::stories::undo(fake.as_ref(), run.unwrap());
+        assert!(said.starts_with("5 channels freed"), "{said}");
+        let left = names(&fake);
+        assert_eq!(left[..3], ["Public", "", "Mine"]);
+        assert!(left[3..].iter().all(String::is_empty));
+    }
+
     #[test]
     fn every_scenario_file_reads_and_does_what_the_radio_does() {
         for (file, text) in STORIES {

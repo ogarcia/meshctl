@@ -69,7 +69,7 @@ pub struct Given {
     /// Listed but not found to log in to.
     pub missing: Option<bool>,
     /// The way to it a path discovery finds, by the keys of the repeaters
-    /// on it, in hex; none, through Punta Nariga and Hércules Tower.
+    /// on it, in hex; none, through another repeater and Hércules Tower.
     pub route: Option<Vec<String>>,
     /// The regions a repeater or a room says it serves, as its CLI lists
     /// them, a comma between.
@@ -150,7 +150,7 @@ pub fn schema() -> Value {
     kind["values"] = json!(KINDS);
     let mut path = helped(
         field("path_len", "Hops on its path", "integer", Value::Null),
-        "A path of so many hops made up, through Hércules Tower then Punta Nariga; empty, none known",
+        "A path of so many hops made up, through Hércules Tower then another repeater; empty, none known",
     );
     path["min"] = 0.into();
     path["max"] = 63.into();
@@ -173,7 +173,7 @@ pub fn schema() -> Value {
         helped(field("guest_password", "Guests' password", "string", json!("")), "Empty, none"),
         bulk(field("strict", "A room that says nothing to a wrong password", "boolean", json!(false))),
         bulk(field("missing", "Listed but not found to log in to", "boolean", json!(false))),
-        repeated(helped(field("route", "Discovered route", "string", json!([])), "What a path discovery finds: repeater keys in order; none, Punta Nariga and Hércules Tower")),
+        repeated(helped(field("route", "Discovered route", "string", json!([])), "What a path discovery finds: repeater keys in order; none, another repeater and Hércules Tower")),
         helped(field("regions", "Regions", "string", json!("")), "Those a repeater or a room serves, a comma between"),
         helped(field("clock_behind", "Clock behind", "string", json!("")), "How far behind its clock is, as 900d or 3h; empty, on time"),
     ]})

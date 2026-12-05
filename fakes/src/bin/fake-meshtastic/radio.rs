@@ -258,20 +258,11 @@ impl Radio {
                 payload_variant: Some(config::PayloadVariant::Lora(config::LoRaConfig {
                     use_preset: true,
                     region: config::lo_ra_config::RegionCode::Eu868 as i32,
-                    modem_preset: config::lo_ra_config::ModemPreset::LongFast as i32,
+                    // 2.8's narrow preset, as a radio there is set to: the
+                    // primary channel is named after it.
+                    modem_preset: config::lo_ra_config::ModemPreset::NarrowFast as i32,
                     hop_limit: 3,
                     tx_enabled: true,
-                    ..Default::default()
-                })),
-            },
-        );
-        configs.insert(
-            "network".into(),
-            pb::Config {
-                payload_variant: Some(config::PayloadVariant::Network(config::NetworkConfig {
-                    wifi_enabled: true,
-                    wifi_ssid: "lab".into(),
-                    wifi_psk: "not-for-your-eyes".into(),
                     ..Default::default()
                 })),
             },
@@ -281,23 +272,26 @@ impl Radio {
             "mqtt".into(),
             pb::ModuleConfig {
                 payload_variant: Some(module_config::PayloadVariant::Mqtt(
+                    // Off, with the firmware's defaults (Default.h): its
+                    // public server, and encryption on, what it publishes
+                    // sealed, what comes open dropped.
                     module_config::MqttConfig {
-                        address: "mqtt.lab".into(),
-                        username: "meshctl".into(),
-                        password: "not-for-your-eyes".into(),
-                        // On, as the firmware's default (Default.h): what
-                        // it publishes sealed, what comes open dropped.
+                        address: "mqtt.meshtastic.org".into(),
+                        username: "meshdev".into(),
+                        password: "large4cats".into(),
                         encryption_enabled: true,
+                        root: "msh".into(),
                         ..Default::default()
                     },
                 )),
             },
         );
+        // As a radio comes, reset: the primary, unnamed, with the default
+        // key, and the other seven free (the `lab` scenario brings some).
         let channels = (0..8)
             .map(|index| {
                 let (role, name, psk) = match index {
                     0 => (pb::channel::Role::Primary, "", vec![1]),
-                    1 => (pb::channel::Role::Secondary, "Lab", vec![9; 32]),
                     _ => (pb::channel::Role::Disabled, "", vec![]),
                 };
                 let channel = pb::Channel {

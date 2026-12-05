@@ -242,8 +242,11 @@ packets heard then: where each is, its device's telemetry, its
 environment's, and its status, in that order, each with an id that changes
 only with what it says.
 
-It starts seeing no nodes, as its file gives none: `lab` brings a few,
-one of each role most seen (see [Its nodes](#its-nodes)).
+It starts as a radio from the factory: on the NarrowFast preset, firmware
+2.8's, its primary channel alone with the default key, and Wi-Fi and MQTT
+off (MQTT with the firmware's own broker and login); and seeing no nodes,
+as its file gives none. `lab` brings six channels and a few nodes, one of
+each role most seen (see [Its nodes](#its-nodes)).
 
 As the firmware does, each client is paced on its own, for as long as it is
 connected: a position, waypoint, alert or telemetry within 10 seconds of
@@ -365,7 +368,7 @@ without a neighbour, a client hears both, that one first.
 | `waypoints <slot>` | Two nodes of its own share three waypoints on a channel, as the apps share them: one open to all, fenced by a circle; one locked to who shared it, fenced by a box; one that expires in an hour. | Its waypoints, deleted for everyone by whoever shared them; its nodes. |
 | `history <hours>` | A weather station of its own, its telemetry and signal over the last so many hours, as heard then, for charts to show: the same each time for the same hours. | Its node. |
 | `storeforward` | A Store & Forward router of its own: its heartbeat and its statistics, then its heartbeat every 15 minutes, as long as it is set up. | Its node. |
-| `lab` | Four nodes around A Coruña, one of each role most seen: **Óscar Pastoriza** (`OSCR`, `!0badcafe`), a client heard directly, by the Quinto Pino in Pastoriza, who answers and takes the radio's key; **Hércules Tower** (`HERC`, `!0dec0de5`), a repeater heard directly, which reads no messages and answers nothing; **Cristina A Coruña** (`CRIS`), a base in Elviña a hop away; and **Agustín Laracha** (`AGUS`), a muted client two hops away. | Its nodes. |
+| `lab` | Six channels after the primary, in the first slots free, each with the default key: **Iberia**, **Galicia**, **ACoruña**, **Lugo**, **Ourense** and **Pontevedra**; and four nodes around A Coruña, one of each role most seen: **Óscar Pastoriza** (`OSCR`, `!0badcafe`), a client heard directly, by the Quinto Pino in Pastoriza, who answers and takes the radio's key; **Hércules Tower** (`HERC`, `!0dec0de5`), a repeater heard directly, which reads no messages and answers nothing; **Cristina A Coruña** (`CRIS`), a base in Elviña a hop away; and **Agustín Laracha** (`AGUS`), a muted client two hops away. If the six channels do not fit, those that do, and it says so. | Its channels, those still as it left them, and its nodes. |
 
 And its own commands, done at once, with no undo:
 
@@ -419,19 +422,21 @@ those listed, and a second listing asked for while one goes is refused
 one among them, cut to 160 bytes with the radio's name before it. Its clock
 starts an hour behind, as a radio's does after a power cut, and goes only
 forward. Contacts are added, removed and their paths reset;
-channels set and emptied, each with its secret, Galicia's #names at first;
+channels set and emptied, each with its secret, Public alone at first, as
+the firmware has it;
 its adverts only printed. Its tuning, auto-add, path hash size and default
 flood scope are kept as the firmware keeps them. It has a GPS, off at first:
 on, it says it is at the Tower of Hercules, whatever it was told, until it
 is off again.
 
-It starts keeping no contacts, as its file gives none: `lab` brings a few,
-one of each kind (see [Its nodes](#its-nodes)).
+It starts as a radio from the factory, with Public as its only channel, and
+keeping no contacts, as its file gives none: `lab` brings six channels and a
+few contacts, one of each kind (see [Its nodes](#its-nodes)).
 
 | Scenario | What it sets up | Undone, what goes |
 | --- | --- | --- |
 | `chat <slot>` | Four people talk on a channel, a message every 1.5 s, as MeshCore clients write, `NAME: text`, heard passing through repeaters; one reacts to another, and when a client writes there, one answers it. | What they said. |
-| `lab` | Five contacts around A Coruña, one of each kind: **Cristina A Coruña**, a companion heard directly; **Hércules Tower**, a repeater heard directly; **Punta Nariga Lighthouse**, a repeater a hop away through the tower, its clock far behind and regions of its own; **Coruña room**, a room a hop away through the tower, with posts of its own, `room` its guests' password; and **Farum Finisterrae**, a sensor two hops away, through the tower and Punta Nariga. | Its contacts, and the room's posts. |
+| `lab` | Six channels after Public, in the first slots free: **#Iberia**, **#Galicia**, **#ACoruña**, **#Lugo**, **#Ourense** and **#Pontevedra**; and six contacts around A Coruña, one of each kind: **Óscar Pastoriza**, a companion heard directly, by the Quinto Pino in Pastoriza; **Cristina A Coruña**, a companion heard directly; **Agustín Laracha**, a companion two hops away; **Hércules Tower**, a repeater heard directly; **Coruña room**, a room a hop away through the tower, with posts of its own, `room` its guests' password, its clock behind and regions of its own; and **Farum Finisterrae**, a sensor a hop away through the tower. If the six channels do not fit, those that do, and it says so. | Its channels, those still as it left them; its contacts, and the room's posts. |
 
 And its own commands, done at once, with no undo:
 
@@ -518,8 +523,8 @@ few.
   admin, its console answers. `answers` off, it does none of it; `missing`,
   it is listed but not found to log in to, as behind a splitter. Its
   `route`, the keys of the repeaters a path discovery to it finds, in
-  order, and back the other way round; none, through Punta Nariga and
-  Hércules Tower. A repeater's or a room's `regions`, a comma between, and
+  order, and back the other way round; none, through a repeater it keeps
+  no contact for and Hércules Tower. A repeater's or a room's `regions`, a comma between, and
   how far behind its clock is (`clock_behind`, as `900d`).
 
 The scenarios do not count on any of them: what they need, they bring.
@@ -550,7 +555,10 @@ lists them first, apart, the only group open the first time. Its `name`
 and `help`; what undoing it takes away, in `undo`; what it takes, each an
 `[[arg]]` with its `name`, `type` (`slot`, `integer` and `decimal` with
 their `min` and `max`, `choice` with its `values`, `word`, `text`, `node`
-or `nodes`), whether `optional` and its `help`; the nodes it brings, each a
+or `nodes`), whether `optional` and its `help`; the channels it brings,
+each a `[[channel]]` as `PUT /node/channels/{slot}` takes it, in the first
+slot free (none free, it says so), taken away when it is undone only if
+still as it left it; the nodes it brings, each a
 `[[node]]` as `[[fake.node]]` has them and `as` the name its commands call
 it by; commands at times from when it is set up, each a `[[step]]` with
 its `at` (as `1.5s`, `2m`, `1h`; at once, if not said), `every` and

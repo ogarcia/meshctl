@@ -1,8 +1,26 @@
-# The nodes a radio around A Coruña hears, one of each role most seen: what
-# to have a radio with life in it, from empty.
+# The channels and nodes a radio around A Coruña has, one of each role most
+# seen: what to have a radio with life in it, from a factory one.
 name = "lab"
-help = "Four nodes around A Coruña, one of each role most seen: Óscar Pastoriza, a client heard directly, who answers and takes the radio's key; Hércules Tower, a repeater heard directly, which reads no messages and answers nothing; Cristina A Coruña, a base a hop away; and Agustín Laracha, a muted client two hops away."
-undo = "its four nodes"
+help = "Six channels after the primary, Iberia, Galicia, ACoruña, Lugo, Ourense and Pontevedra, each with the default key, in the first slots free; and four nodes around A Coruña, one of each role most seen: Óscar Pastoriza, a client heard directly, who answers and takes the radio's key; Hércules Tower, a repeater heard directly, which reads no messages and answers nothing; Cristina A Coruña, a base a hop away; and Agustín Laracha, a muted client two hops away."
+undo = "its channels, those still as it left them; and its four nodes"
+
+[[channel]]
+settings = { name = "Iberia", psk = "AQ==" }
+
+[[channel]]
+settings = { name = "Galicia", psk = "AQ==" }
+
+[[channel]]
+settings = { name = "ACoruña", psk = "AQ==" }
+
+[[channel]]
+settings = { name = "Lugo", psk = "AQ==" }
+
+[[channel]]
+settings = { name = "Ourense", psk = "AQ==" }
+
+[[channel]]
+settings = { name = "Pontevedra", psk = "AQ==" }
 
 # A neighbour, by the Quinto Pino in Pastoriza, Arteixo: answers what it is
 # asked, and takes the radio's key as an admin key.

@@ -14,6 +14,9 @@
 //! name = "slot"
 //! type = "slot"
 //!
+//! [[channel]]       # in the first slot free, as PUT /node/channels/{slot}
+//! name = "#Hola"    # takes it (here MeshCore's)
+//!
 //! [[node]]          # as a node's file has [[fake.node]]; `as`, its name here
 //! as = "ana"
 //! long_name = "Ana"
@@ -33,7 +36,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 /// A scenario as its file has it.
@@ -46,6 +49,10 @@ pub struct Story {
     pub undo: Option<String>,
     #[serde(default)]
     pub arg: Vec<StoryArg>,
+    /// The channels it brings, each in the first slot free, as
+    /// `PUT /node/channels/{slot}` takes it.
+    #[serde(default)]
+    pub channel: Vec<toml::Table>,
     /// The nodes it brings, as a node's file has them, `as` the name its
     /// commands call each by, in braces.
     #[serde(default)]
@@ -391,6 +398,66 @@ fn filled_value(value: &toml::Value, names: &BTreeMap<String, String>) -> toml::
     }
 }
 
+/// The channels each run brought: its run, its slot, and the channel as
+/// the radio had it then, to take away only if it is so still.
+static CHANNELS: Mutex<Vec<(u32, u8, Value)>> = Mutex::new(Vec::new());
+
+/// Whether a slot is free: a Meshtastic one disabled, a MeshCore one with
+/// no name.
+fn free(channel: &Value) -> bool {
+    match channel.get("role") {
+        Some(role) => role == "DISABLED",
+        None => channel["name"].as_str().is_none_or(str::is_empty),
+    }
+}
+
+/// Brings a channel to the first slot free; its slot.
+fn bring_channel(fake: &dyn Fake, run: u32, given: Value) -> Result<u8, String> {
+    let slot = fake
+        .channels(false)
+        .iter()
+        .position(free)
+        .and_then(|slot| u8::try_from(slot).ok())
+        .ok_or_else(|| "no slot free for a channel".to_owned())?;
+    fake.set_channel(slot, given)?;
+    let kept = fake.channels(true).into_iter().nth(usize::from(slot));
+    if let Some(kept) = kept {
+        CHANNELS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((run, slot, kept));
+    }
+    Ok(slot)
+}
+
+/// Undoes a run: the channels it brought, those still as it left them,
+/// its clients then dropped to read the radio anew; and what else it
+/// brought, as the radio undoes it. What it did, in words.
+pub fn undo(fake: &dyn Fake, run: u32) -> String {
+    let brought: Vec<(u32, u8, Value)> = {
+        let mut kept = CHANNELS.lock().unwrap_or_else(|e| e.into_inner());
+        let (mine, rest) = kept.drain(..).partition(|(of, _, _)| *of == run);
+        *kept = rest;
+        mine
+    };
+    let now = fake.channels(true);
+    let mut freed = 0;
+    for (_, slot, channel) in brought {
+        if now.get(usize::from(slot)) == Some(&channel) && fake.clear_channel(slot).is_ok() {
+            freed += 1;
+        }
+    }
+    let said = fake.undo(run);
+    if freed == 0 {
+        return said;
+    }
+    fake.act("drop", run);
+    format!(
+        "{freed} channel{} freed; {said}",
+        if freed == 1 { "" } else { "s" }
+    )
+}
+
 /// Whether a run is still set up: not undone.
 fn going(run: u32) -> bool {
     scenarios::runs().iter().any(|kept| kept.id == run)
@@ -414,6 +481,20 @@ fn start(
     let run = scenarios::next_run();
     let mut names = given(scenario, line);
     let mut wrong = Vec::new();
+    let mut channels = 0;
+    for table in &story.channel {
+        let table: toml::Table = table
+            .iter()
+            .map(|(key, value)| (key.clone(), filled_value(value, &names)))
+            .collect();
+        match serde_json::to_value(toml::Value::Table(table))
+            .map_err(|error| error.to_string())
+            .and_then(|channel: Value| bring_channel(fake.as_ref(), run, channel))
+        {
+            Ok(_) => channels += 1,
+            Err(error) => wrong.push(error),
+        }
+    }
     let mut brought = 0;
     for table in &story.node {
         let mut table: toml::Table = table
@@ -434,15 +515,30 @@ fn start(
             Err(error) => wrong.push(error),
         }
     }
+    let channels_said = if story.channel.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{channels} channel{}, ",
+            if channels == 1 { "" } else { "s" }
+        )
+    };
     let said = match wrong.first() {
         None => format!(
-            "{brought} node{} brought, {} step{}",
+            "{channels_said}{brought} node{} brought, {} step{}",
             if brought == 1 { "" } else { "s" },
             story.step.len(),
             if story.step.len() == 1 { "" } else { "s" }
         ),
-        Some(first) => format!("{brought} nodes brought, {} not: {first}", wrong.len()),
+        Some(first) => format!(
+            "{channels_said}{brought} nodes brought, {} not: {first}",
+            wrong.len()
+        ),
     };
+    // Channels the radio's clients learn of as they read it anew.
+    if channels > 0 {
+        fake.act("drop", run);
+    }
     scenarios::keep(Run {
         id: run,
         scenario: scenario.name.to_owned(),
