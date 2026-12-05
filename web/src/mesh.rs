@@ -651,6 +651,9 @@ fn NodeLine(node: Node, now: RwSignal<u32>) -> impl IntoView {
         }
     });
     let role = node.role.clone();
+    // MeshCore's kinds by their name alone: its codes (CHAT…) are the
+    // firmware's own, never shown to anyone.
+    let meshcore = untrack(|| !is_meshtastic(live));
     let favorite = node.favorite;
     let ignored = node.ignored;
     // One ignored is silent by itself: that mark says it.
@@ -717,11 +720,13 @@ fn NodeLine(node: Node, now: RwSignal<u32>) -> impl IntoView {
             <td class="reach">{reach}</td>
             // Read once: every row is drawn again for another radio.
             {untrack(|| is_meshtastic(live)).then(|| view! { <td class="power-cell">{power}</td> })}
-            <td class="hardware">
+            // On MeshCore, with no hardware, the role says what a node is at
+            // a glance: kept in a narrow list too.
+            <td class="hardware" class:kind=meshcore>
                 <span class="names">
                     <span>{node.hw_model.as_deref().map(model)}</span>
                     <span class="dim small">
-                        {move || role.as_deref().map(|r| crate::names::role(i18n.get_locale(), r))}
+                        {move || role.as_deref().map(|r| if meshcore { crate::names::role_name(i18n.get_locale(), r) } else { crate::names::role(i18n.get_locale(), r) })}
                     </span>
                 </span>
             </td>

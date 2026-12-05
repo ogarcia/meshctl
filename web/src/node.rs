@@ -1330,7 +1330,7 @@ fn Radio() -> impl IntoView {
                 {fact(t!(i18n, nodes_id), view! { <span class="mono">{local.id.clone()}</span> })}
                 {local.firmware_version.clone().map(|v| fact(t!(i18n, own_firmware), view! { <span class="mono">{v}</span> }))}
                 {local.hw_model.as_deref().map(|hw| fact(t!(i18n, nodes_hardware), hardware(hw)))}
-                {local.role.as_deref().map(|role| fact(t!(i18n, node_role), crate::names::role(locale, role)))}
+                {local.role.as_deref().map(|role| fact(t!(i18n, node_role), if meshcore { crate::names::role_name(locale, role) } else { crate::names::role(locale, role) }))}
                 {local.region.as_deref().map(|r| fact(t!(i18n, own_region), region(r)))}
                 {fact(t!(i18n, own_preset), preset)}
                 {wide_fact(t!(i18n, node_public_key), key)}

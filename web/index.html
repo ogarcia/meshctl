@@ -5618,6 +5618,12 @@
         .nodes-table tr.node-row td.reach:not(:empty) + td.power-cell:not(:empty)::before { content: "·"; margin: 0 6px; }
         .nodes-table tr.node-row td.hardware,
         .nodes-table tr.node-row td.actions { display: none; }
+        /* A MeshCore node's role, after how it is heard. */
+        .nodes-table tr.node-row td.hardware.kind { display: block; margin-top: 2px; font-size: 12px; color: var(--mc-muted); }
+        .nodes-table tr.node-row td.hardware.kind .names,
+        .nodes-table tr.node-row td.hardware.kind .names > span { display: inline; font-size: inherit; }
+        .nodes-table tr.node-row td.heard:not(:empty) ~ td.hardware.kind::before,
+        .nodes-table tr.node-row td.reach:not(:empty) ~ td.hardware.kind::before { content: "·"; margin: 0 6px; }
         /* But adding one the radio does not keep: at the row's end. */
         .nodes-table tr.node-row td.actions:has(.keep) {
           display: block;
