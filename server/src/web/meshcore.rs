@@ -15,7 +15,7 @@ use meshctl_api::{
     Advert, ChannelOrder, Contact, Error, ErrorCode, MeshcoreChannelChange, MeshcoreChannelScope,
     MeshcoreChannels, MeshcoreRegions, MeshcoreSettings, MeshcoreStatus, MeshcoreWifi,
     MeshcoreWifiChange, MeshcoreWifiPassword, NewCommand, NewNodeLogin, NodeLogin, NodeRoute,
-    RadioId,
+    RadioId, TelemetryWatch, TelemetryWatchChange,
 };
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -39,6 +39,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(search_regions))
         .routes(routes!(node_login, log_in_node, forget_node_password))
         .routes(routes!(node_command))
+        .routes(routes!(telemetry_watch, watch_telemetry, unwatch_telemetry))
 }
 
 pub(super) fn login_failed(failure: LoginFailure) -> Response {
@@ -195,6 +196,101 @@ async fn forget_node_password(
 ) -> Response {
     match state.radios.forget_node_password(radio, node).await {
         Ok(login) => Json(login).into_response(),
+        Err(failure) => login_failed(failure),
+    }
+}
+
+/// A node's telemetry followed
+///
+/// Whether a radio follows a MeshCore repeater's or sensor's telemetry, and
+/// how it goes: `null` if it does not. See `PUT` for what it takes.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/nodes/{node}/telemetry-watch",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = u32, Path, description = "The node's number"),
+    ),
+    responses(
+        (status = 200, description = "How it goes, or `null` if not followed", body = Option<TelemetryWatch>),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or it knows no such repeater or sensor: `no_login`", body = Error),
+    )
+)]
+async fn telemetry_watch(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, u32)>,
+) -> Response {
+    match state.radios.telemetry_watch(radio, node) {
+        Ok(watch) => Json(watch).into_response(),
+        Err(failure) => login_failed(failure),
+    }
+}
+
+/// Follow a node's telemetry
+///
+/// Has a MeshCore repeater or sensor send its telemetry of its own accord
+/// each time a reading watched moves further than said: its battery's
+/// voltage, its temperature, or both. Each comes as a `request` event of
+/// kind `telemetry`, `pushed`, kept with what it was asked. Kept, and asked
+/// of it at once if the radio is connected, and whenever it connects; again
+/// before the hour it takes it for is up. It takes it from firmware 1.19 on,
+/// only from one logged in to it to read at least (with its read-only
+/// password or its admin's: meshctl logs in with the one kept), and only
+/// with a region to send it in. How that goes comes as `telemetry_watch`
+/// events. Given again, what is watched changes.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/nodes/{node}/telemetry-watch",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = u32, Path, description = "The node's number"),
+    ),
+    request_body = TelemetryWatchChange,
+    responses(
+        (status = 200, description = "Followed", body = TelemetryWatch),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or it knows no such repeater or sensor: `no_login`", body = Error),
+        (status = 422, description = "Nothing to watch, or out of bounds: `bad_request`", body = Error),
+    )
+)]
+async fn watch_telemetry(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, u32)>,
+    Json(change): Json<TelemetryWatchChange>,
+) -> Response {
+    match state.radios.watch_telemetry(radio, node, change).await {
+        Ok(watch) => Json(watch).into_response(),
+        Err(failure) => login_failed(failure),
+    }
+}
+
+/// Stop following a node's telemetry
+///
+/// Forgets it, and asks the node to stop sending it if the radio is
+/// connected; what it sends after, if anything, is not kept.
+#[utoipa::path(
+    delete,
+    path = "/radios/{radio}/nodes/{node}/telemetry-watch",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = u32, Path, description = "The node's number"),
+    ),
+    responses(
+        (status = 204, description = "No longer followed"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or it knows no such repeater or sensor: `no_login`", body = Error),
+    )
+)]
+async fn unwatch_telemetry(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, u32)>,
+) -> Response {
+    match state.radios.unwatch_telemetry(radio, node).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(failure) => login_failed(failure),
     }
 }

@@ -196,6 +196,7 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
             | mesh::Event::Traceroute(_)
             | mesh::Event::AdminAnswer { .. }
             | mesh::Event::Reply(_)
+            | mesh::Event::Pushed { .. }
             | mesh::Event::Route(_)
             | mesh::Event::RawHeard(_)
             | mesh::Event::Unanswered { .. }
@@ -228,6 +229,9 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
         Change::Message(radio, message) => ServerMessage::Message { radio, message },
         Change::Packet(radio, packet) => ServerMessage::Packet { radio, packet },
         Change::Request(radio, request) => ServerMessage::Request { radio, request },
+        Change::TelemetryWatch(radio, node, watch) => {
+            ServerMessage::TelemetryWatch { radio, node, watch }
+        }
         Change::Preferences(preferences) => ServerMessage::Preferences { preferences },
         Change::Notification(notification) => ServerMessage::Notification { notification },
         Change::MessageStatus {

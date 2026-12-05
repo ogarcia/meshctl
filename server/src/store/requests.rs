@@ -22,6 +22,7 @@ struct RequestRow {
     answered_at: Option<i64>,
     answer: Option<SightingId>,
     reply: Option<String>,
+    pushed: bool,
 }
 
 fn kind_name(kind: RequestKind) -> &'static str {
@@ -90,6 +91,14 @@ fn port_of(kind: RequestKind) -> Option<PortNum> {
     })
 }
 
+/// A distance watched, as kept, back to what it was given as.
+fn narrow(value: f64) -> f32 {
+    // Kept from an f32: within range.
+    #[allow(clippy::cast_possible_truncation)]
+    let value = value as f32;
+    value
+}
+
 fn status_from(name: &str) -> RequestStatus {
     match name {
         "answered" => RequestStatus::Answered,
@@ -115,6 +124,7 @@ impl Store {
             answered_at: row.answered_at,
             answer,
             reply: row.reply.and_then(|json| serde_json::from_str(&json).ok()),
+            pushed: row.pushed,
         })
     }
 
@@ -138,7 +148,7 @@ impl Store {
         let row: RequestRow = sqlx::query_as(
             "INSERT INTO request (radio_id, node, kind, channel, packet_id, status, at)
             VALUES (?, ?, ?, ?, ?, 'pending', ?)
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
         )
         .bind(radio)
         .bind(i64::from(node))
@@ -150,6 +160,85 @@ impl Store {
         .await?
         .context("a request just kept is not there")?;
         self.request_of(row).await
+    }
+
+    /// Keeps the telemetry a node sent of its own accord, as followed: as a
+    /// request of kind `telemetry` sent and answered at once.
+    pub async fn add_pushed(
+        &self,
+        radio: RadioId,
+        node: u32,
+        reply: &RequestReply,
+        at: i64,
+    ) -> Result<Request> {
+        let row: RequestRow = sqlx::query_as(
+            "INSERT INTO request
+                (radio_id, node, kind, channel, packet_id, status, at, answered_at, reply, pushed)
+            VALUES (?1, ?2, 'telemetry', 0, 0, 'answered', ?3, ?3, ?4, 1)
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
+        )
+        .bind(radio)
+        .bind(i64::from(node))
+        .bind(at)
+        .bind(serde_json::to_string(reply)?)
+        .fetch_optional(&self.pool)
+        .await?
+        .context("telemetry just kept is not there")?;
+        self.request_of(row).await
+    }
+
+    /// The nodes a radio follows the telemetry of, and what of it each.
+    pub async fn telemetry_watches(
+        &self,
+        radio: RadioId,
+    ) -> Result<Vec<(u32, Option<f32>, Option<f32>)>> {
+        let rows: Vec<(i64, Option<f64>, Option<f64>)> = sqlx::query_as(
+            "SELECT node, voltage, temperature FROM telemetry_watch
+            WHERE radio_id = ? ORDER BY node",
+        )
+        .bind(radio)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(node, voltage, temperature)| {
+                (u32_from(node), voltage.map(narrow), temperature.map(narrow))
+            })
+            .collect())
+    }
+
+    /// Follows a node's telemetry through a radio, watching what is said, or
+    /// stops with none.
+    pub async fn set_telemetry_watch(
+        &self,
+        radio: RadioId,
+        node: u32,
+        watched: Option<(Option<f32>, Option<f32>)>,
+    ) -> Result<()> {
+        match watched {
+            Some((voltage, temperature)) => {
+                sqlx::query(
+                    "INSERT INTO telemetry_watch (radio_id, node, voltage, temperature)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT (radio_id, node)
+                    DO UPDATE SET voltage = excluded.voltage, temperature = excluded.temperature",
+                )
+                .bind(radio)
+                .bind(i64::from(node))
+                .bind(voltage.map(f64::from))
+                .bind(temperature.map(f64::from))
+                .execute(&self.pool)
+                .await?;
+            }
+            None => {
+                sqlx::query("DELETE FROM telemetry_watch WHERE radio_id = ? AND node = ?")
+                    .bind(radio)
+                    .bind(i64::from(node))
+                    .execute(&self.pool)
+                    .await?;
+            }
+        }
+        Ok(())
     }
 
     /// When a radio last asked any node for something sent at its own pace,
@@ -251,7 +340,7 @@ impl Store {
         let row: RequestRow = sqlx::query_as(
             "UPDATE request SET status = 'answered', answered_at = ?, answer = ?
             WHERE id = ?
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
         )
         .bind(at)
         .bind(sighting)
@@ -275,7 +364,7 @@ impl Store {
         let row: Option<RequestRow> = sqlx::query_as(
             "UPDATE request SET status = 'answered', answered_at = ?, reply = ?
             WHERE radio_id = ? AND packet_id = ? AND node = ? AND status = 'pending'
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
         )
         .bind(at)
         .bind(serde_json::to_string(reply)?)
@@ -301,7 +390,7 @@ impl Store {
         let row: Option<RequestRow> = sqlx::query_as(
             "UPDATE request SET status = 'failed', error = 'TIMEOUT'
             WHERE radio_id = ? AND packet_id = ? AND node = ? AND status = 'pending'
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
         )
         .bind(radio)
         .bind(i64::from(request_id))
@@ -347,7 +436,7 @@ impl Store {
         let row: Option<RequestRow> = sqlx::query_as(
             "UPDATE request SET status = 'failed', error = ?
             WHERE radio_id = ? AND packet_id = ? AND status = 'pending'
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
         )
         .bind(error)
         .bind(radio)
@@ -365,7 +454,7 @@ impl Store {
         let rows = sqlx::query_as(
             "UPDATE request SET status = 'failed', error = 'TIMEOUT'
             WHERE radio_id = ? AND status = 'pending' AND at < ?
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
         )
         .bind(radio)
         .bind(before)
@@ -386,7 +475,7 @@ impl Store {
         let node = node.map(i64::from);
         let kind = kind.map(kind_name);
         let rows = sqlx::query_as(
-            "SELECT id, node, kind, channel, status, error, at, answered_at, answer, reply
+            "SELECT id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed
             FROM request
             WHERE radio_id = ?1 AND (?2 IS NULL OR node = ?2) AND (?3 IS NULL OR kind = ?3)
                 AND (?4 IS NULL OR id < ?4)

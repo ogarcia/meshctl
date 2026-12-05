@@ -21,6 +21,7 @@ use leptos_i18n::I18nContext;
 use meshctl_api::{
     ErrorCode, LinkState, MqttProxy, MqttProxyState, NodeCheck, NodeLatest, NodeRoute, Pace,
     Packet, Peer, PositionSource, RadioKind, Request, RequestKind, RequestStatus, SettingsSection,
+    WatchState,
 };
 use serde_json::{Map, Value};
 use std::time::Duration;
@@ -2996,6 +2997,11 @@ fn RequestRow(request: Request) -> impl IntoView {
             <span class="badge syncing">{t!(i18n, request_pending)}</span>
         }
         .into_any(),
+        // Sent of its own accord, as followed: never asked.
+        RequestStatus::Answered if request.pushed => view! {
+            <span class="badge ready">{t!(i18n, request_pushed)}</span>
+        }
+        .into_any(),
         RequestStatus::Answered => view! {
             <span class="badge ready">{t!(i18n, request_answered)}</span>
         }
@@ -3368,6 +3374,13 @@ fn RemoteTelemetry() -> impl IntoView {
         }
         .into_any()
     };
+    // A repeater or a sensor sends it of its own accord, if asked; a room,
+    // not.
+    let followable = untrack(|| {
+        live.nodes
+            .with(|nodes| nodes.get(&asking.num).and_then(|n| n.role.clone()))
+    })
+    .is_some_and(|role| role == "REPEATER" || role == "SENSOR");
     move || {
         view! {
             <Section
@@ -3376,8 +3389,189 @@ fn RemoteTelemetry() -> impl IntoView {
                 asked=Some(Asked::Request(RequestKind::Telemetry))
             >
                 {body}
+                {followable.then(|| view! { <TelemetryFollow /> })}
             </Section>
         }
+    }
+}
+
+/// What a repeater's or a sensor's voltage, and its temperature, have to
+/// move by for it to send its telemetry again, as first offered.
+const FOLLOW_VOLTAGE: f32 = 0.1;
+const FOLLOW_TEMPERATURE: f32 = 1.0;
+
+/// Following a repeater's or a sensor's telemetry: it sends it of its own
+/// accord as its readings move further than said, which comes as one more
+/// answer. Followed or not, what is watched, and how it goes.
+#[component]
+fn TelemetryFollow() -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let asking = expect_context::<Asking>();
+    let busy = RwSignal::new(false);
+    let failed = RwSignal::new(false);
+    let watch = move || live.watches.with(|w| w.get(&asking.num).cloned());
+    // Read as the page opens; then as told.
+    Effect::new(move |_| {
+        live.synced.track();
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        spawn_local(async move {
+            if let Ok(read) = daemon::telemetry_watch(radio, asking.num).await {
+                live.watches.update(|w| match read {
+                    Some(read) => {
+                        w.insert(asking.num, read);
+                    }
+                    None => {
+                        w.remove(&asking.num);
+                    }
+                });
+            }
+        });
+    });
+    let send = move |change: Option<meshctl_api::TelemetryWatchChange>| {
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        busy.set(true);
+        failed.set(false);
+        spawn_local(async move {
+            let done = match change {
+                Some(change) => daemon::watch_telemetry(radio, asking.num, change)
+                    .await
+                    .map(Some),
+                None => daemon::unwatch_telemetry(radio, asking.num)
+                    .await
+                    .map(|()| None),
+            };
+            busy.try_set(false);
+            match done {
+                Ok(read) => live.watches.update(|w| match read {
+                    Some(read) => {
+                        w.insert(asking.num, read);
+                    }
+                    None => {
+                        w.remove(&asking.num);
+                    }
+                }),
+                Err(_) => {
+                    failed.try_set(true);
+                }
+            }
+        });
+    };
+    let on = move || watch().is_some();
+    let flip = move |_| {
+        if on() {
+            send(None);
+        } else {
+            send(Some(meshctl_api::TelemetryWatchChange {
+                voltage: Some(FOLLOW_VOLTAGE),
+                temperature: Some(FOLLOW_TEMPERATURE),
+            }));
+        }
+    };
+    // A distance changed, or emptied, which leaves that reading unwatched:
+    // never both.
+    let change = move |voltage: bool, given: String| {
+        let Some(now) = watch() else {
+            return;
+        };
+        let value = given.trim().replace(',', ".").parse::<f32>().ok();
+        let mut wanted = meshctl_api::TelemetryWatchChange {
+            voltage: now.voltage,
+            temperature: now.temperature,
+        };
+        if voltage {
+            wanted.voltage = value;
+        } else {
+            wanted.temperature = value;
+        }
+        if wanted.is_valid() {
+            send(Some(wanted));
+        } else {
+            failed.set(true);
+        }
+    };
+    let field = move |voltage: bool| {
+        let (label, unit, step, min, max) = if voltage {
+            (t_string!(i18n, follow_voltage), "V", "0.01", "0.01", "5")
+        } else {
+            (
+                t_string!(i18n, follow_temperature),
+                "°C",
+                "0.1",
+                "0.1",
+                "50",
+            )
+        };
+        let value = move || {
+            watch()
+                .and_then(|w| if voltage { w.voltage } else { w.temperature })
+                .map(|v| format!("{v}"))
+                .unwrap_or_default()
+        };
+        view! {
+            <label class="follow-field">
+                <span>{label}</span>
+                <span class="number-field">
+                    <input
+                        type="number"
+                        step=step
+                        min=min
+                        max=max
+                        inputmode="decimal"
+                        disabled=move || busy.get()
+                        prop:value=value
+                        on:change=move |ev| change(voltage, event_target_value(&ev))
+                    />
+                    <crate::stepper::Stepper />
+                </span>
+                <span>{unit}</span>
+            </label>
+        }
+    };
+    let state = move || {
+        let watch = watch()?;
+        Some(match watch.state {
+            WatchState::Waiting => t_string!(i18n, follow_waiting).to_owned(),
+            WatchState::Asking => t_string!(i18n, follow_asking).to_owned(),
+            WatchState::Following => match watch.scope {
+                Some(scope) => t_string!(i18n, follow_following_in).replace("{region}", &scope),
+                None => t_string!(i18n, follow_following).to_owned(),
+            },
+            WatchState::NoRegion => t_string!(i18n, follow_no_region).to_owned(),
+            WatchState::Unanswered => t_string!(i18n, follow_unanswered).to_owned(),
+            WatchState::NoLogin => t_string!(i18n, follow_no_login).to_owned(),
+        })
+    };
+    let trouble = move || {
+        watch().is_some_and(|w| {
+            matches!(
+                w.state,
+                WatchState::NoRegion | WatchState::Unanswered | WatchState::NoLogin
+            )
+        })
+    };
+    view! {
+        <div class="follow">
+            <div class="follow-head">
+                <crate::radios::Switch
+                    on=Signal::derive(on)
+                    label=Signal::derive(move || t_string!(i18n, follow_title).to_owned())
+                    flip
+                    disabled=Signal::derive(move || busy.get())
+                />
+                <span>{t!(i18n, follow_title)}</span>
+            </div>
+            <Show when=on>
+                <div class="follow-fields">{field(true)} {field(false)}</div>
+            </Show>
+            {move || state().map(|s| view! { <p class:problem=trouble class:dim=move || !trouble()>{s}</p> })}
+            {move || failed.get().then(|| view! { <p class="problem">{t!(i18n, follow_invalid)}</p> })}
+            <p class="hint dim">{t!(i18n, follow_hint)}</p>
+        </div>
     }
 }
 

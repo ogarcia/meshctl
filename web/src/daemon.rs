@@ -354,6 +354,38 @@ pub async fn forget_node_password(
     response.json().await.map_err(|_| Failure::Unreachable)
 }
 
+/// Whether the radio follows a MeshCore node's telemetry, and how it goes.
+pub async fn telemetry_watch(
+    radio: RadioId,
+    node: u32,
+) -> Result<Option<meshctl_api::TelemetryWatch>, Failure> {
+    get(&format!("/radios/{radio}/nodes/{node}/telemetry-watch")).await
+}
+
+/// Follows a MeshCore node's telemetry, watching what is said, or changes
+/// what.
+pub async fn watch_telemetry(
+    radio: RadioId,
+    node: u32,
+    change: meshctl_api::TelemetryWatchChange,
+) -> Result<meshctl_api::TelemetryWatch, Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/nodes/{node}/telemetry-watch"
+    ))))
+    .json(&change)
+    .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+/// Stops following a MeshCore node's telemetry.
+pub async fn unwatch_telemetry(radio: RadioId, node: u32) -> Result<(), Failure> {
+    let request = with_token(Request::delete(&url(&format!(
+        "/radios/{radio}/nodes/{node}/telemetry-watch"
+    ))));
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// Sends again one of ours on a MeshCore channel no repeater was heard
 /// passing on: the same packet, kept as it was.
 pub async fn resend_message(radio: RadioId, id: meshctl_api::MessageId) -> Result<(), Failure> {

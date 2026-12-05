@@ -314,6 +314,9 @@ pub struct Live {
     /// The nodes the last login to, as asked for something, failed: why,
     /// kept until one goes in.
     pub login_failed: RwSignal<HashMap<u32, Failure>>,
+    /// The MeshCore nodes of the selected radio whose telemetry it follows,
+    /// as read on their pages and told since.
+    pub watches: RwSignal<HashMap<u32, meshctl_api::TelemetryWatch>>,
     /// When, by this browser's clock, the selected radio sends each paced
     /// kind of thing again: until then it would drop it.
     pub ready: RwSignal<HashMap<Pace, u32>>,
@@ -411,6 +414,7 @@ impl Live {
             token_refused: RwSignal::new(false),
             logging_in: RwSignal::new(HashMap::new()),
             login_failed: RwSignal::new(HashMap::new()),
+            watches: RwSignal::new(HashMap::new()),
             ready: RwSignal::new(HashMap::new()),
             synced: RwSignal::new(0),
             now: RwSignal::new(now()),
@@ -690,6 +694,7 @@ impl Live {
         self.status.set(None);
         self.logging_in.set(HashMap::new());
         self.login_failed.set(HashMap::new());
+        self.watches.set(HashMap::new());
         self.nodes.set(BTreeMap::new());
         self.selected.set(Some(radio));
         self.open.set(None);
@@ -1509,6 +1514,17 @@ impl Live {
                     self.room.update(|r| {
                         if let Some(r) = r.as_mut().filter(|r| r.node == node && r.busy) {
                             r.until = Some((until, f64::from(wait_ms)));
+                        }
+                    });
+                    Ok(())
+                }
+                ServerMessage::TelemetryWatch { radio, node, watch } if self.is_selected(radio) => {
+                    self.watches.update(|w| match watch {
+                        Some(watch) => {
+                            w.insert(node, watch);
+                        }
+                        None => {
+                            w.remove(&node);
                         }
                     });
                     Ok(())

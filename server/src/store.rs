@@ -3163,6 +3163,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn telemetry_followed_is_kept_and_what_comes_is_an_answer() {
+        let store = Store::in_memory().await;
+        let radio = store.add_radio(&home()).await.unwrap().id;
+        assert!(store.telemetry_watches(radio).await.unwrap().is_empty());
+        store
+            .set_telemetry_watch(radio, 7, Some((Some(0.1), None)))
+            .await
+            .unwrap();
+        store
+            .set_telemetry_watch(radio, 7, Some((Some(0.25), Some(1.5))))
+            .await
+            .unwrap();
+        assert_eq!(
+            store.telemetry_watches(radio).await.unwrap(),
+            vec![(7, Some(0.25), Some(1.5))]
+        );
+        let reply = meshctl_api::RequestReply::Telemetry {
+            readings: vec![meshctl_api::SensorReading {
+                channel: 1,
+                kind: "voltage".into(),
+                values: vec![4.05],
+            }],
+        };
+        let pushed = store.add_pushed(radio, 7, &reply, 1_000).await.unwrap();
+        assert!(pushed.pushed);
+        assert_eq!(pushed.kind, meshctl_api::RequestKind::Telemetry);
+        assert_eq!(pushed.status, meshctl_api::RequestStatus::Answered);
+        assert_eq!((pushed.at, pushed.answered_at), (1_000, Some(1_000)));
+        assert_eq!(pushed.reply, Some(reply));
+        // Nothing waits for it.
+        assert!(
+            !store
+                .is_asking(radio, 7, meshctl_api::RequestKind::Telemetry)
+                .await
+                .unwrap()
+        );
+        store.set_telemetry_watch(radio, 7, None).await.unwrap();
+        assert!(store.telemetry_watches(radio).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_room_password_is_kept_not_in_plain_sight() {
         let store = Store::in_memory().await;
         let radio = store.add_radio(&home()).await.unwrap().id;

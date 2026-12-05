@@ -2016,6 +2016,82 @@ pub struct NodeLogin {
     pub remembered: bool,
 }
 
+/// A MeshCore repeater or sensor followed through a radio: asked to send
+/// its telemetry of its own accord each time a reading watched moves further
+/// than said, which comes as a [`Request`] of kind `telemetry`, `pushed`.
+/// It takes it for an hour at most, from firmware 1.19, and only from one
+/// logged in to it to read at least, with its read-only password or its
+/// admin's, and with a region to send it in: meshctl logs in with the
+/// password kept, and asks again before the hour is up, and whenever the
+/// radio connects, as long as it is followed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TelemetryWatch {
+    pub node: u32,
+    /// How far its battery's voltage has to move, in volts, for it to send
+    /// its telemetry again; none, not watched.
+    #[cfg_attr(feature = "openapi", schema(example = 0.1))]
+    pub voltage: Option<f32>,
+    /// How far its temperature has to move, in degrees Celsius; none, not
+    /// watched.
+    #[cfg_attr(feature = "openapi", schema(example = 1.0))]
+    pub temperature: Option<f32>,
+    pub state: WatchState,
+    /// Until when it sends it, as it last took it, in seconds since the
+    /// epoch: meshctl asks again before.
+    pub until: Option<i64>,
+    /// The region it sends it in, as it said.
+    pub scope: Option<String>,
+}
+
+/// How following a node's telemetry goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum WatchState {
+    /// Not asked yet: the radio is not connected, or is about to.
+    Waiting,
+    /// Asked, and waiting for its answer.
+    Asking,
+    /// It took it, and sends its telemetry as its readings move.
+    Following,
+    /// It did not take it, as it has no region to send it in: asked again
+    /// in an hour.
+    NoRegion,
+    /// It said nothing: older firmware, or logged in to as a guest, or out
+    /// of reach. Asked again in a while.
+    Unanswered,
+    /// The login it needs failed: no password kept, or a wrong one. Asked
+    /// again in a while, or when logged in.
+    NoLogin,
+}
+
+/// What to watch of a MeshCore node's readings: at least one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TelemetryWatchChange {
+    /// How far its battery's voltage has to move, in volts: from 0.01 to 5;
+    /// none, not watched.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = 0.1))]
+    pub voltage: Option<f32>,
+    /// How far its temperature has to move, in degrees Celsius: from 0.1 to
+    /// 50; none, not watched.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = 1.0))]
+    pub temperature: Option<f32>,
+}
+
+impl TelemetryWatchChange {
+    /// Whether it watches something, each within its bounds.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let voltage = self.voltage.is_none_or(|v| (0.01..=5.0).contains(&v));
+        let temperature = self.temperature.is_none_or(|t| (0.1..=50.0).contains(&t));
+        (self.voltage.is_some() || self.temperature.is_some()) && voltage && temperature
+    }
+}
+
 /// One who may log in to a MeshCore node, and as what.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -2385,6 +2461,11 @@ pub struct Request {
     /// MeshCore nodes do.
     #[serde(default)]
     pub reply: Option<RequestReply>,
+    /// Sent by the node of its own accord, not asked for: a MeshCore
+    /// repeater's or sensor's telemetry, followed with a
+    /// [`TelemetryWatch`]. Sent and answered at once.
+    #[serde(default)]
+    pub pushed: bool,
 }
 
 /// What a node answered a request with, by what it was asked.

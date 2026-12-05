@@ -89,6 +89,9 @@ pub enum Change {
     Packet(RadioId, Packet),
     /// Something a node was asked for, or what became of it.
     Request(RadioId, Request),
+    /// Following a MeshCore node's telemetry changed: begun, changed, how it
+    /// goes, or stopped, with none.
+    TelemetryWatch(RadioId, u32, Option<meshctl_api::TelemetryWatch>),
     /// The interface's preferences changed.
     Preferences(Preferences),
     /// All kept of a node was forgotten, as asked: what was asked of it, the
@@ -658,7 +661,10 @@ async fn keep_reply(
     mesh: &Mesh,
     reply: &mesh::Reply,
 ) -> Result<()> {
-    let kept = reply_of(mesh, &reply.answer);
+    // A subscription's answer is no request's: `watches` takes it.
+    let Some(kept) = reply_of(mesh, &reply.answer) else {
+        return Ok(());
+    };
     if let Some(request) = store
         .reply_request(radio, reply.request_id, reply.from, &kept, now())
         .await?
@@ -777,9 +783,11 @@ fn watch_battery(id: RadioId, mesh: &Mesh) -> JoinHandle<()> {
 
 /// A node's answer, as the API tells it: a route's hops with the nodes
 /// they may be, as the radio knows them.
-fn reply_of(mesh: &Mesh, answer: &mesh::Answer) -> meshctl_api::RequestReply {
+/// None for a subscription's, which answers no request kept.
+fn reply_of(mesh: &Mesh, answer: &mesh::Answer) -> Option<meshctl_api::RequestReply> {
     use meshctl_api::RequestReply;
-    match answer {
+    Some(match answer {
+        mesh::Answer::Subscribed { .. } | mesh::Answer::Unsubscribed => return None,
         mesh::Answer::Regions {
             names,
             unscoped,
@@ -811,16 +819,7 @@ fn reply_of(mesh: &Mesh, answer: &mesh::Answer) -> meshctl_api::RequestReply {
             posted: status.posted.map(u32::from),
             pushed: status.pushed.map(u32::from),
         }),
-        mesh::Answer::Telemetry(readings) => RequestReply::Telemetry {
-            readings: readings
-                .iter()
-                .map(|r| meshctl_api::SensorReading {
-                    channel: u32::from(r.channel),
-                    kind: lpp_name(r.kind),
-                    values: r.values.clone(),
-                })
-                .collect(),
-        },
+        mesh::Answer::Telemetry(readings) => telemetry_reply(readings),
         mesh::Answer::Series {
             seconds,
             clock,
@@ -893,6 +892,23 @@ fn reply_of(mesh: &Mesh, answer: &mesh::Answer) -> meshctl_api::RequestReply {
                 back: hops_of(&known, &slices(back), true),
             }
         }
+    })
+}
+
+/// What a MeshCore node's sensors read, as the API tells it: asked for, or
+/// sent of its own accord.
+pub(crate) fn telemetry_reply(
+    readings: &[meshctl_core::meshcore::answers::Reading],
+) -> meshctl_api::RequestReply {
+    meshctl_api::RequestReply::Telemetry {
+        readings: readings
+            .iter()
+            .map(|r| meshctl_api::SensorReading {
+                channel: u32::from(r.channel),
+                kind: lpp_name(r.kind),
+                values: r.values.clone(),
+            })
+            .collect(),
     }
 }
 
@@ -1265,7 +1281,7 @@ pub struct Radios {
     /// The nodes each radio logged in to since it last connected, rooms,
     /// repeaters and sensors: what each
     /// let it in as, and when.
-    logins: Arc<Mutex<HashMap<(RadioId, u32), LoginHeld>>>,
+    pub(crate) logins: Arc<Mutex<HashMap<(RadioId, u32), LoginHeld>>>,
     /// The logins made before a request, one at a time to each node: what
     /// comes while one is under way waits for it, rather than make another.
     logging_in: Arc<Mutex<HashMap<(RadioId, u32), LoginGate>>>,
@@ -1302,6 +1318,9 @@ pub struct Radios {
     lines: Arc<crate::sending::Lines>,
     /// The radios that send meshctl their log, and what each said.
     pub(crate) logs: Arc<crate::radio_log::Logs>,
+    /// The MeshCore nodes each radio follows the telemetry of, and how each
+    /// goes.
+    pub(crate) watches: Arc<crate::watches::Watches>,
     changes: broadcast::Sender<Change>,
     stopped: watch::Sender<bool>,
 }
@@ -1327,6 +1346,7 @@ impl Radios {
             told_position: Arc::default(),
             lines: Arc::default(),
             logs: Arc::default(),
+            watches: Arc::default(),
             changes: broadcast::channel(EVENT_BACKLOG).0,
             stopped: watch::channel(false).0,
         };
@@ -1335,13 +1355,17 @@ impl Radios {
         if unsent > 0 {
             tracing::warn!(unsent, "messages left waiting their turn: not sent");
         }
-        for record in radios.store.radios().await? {
+        let records = radios.store.radios().await?;
+        for record in &records {
             let state = radios.stored_state(record.id).await?;
-            radios.run(&record, state);
+            radios.run(record, state);
         }
+        let ids: Vec<RadioId> = records.iter().map(|r| r.id).collect();
+        radios.watches.load(&radios.store, &ids).await?;
         radios.keep_clean();
         crate::auto_replies::spawn(radios.clone());
         crate::notifications::spawn(radios.clone());
+        crate::watches::spawn(radios.clone());
         Ok(radios)
     }
 
@@ -1891,7 +1915,7 @@ impl Radios {
     }
 
     /// A MeshCore node the radio knows that takes logins: its mesh, or why not.
-    fn login_mesh(&self, id: RadioId, node: u32) -> Result<Mesh, LoginFailure> {
+    pub(crate) fn login_mesh(&self, id: RadioId, node: u32) -> Result<Mesh, LoginFailure> {
         let mesh = self.mesh(id).ok_or(LoginFailure::NoSuchRadio)?;
         // Repeaters, rooms and sensors take logins; a companion does not.
         let takes = self.protocol(id) == Some(Protocol::Meshcore)
@@ -2008,7 +2032,7 @@ impl Radios {
     /// guest: one at a time to each node. One that came while another was
     /// under way takes how that ended, logged in or failed, rather than send
     /// another login; one that comes later tries again.
-    async fn log_in_once(
+    pub(crate) async fn log_in_once(
         &self,
         id: RadioId,
         node: u32,

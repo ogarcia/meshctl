@@ -24,6 +24,7 @@ mod sending;
 mod settings;
 mod store;
 pub use radio_log::{DEFAULT_PORT as DEFAULT_SYSLOG_PORT, Settings as SyslogSettings};
+mod watches;
 mod waypoints;
 mod web;
 

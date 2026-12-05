@@ -206,6 +206,13 @@ pub enum ServerMessage {
     },
     /// Something a node was asked for through a radio, or what became of it.
     Request { radio: RadioId, request: Request },
+    /// Following a MeshCore node's telemetry through a radio changed: begun,
+    /// changed, how it goes, or stopped, with none.
+    TelemetryWatch {
+        radio: RadioId,
+        node: u32,
+        watch: Option<crate::TelemetryWatch>,
+    },
     /// A packet a radio heard.
     Packet { radio: RadioId, packet: Packet },
     /// The interface's preferences changed, maybe from another browser.
