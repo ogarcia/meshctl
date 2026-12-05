@@ -2434,7 +2434,10 @@ impl Radios {
                     .and_then(|n| n.user.as_ref())
                     .is_some_and(|u| u.role != "CHAT")
             });
-            let login = logged.is_some() || new.kind == RequestKind::Route && serves;
+            // A companion takes no login: it answers its telemetry to the
+            // contacts it lets ask, or to anyone, as it is set.
+            let login = logged.is_some() && (serves || new.kind != RequestKind::Telemetry)
+                || new.kind == RequestKind::Route && serves;
             if login && !held && anonymous_owner.is_none() {
                 self.log_in_once(id, new.node, arrived)
                     .await
@@ -3836,6 +3839,45 @@ impl Radios {
         mesh.meshcore_set_route(num, path)
             .await
             .map_err(meshcore_failure)
+    }
+
+    /// What a contact may ask a MeshCore radio for of its telemetry, as the
+    /// radio has it now.
+    pub async fn telemetry_access(
+        &self,
+        id: RadioId,
+        num: u32,
+    ) -> Result<meshctl_api::TelemetryAccess, SettingsFailure> {
+        use meshctl_core::meshcore::{TELEMETRY_BASE, TELEMETRY_ENVIRONMENT, TELEMETRY_LOCATION};
+        let mesh = self.meshcore(id)?;
+        let bits = mesh
+            .meshcore_telemetry_access(num)
+            .await
+            .map_err(meshcore_failure)?;
+        Ok(meshctl_api::TelemetryAccess {
+            base: bits & TELEMETRY_BASE != 0,
+            location: bits & TELEMETRY_LOCATION != 0,
+            environment: bits & TELEMETRY_ENVIRONMENT != 0,
+        })
+    }
+
+    /// Lets a contact ask a MeshCore radio for what of its telemetry is
+    /// said; read back as the radio has it then.
+    pub async fn set_telemetry_access(
+        &self,
+        id: RadioId,
+        num: u32,
+        access: meshctl_api::TelemetryAccess,
+    ) -> Result<meshctl_api::TelemetryAccess, SettingsFailure> {
+        use meshctl_core::meshcore::{TELEMETRY_BASE, TELEMETRY_ENVIRONMENT, TELEMETRY_LOCATION};
+        let mesh = self.meshcore(id)?;
+        let bits = (u8::from(access.base) * TELEMETRY_BASE)
+            | (u8::from(access.location) * TELEMETRY_LOCATION)
+            | (u8::from(access.environment) * TELEMETRY_ENVIRONMENT);
+        mesh.meshcore_set_telemetry_access(num, bits)
+            .await
+            .map_err(meshcore_failure)?;
+        self.telemetry_access(id, num).await
     }
 
     /// Has a MeshCore radio keep a node it does not, which it was heard of.

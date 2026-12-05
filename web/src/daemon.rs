@@ -354,6 +354,29 @@ pub async fn forget_node_password(
     response.json().await.map_err(|_| Failure::Unreachable)
 }
 
+/// What a MeshCore contact may ask the radio for of its telemetry.
+pub async fn telemetry_access(
+    radio: RadioId,
+    node: u32,
+) -> Result<meshctl_api::TelemetryAccess, Failure> {
+    get(&format!("/radios/{radio}/nodes/{node}/telemetry-access")).await
+}
+
+/// Lets a MeshCore contact ask the radio for what of its telemetry is said.
+pub async fn set_telemetry_access(
+    radio: RadioId,
+    node: u32,
+    access: meshctl_api::TelemetryAccess,
+) -> Result<meshctl_api::TelemetryAccess, Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/nodes/{node}/telemetry-access"
+    ))))
+    .json(&access)
+    .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
 /// Whether the radio follows a MeshCore node's telemetry, and how it goes.
 pub async fn telemetry_watch(
     radio: RadioId,

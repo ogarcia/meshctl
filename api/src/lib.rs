@@ -2016,6 +2016,22 @@ pub struct NodeLogin {
     pub remembered: bool,
 }
 
+/// What a contact may ask a MeshCore radio for of its telemetry, kept by the
+/// radio with the contact. Each counts for a kind the radio shares with
+/// `allowed` contacts only (its settings' `telemetry`): with `anyone`,
+/// everyone may ask; with `nobody`, no one. Without `base`, the radio
+/// answers nothing at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TelemetryAccess {
+    /// Its battery and voltage.
+    pub base: bool,
+    /// Where it is.
+    pub location: bool,
+    /// What its sensors read.
+    pub environment: bool,
+}
+
 /// A MeshCore repeater or sensor followed through a radio: asked to send
 /// its telemetry of its own accord each time a reading watched moves further
 /// than said, which comes as a [`Request`] of kind `telemetry`, `pushed`.

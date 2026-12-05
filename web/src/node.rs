@@ -166,9 +166,10 @@ fn NodePage(num: u32) -> impl IntoView {
             }
             .into_any();
         }
-        // A MeshCore companion: where it is when its adverts say, its route
-        // and who it is; none of Meshtastic's telemetry, which it never
-        // sends, nor anything to ask of it but its route.
+        // A MeshCore companion: where it is when its adverts say, its route,
+        // its telemetry if it lets the radio ask, and who it is; and what it
+        // may ask the radio for. None of Meshtastic's telemetry, which it
+        // never sends.
         if meshcore {
             return view! {
                 <div class="node-column">
@@ -181,12 +182,14 @@ fn NodePage(num: u32) -> impl IntoView {
                         })
                     }}
                     <MeshcorePath />
+                    <RemoteTelemetry />
                 </div>
                 <div class="node-column">
                     {move || {
                         let latest = latest();
                         view! { <Identity at=latest.node_info.as_ref().map(|p| p.at) /> }
                     }}
+                    <TelemetryAccessSection />
                 </div>
             }
             .into_any();
@@ -3359,9 +3362,26 @@ fn RemoteTelemetry() -> impl IntoView {
     let asking = expect_context::<Asking>();
     let last = move || last_reply(live, asking.num, RequestKind::Telemetry);
     let at = Signal::derive(move || last().map(|(_, at)| at));
+    let role = untrack(|| {
+        live.nodes
+            .with(|nodes| nodes.get(&asking.num).and_then(|n| n.role.clone()))
+    });
+    // A companion answers with no login, to those it lets ask.
+    let companion = role.as_deref().is_none_or(|role| role == "CHAT");
+    let hint = move || {
+        if companion {
+            t!(i18n, remote_telemetry_companion_hint).into_any()
+        } else {
+            t!(i18n, remote_telemetry_hint).into_any()
+        }
+    };
     let body = move || {
         let Some((meshctl_api::RequestReply::Telemetry { readings }, _)) = last() else {
-            return view! { <p class="nothing">{t!(i18n, remote_telemetry_none)}</p> }.into_any();
+            return view! {
+                <p class="nothing">{t!(i18n, remote_telemetry_none)}</p>
+                {companion.then(|| view! { <p class="hint dim">{hint()}</p> })}
+            }
+            .into_any();
         };
         view! {
             <ul class="readings">
@@ -3370,17 +3390,15 @@ fn RemoteTelemetry() -> impl IntoView {
                     .map(|r| view! { <li>{reading_words(i18n, r)}</li> })
                     .collect_view()}
             </ul>
-            <p class="hint dim">{t!(i18n, remote_telemetry_hint)}</p>
+            <p class="hint dim">{hint()}</p>
         }
         .into_any()
     };
     // A repeater or a sensor sends it of its own accord, if asked; a room,
     // not.
-    let followable = untrack(|| {
-        live.nodes
-            .with(|nodes| nodes.get(&asking.num).and_then(|n| n.role.clone()))
-    })
-    .is_some_and(|role| role == "REPEATER" || role == "SENSOR");
+    let followable = role
+        .as_deref()
+        .is_some_and(|role| role == "REPEATER" || role == "SENSOR");
     move || {
         view! {
             <Section
@@ -3392,6 +3410,100 @@ fn RemoteTelemetry() -> impl IntoView {
                 {followable.then(|| view! { <TelemetryFollow /> })}
             </Section>
         }
+    }
+}
+
+/// What a MeshCore contact may ask the radio for of its telemetry: its
+/// battery, where it is, its sensors, each a switch, as the radio keeps it
+/// with the contact. Read from the radio as the page opens.
+#[component]
+fn TelemetryAccessSection() -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let asking = expect_context::<Asking>();
+    let access = RwSignal::new(None::<meshctl_api::TelemetryAccess>);
+    let busy = RwSignal::new(false);
+    let failed = RwSignal::new(false);
+    Effect::new(move |_| {
+        live.synced.track();
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        spawn_local(async move {
+            match daemon::telemetry_access(radio, asking.num).await {
+                Ok(read) => {
+                    access.try_set(Some(read));
+                }
+                Err(_) => {
+                    access.try_set(None);
+                }
+            }
+        });
+    });
+    let flip = move |which: u8| {
+        let (Some(radio), Some(mut wanted)) =
+            (live.selected.get_untracked(), access.get_untracked())
+        else {
+            return;
+        };
+        match which {
+            0 => wanted.base = !wanted.base,
+            1 => wanted.location = !wanted.location,
+            _ => wanted.environment = !wanted.environment,
+        }
+        busy.set(true);
+        failed.set(false);
+        spawn_local(async move {
+            let done = daemon::set_telemetry_access(radio, asking.num, wanted).await;
+            busy.try_set(false);
+            match done {
+                Ok(read) => {
+                    access.try_set(Some(read));
+                }
+                Err(_) => {
+                    failed.try_set(true);
+                }
+            }
+        });
+    };
+    let row = move |which: u8| {
+        let label = move || match which {
+            0 => t_string!(i18n, mc_telemetry_base),
+            1 => t_string!(i18n, mc_telemetry_location),
+            _ => t_string!(i18n, mc_telemetry_environment),
+        };
+        let on = move || {
+            access.with(|a| {
+                a.is_some_and(|a| match which {
+                    0 => a.base,
+                    1 => a.location,
+                    _ => a.environment,
+                })
+            })
+        };
+        view! {
+            <div class="follow-head">
+                <crate::radios::Switch
+                    on=Signal::derive(on)
+                    label=Signal::derive(move || label().to_owned())
+                    flip=move |_| flip(which)
+                    disabled=Signal::derive(move || busy.get() || access.with(Option::is_none))
+                />
+                <span>{label}</span>
+            </div>
+        }
+    };
+    view! {
+        <Section title=t!(i18n, telemetry_access_title).into_any()>
+            <div class="telemetry-access">{row(0)} {row(1)} {row(2)}</div>
+            {move || {
+                access
+                    .with(Option::is_none)
+                    .then(|| view! { <p class="dim">{t!(i18n, telemetry_access_unread)}</p> })
+            }}
+            {move || failed.get().then(|| view! { <p class="problem">{t!(i18n, error_failed)}</p> })}
+            <p class="hint dim">{t!(i18n, telemetry_access_hint)}</p>
+        </Section>
     }
 }
 

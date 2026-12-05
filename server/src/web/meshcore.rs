@@ -15,7 +15,7 @@ use meshctl_api::{
     Advert, ChannelOrder, Contact, Error, ErrorCode, MeshcoreChannelChange, MeshcoreChannelScope,
     MeshcoreChannels, MeshcoreRegions, MeshcoreSettings, MeshcoreStatus, MeshcoreWifi,
     MeshcoreWifiChange, MeshcoreWifiPassword, NewCommand, NewNodeLogin, NodeLogin, NodeRoute,
-    RadioId, TelemetryWatch, TelemetryWatchChange,
+    RadioId, TelemetryAccess, TelemetryWatch, TelemetryWatchChange,
 };
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -40,6 +40,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(node_login, log_in_node, forget_node_password))
         .routes(routes!(node_command))
         .routes(routes!(telemetry_watch, watch_telemetry, unwatch_telemetry))
+        .routes(routes!(telemetry_access, set_telemetry_access))
 }
 
 pub(super) fn login_failed(failure: LoginFailure) -> Response {
@@ -583,6 +584,73 @@ async fn reset_path(
     };
     match state.radios.reset_path(radio, num).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// What a contact may ask for of the radio's telemetry
+///
+/// What a MeshCore contact may ask the radio for of its telemetry, as the
+/// radio keeps it with the contact: its battery, where it is, what its
+/// sensors read. Each counts for a kind the radio shares with `allowed`
+/// contacts only, in its settings. Read from the radio now.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/nodes/{node}/telemetry-access",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = u32, Path, description = "The node's number"),
+    ),
+    responses(
+        (status = 200, description = "What it may ask for", body = TelemetryAccess),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Not a MeshCore radio: `unsupported_kind`; not one of its contacts: `invalid_settings`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn telemetry_access(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, u32)>,
+) -> Response {
+    match state.radios.telemetry_access(radio, node).await {
+        Ok(access) => Json(access).into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Let a contact ask for the radio's telemetry
+///
+/// Lets a MeshCore contact ask the radio for what of its telemetry is said,
+/// and no more; the rest of the contact, its favourite among it, as the
+/// radio has it. Read back.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/nodes/{node}/telemetry-access",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = u32, Path, description = "The node's number"),
+    ),
+    request_body = TelemetryAccess,
+    responses(
+        (status = 200, description = "What it may ask for now", body = TelemetryAccess),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Not a MeshCore radio: `unsupported_kind`; not one of its contacts: `invalid_settings`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn set_telemetry_access(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, u32)>,
+    Json(access): Json<TelemetryAccess>,
+) -> Response {
+    match state.radios.set_telemetry_access(radio, node, access).await {
+        Ok(access) => Json(access).into_response(),
         Err(failure) => refused(failure),
     }
 }
