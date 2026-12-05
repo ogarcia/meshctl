@@ -3,6 +3,15 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.17.1 (2026-12-05)
+
+- A Meshtastic node asked for its position with none to give, as with no
+  fix or sharing it on no channel, answers that nobody answered
+  (`NO_RESPONSE`), as its firmware does. Its page showed nothing new; now
+  its position section says it did not give it, and why it may be.
+- The fake Meshtastic radio does the same with a node nowhere or at 0, 0,
+  instead of making up a position near A Coruña.
+
 ## 0.17.0 (2026-12-05)
 
 MeshCore's telemetry: repeaters and sensors that send it by themselves,
