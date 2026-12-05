@@ -263,6 +263,11 @@ pub(crate) mod tests {
 
     /// A mesh as a radio would have left it: synced, two nodes.
     pub fn mesh() -> Mesh {
+        mesh_with(|_| {})
+    }
+
+    /// [`mesh`], changed as given before it starts.
+    pub fn mesh_with(change: impl FnOnce(&mut MeshState)) -> Mesh {
         let mut state = MeshState {
             link: LinkState::Ready,
             local: Some(LocalNode {
@@ -315,6 +320,7 @@ pub(crate) mod tests {
                 },
             );
         }
+        change(&mut state);
         Mesh::new(state)
     }
 

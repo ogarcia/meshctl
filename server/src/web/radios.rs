@@ -640,6 +640,7 @@ struct Removal {
 /// have is not asked of it. With `history`, meshctl alone forgets all it
 /// kept of it, and reads it again from the radio, which every client hears
 /// of as `node`: on Meshtastic the radio's whole node list is read again.
+/// Never a favourite nor one ignored: its mark goes first.
 #[utoipa::path(
     delete,
     path = "/radios/{radio}/nodes/{node}",
@@ -654,7 +655,7 @@ struct Removal {
         (status = 400, description = "That is neither a node id nor a number, or it is the radio's own node", body = Error),
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "There is no such radio, or it knows of no such node", body = Error),
-        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`; or the node is a favourite or ignored, a mark that goes first: `node_marked`", body = Error),
         (status = 422, description = "A kind of radio that does not do this yet: `unsupported_kind`", body = Error),
         (status = 502, description = "The radio would not do it: `radio_refused`", body = Error),
         (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
@@ -677,9 +678,10 @@ async fn remove_node(
     match state.radios.remove_node(radio, num, how).await {
         Ok(Ok(Some(()))) => StatusCode::NO_CONTENT.into_response(),
         Ok(Ok(None) | Err(AdminError::UnknownNode)) => not_found(),
-        Ok(Err(AdminError::OwnNode | AdminError::NoPath | AdminError::Marked)) => {
+        Ok(Err(AdminError::OwnNode | AdminError::NoPath)) => {
             error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest)
         }
+        Ok(Err(AdminError::Marked)) => error(StatusCode::CONFLICT, ErrorCode::NodeMarked),
         Ok(Err(AdminError::NotConnected)) => {
             error(StatusCode::CONFLICT, ErrorCode::RadioNotConnected)
         }
@@ -1077,6 +1079,35 @@ mod tests {
             .header("content-type", "application/json")
             .body(Body::from(body.to_owned()))
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_favourite_or_one_ignored_is_not_removed() {
+        use crate::web::tests::{mesh_with, radios};
+        use crate::web::{AppState, Auth, router};
+        for mark in [true, false] {
+            let radios = radios().await;
+            radios.insert_mesh(
+                RADIO,
+                mesh_with(|state| {
+                    let faro = state.nodes.get_mut(&0x90cd_a275).unwrap();
+                    faro.favorite = mark;
+                    faro.ignored = !mark;
+                }),
+            );
+            let app = router(AppState {
+                auth: Auth::new(None),
+                radios: radios.clone(),
+            });
+            for how in ["", "?everything=true", "?history=true"] {
+                let uri = format!("/api/v1/radios/{RADIO}/nodes/!90cda275{how}");
+                let (status, body) = ask(app.clone(), write("DELETE", &uri, "")).await;
+                assert_eq!(status, StatusCode::CONFLICT, "{uri}");
+                assert_eq!(json::<Error>(&body).error, ErrorCode::NodeMarked);
+            }
+            let kept = radios.mesh(RADIO).unwrap();
+            assert!(kept.read(|state| state.nodes.contains_key(&0x90cd_a275)));
+        }
     }
 
     #[tokio::test]

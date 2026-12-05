@@ -148,8 +148,9 @@ pub enum ErrorCode {
     /// delete it for everyone.
     WaypointLocked,
     /// A node marked so that it cannot be so as well: a favourite, to be
-    /// ignored; one ignored, to be a favourite or silent. The mark it has
-    /// goes first.
+    /// ignored; one ignored, to be a favourite or silent. Or so that it
+    /// cannot be removed: a favourite, or one ignored. The mark it has goes
+    /// first.
     NodeMarked,
 }
 

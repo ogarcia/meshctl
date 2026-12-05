@@ -182,6 +182,8 @@ pub fn RoomGone(node: u32) -> impl IntoView {
     on_cleanup(move || escape.remove());
     let busy = RwSignal::new(false);
     let problem = RwSignal::new(false);
+    // Refused as a favourite, or ignored: its mark goes first.
+    let held = RwSignal::new(false);
     let removed = RwSignal::new(false);
     let remove = move |_| {
         let Some(radio) = live.selected.get_untracked() else {
@@ -199,8 +201,9 @@ pub fn RoomGone(node: u32) -> impl IntoView {
                     removed.try_set(true);
                     asking.try_set(false);
                 }
-                Err(_) => {
+                Err(failure) => {
                     busy.try_set(false);
+                    held.try_set(failure == Failure::Rejected(ErrorCode::NodeMarked));
                     problem.try_set(true);
                 }
             }
@@ -232,7 +235,15 @@ pub fn RoomGone(node: u32) -> impl IntoView {
                     <div class="modal-body">
                         <p>{t!(i18n, room_gone_text)}</p>
                         <Show when=move || problem.get()>
-                            <p class="error">{t!(i18n, error_failed)}</p>
+                            <p class="error">
+                                {move || {
+                                    if held.get() {
+                                        t!(i18n, remove_held).into_any()
+                                    } else {
+                                        t!(i18n, error_failed).into_any()
+                                    }
+                                }}
+                            </p>
                         </Show>
                     </div>
                     <div class="buttons">

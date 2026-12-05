@@ -795,6 +795,9 @@ impl Mesh {
     /// the node changes here at once, as the radio does not tell.
     pub async fn set_favorite(&self, num: u32, favorite: bool) -> Result<(), AdminError> {
         use admin_message::PayloadVariant as A;
+        if !favorite && self.unmarked_gone(num, |node| node.favorite = false) {
+            return Ok(());
+        }
         if self.is_meshcore() {
             return self.meshcore_favorite(num, favorite).await;
         }
@@ -829,6 +832,9 @@ impl Mesh {
     /// the node changes here at once, as the radio does not tell.
     pub async fn set_ignored(&self, num: u32, ignored: bool) -> Result<(), AdminError> {
         use admin_message::PayloadVariant as A;
+        if !ignored && self.unmarked_gone(num, |node| node.ignored = false) {
+            return Ok(());
+        }
         if self.is_meshcore() {
             return self.meshcore_ignore(num, ignored);
         }
@@ -848,6 +854,27 @@ impl Mesh {
             })
         });
         Ok(())
+    }
+
+    /// A mark taken off a node the radio no longer has, here alone: there is
+    /// nothing of it on the radio to take it off, and a node marked cannot
+    /// be removed, so it must go somehow. Whether it was such a node.
+    fn unmarked_gone(&self, num: u32, unmark: impl FnOnce(&mut Node)) -> bool {
+        let gone = self.read(|state| {
+            state
+                .nodes
+                .get(&num)
+                .is_some_and(|node| node.on_radio == Some(false))
+        });
+        if gone {
+            self.update(|state| {
+                state.nodes.get_mut(&num).map_or_else(Vec::new, |node| {
+                    unmark(node);
+                    vec![Event::Node(node.clone())]
+                })
+            });
+        }
+        gone
     }
 
     /// Has the radio stay silent as a node writes to it, its own buzzer and
@@ -1521,6 +1548,33 @@ mod tests {
                 return event;
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_mark_comes_off_here_alone_a_node_the_radio_no_longer_has() {
+        let mut state = MeshState::default();
+        for (num, on_radio) in [(1, Some(false)), (2, Some(true))] {
+            state.nodes.insert(
+                num,
+                Node {
+                    favorite: true,
+                    ignored: true,
+                    on_radio,
+                    ..Node::new(num)
+                },
+            );
+        }
+        let mesh = Mesh::new(state);
+        // Not connected: no radio to ask, nor one needed.
+        assert!(mesh.set_favorite(1, false).await.is_ok());
+        assert!(mesh.set_ignored(1, false).await.is_ok());
+        let node = mesh.read(|state| state.nodes[&1].clone());
+        assert!(!node.favorite && !node.ignored);
+        // One it has is asked, and here it can't be.
+        assert!(mesh.set_favorite(2, false).await.is_err());
+        assert!(mesh.read(|state| state.nodes[&2].favorite));
+        // Marked again, it has to be on the radio.
+        assert!(mesh.set_favorite(1, true).await.is_err());
     }
 
     #[tokio::test]

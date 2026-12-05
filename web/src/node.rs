@@ -2666,25 +2666,43 @@ fn RemoveDrawer() -> impl IntoView {
     view! {
         <Drawer open=live.removing title>
             <div class="removal">
-                // Out of the radio, once: then all of it, or nothing.
+                // A favourite, or one ignored, never: its mark goes first.
                 {move || {
+                    let (favorite, ignored) = live.nodes.with(|nodes| {
+                        nodes
+                            .get(&asking.num)
+                            .map_or((false, false), |n| (n.favorite, n.ignored))
+                    });
+                    if favorite || ignored {
+                        let text = if favorite {
+                            t!(i18n, remove_held_favorite).into_any()
+                        } else {
+                            t!(i18n, remove_held_ignored).into_any()
+                        };
+                        return view! { <p class="held">{text}</p> }.into_any();
+                    }
+                    // Out of the radio, once: then all of it, or nothing.
                     let on_radio = live
                         .nodes
                         .with(|nodes| nodes.get(&asking.num).and_then(|n| n.on_radio));
-                    (on_radio != Some(false))
-                        .then(|| {
-                            view! {
-                                <Removal how=daemon::Forget::Radio busy problem />
-                                <Removal how=daemon::Forget::Meshctl busy problem />
-                            }
-                        })
+                    view! {
+                        {(on_radio != Some(false))
+                            .then(|| {
+                                view! {
+                                    <Removal how=daemon::Forget::Radio busy problem />
+                                    <Removal how=daemon::Forget::Meshctl busy problem />
+                                }
+                            })}
+                        <Removal how=daemon::Forget::Everything busy problem />
+                    }
+                        .into_any()
                 }}
-                <Removal how=daemon::Forget::Everything busy problem />
                 {move || {
                     problem
                         .get()
                         .map(|failure| {
                             let text = match failure {
+                                Failure::Rejected(ErrorCode::NodeMarked) => t!(i18n, remove_held).into_any(),
                                 Failure::Rejected(ErrorCode::RadioRefused) => t!(i18n, remove_refused).into_any(),
                                 Failure::Rejected(ErrorCode::RadioDidNotAnswer) => t!(i18n, remove_no_answer).into_any(),
                                 Failure::Rejected(ErrorCode::RadioNotConnected) => t!(i18n, node_not_connected).into_any(),

@@ -2639,6 +2639,16 @@ impl Radios {
         let Some(mesh) = self.mesh(id) else {
             return Ok(Ok(None));
         };
+        // A favourite, or one ignored, never goes, however asked: its mark
+        // goes first, by hand.
+        if mesh.read(|state| {
+            state
+                .nodes
+                .get(&num)
+                .is_some_and(|node| node.favorite || node.ignored)
+        }) {
+            return Ok(Err(AdminError::Marked));
+        }
         if how == Forgetting::Meshctl {
             let (own, known) = mesh.read(|state| {
                 (
