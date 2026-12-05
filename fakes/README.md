@@ -366,7 +366,7 @@ And its own commands, done at once, with no undo:
 | `position <node> [<lat> <lon> [<alt>]]` | A node tells where it is: where it was, or where it is said to be now, which it keeps. |
 | `waypoint <slot> <node> <lat> <lon> [options] <name> [\| <description>]` | A node shares a waypoint on a channel, its options first: `icon=🤝`, `radius=` in metres, `expire=` as `1h`, `locked` to who shared it, `notify=enter\|exit\|both`, `box=south,west,north,east`. Undone with the scenario that shared it, deleted for everyone by whoever did. |
 | `heartbeat <node> [stats]` | A Store & Forward router's heartbeat, and its statistics if asked. |
-| `trace <node> [via <nodes>]` | A node traces its way to the radio, as a traceroute does, through the nodes given or the nearer ones, as many as it is hops away; the radio's clients hear it. |
+| `trace <node> [via <nodes>]` | A node traces its way to the radio, as a traceroute does, through the nodes given or one the radio hears at each hop on the way, a hop not known where it hears none; the radio's clients hear it. |
 | `drop` | The link to every client drops, which reads it all anew. |
 
 It sends its log by syslog as a radio on Wi-Fi does, where its network
@@ -464,7 +464,7 @@ few.
   - `answers`, `always`, `sometimes` or `never`, as a node reached, now and
     then, or not at all: what it is asked for (who it is, where, its device
     telemetry, environment and local stats, its neighbours, traceroutes
-    through the nodes nearer than it), direct messages acknowledged, admin
+    through one node at each hop on the way), direct messages acknowledged, admin
     requests. Within one to six seconds; sometimes, four times in ten not at
     all and otherwise within up to 26 seconds.
   - `limits`: whether it keeps from answering its node info more than once
@@ -477,8 +477,10 @@ few.
   - `firmware`, `new` or `old`: from before status messages, asked for its
     own as its admin, it answers nothing.
   - `route`, the nodes a traceroute to it goes through, by their ids, in
-    order, and back the other way round; none, the nearer nodes, as many
-    as it is hops away.
+    order, and back the other way round; none, a node the radio hears at
+    each hop on the way, the same each time, and a hop not known
+    (`!ffffffff`, its SNR -128, as the firmware marks it) where it hears
+    none.
 - **fake-meshcore**: each contact says who it is (`name`, `kind`), how it is
   reached (`path_len`, its hops, a path made up of them; or, as the
   firmware keeps it, `out_path_len`, its length byte, and `out_path`, its

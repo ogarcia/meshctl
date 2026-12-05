@@ -134,7 +134,8 @@ pub const COMMANDS: &[Scenario] = &[
     Scenario {
         name: "trace",
         help: "A node traces its way to the radio, as a traceroute: through the nodes given, \
-               or the nearer ones, as many as it is hops away; the radio's clients hear it.",
+               or one the radio hears at each hop on the way, a hop not known where it hears \
+               none; the radio's clients hear it.",
         args: &[
             Arg::new("node", Kind::Node, "Who traces."),
             Arg::optional("via", Kind::Nodes, "The nodes on the way, in order."),

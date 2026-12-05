@@ -6,7 +6,7 @@
 //! is marked with its run, for undoing it to take that away, whatever the
 //! radio has besides.
 
-use crate::behaviour::{Answers, Origin, Peer, history};
+use crate::behaviour::{Answers, Origin, Peer, history, leg_snr};
 use crate::nodes::number;
 use crate::radio::{BROADCAST, Event, Radio, fresh_id, me};
 use meshctl_fakes::{now, random};
@@ -469,29 +469,20 @@ pub fn control(
                 .user
                 .as_ref()
                 .map_or_else(|| format!("!{from:08x}"), |u| u.long_name.clone());
+            // Its way here: one relay at each hop, the nearest to it first,
+            // those the radio hears none at not known; or as given.
             let route = if given.is_empty() {
-                let hops = peer.info.hops_away.unwrap_or(0);
-                let mut nearer: Vec<&Peer> = radio
-                    .nodes
-                    .iter()
-                    .filter(|other| {
-                        other.num() != from && other.info.hops_away.is_some_and(|h| h < hops)
-                    })
-                    .collect();
-                nearer.sort_by_key(|other| std::cmp::Reverse(other.info.hops_away));
-                nearer
-                    .iter()
-                    .take(hops as usize)
-                    .map(|other| other.num())
-                    .collect()
+                let mut way = radio.way_out(from, peer.info.hops_away.unwrap_or(0));
+                way.reverse();
+                way
             } else {
                 given
             };
             drop(radio);
             let hops = u32::try_from(route.len()).unwrap_or(7).min(7);
-            // Each leg's SNR in quarters of a dB, the last the radio's.
-            let snrs = (0..=hops)
-                .map(|_| -40 + random(80) as i32)
+            // Each hop's SNR as it heard the packet, the last the radio's.
+            let snrs = (0..=route.len())
+                .map(|at| leg_snr(route.get(at).copied(), -10.0 + random(200) as f32 / 10.0))
                 .collect::<Vec<_>>();
             static NEXT_ID: AtomicU32 = AtomicU32::new(0x6800_0000);
             let packet = MeshPacket {
@@ -516,7 +507,13 @@ pub fn control(
                 ..Default::default()
             };
             let _ = events.send(Event::Heard(packet));
-            let way: Vec<String> = route.iter().map(|n| format!("!{n:08x}")).collect();
+            let way: Vec<String> = route
+                .iter()
+                .map(|n| match *n {
+                    crate::behaviour::UNKNOWN_HOP => "a hop not known".into(),
+                    n => format!("!{n:08x}"),
+                })
+                .collect();
             if way.is_empty() {
                 format!("{name} traces the radio, straight")
             } else {

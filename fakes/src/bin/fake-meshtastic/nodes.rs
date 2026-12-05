@@ -58,7 +58,7 @@ pub struct Given {
     /// What it says of itself, its status message.
     pub status: Option<String>,
     /// The way to it a traceroute finds, node by node, by their ids; none,
-    /// the nearer nodes.
+    /// one the radio hears at each hop, or a hop not known.
     pub route: Option<Vec<String>>,
     /// When it was last heard: so long ago, as `10m` or `3d` (a `-` before
     /// it, or not), over `last_heard`, in seconds since the epoch; now if
@@ -135,7 +135,7 @@ pub fn schema() -> Value {
         helped(field("temperature", "Temperature, in °C", "decimal", Value::Null), "As last told"),
         helped(field("humidity", "Humidity, in %", "decimal", Value::Null), "As last told"),
         helped(field("pressure", "Pressure, in hPa", "decimal", Value::Null), "As last told"),
-        repeated(helped(field("route", "Traceroute route", "string", json!([])), "Node ids in order; none, the nearer nodes")),
+        repeated(helped(field("route", "Traceroute route", "string", json!([])), "Node ids in order; none, one heard at each hop")),
     ]})
 }
 

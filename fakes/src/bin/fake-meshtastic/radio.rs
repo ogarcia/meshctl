@@ -1309,4 +1309,35 @@ mod learning {
         assert!(!radio.has_channel(7));
         assert!(!radio.has_channel(9));
     }
+
+    #[test]
+    fn a_way_out_has_one_relay_at_each_hop_or_one_not_known() {
+        let mut radio = Radio::new();
+        let at = |num: u32, hops: u32| {
+            let mut peer = node(num, 100, true);
+            peer.info.hops_away = Some(hops);
+            peer
+        };
+        // Two heard directly, one two hops away, none at one: the target
+        // four hops away.
+        radio.nodes = vec![at(1, 0), at(2, 0), at(3, 2), at(9, 4)];
+        let way = radio.way_out(9, 4);
+        assert_eq!(way.len(), 4);
+        assert!(way[0] == 1 || way[0] == 2, "one heard directly first");
+        assert_eq!(way[1], crate::behaviour::UNKNOWN_HOP, "none at one hop");
+        assert_eq!(way[2], 3);
+        assert_eq!(
+            way[3],
+            crate::behaviour::UNKNOWN_HOP,
+            "the target is no relay"
+        );
+        assert_eq!(radio.way_out(9, 4), way, "the same each time");
+        assert!(radio.way_out(1, 0).is_empty());
+        assert_eq!(
+            crate::behaviour::leg_snr(Some(crate::behaviour::UNKNOWN_HOP), 5.0),
+            -128
+        );
+        assert_eq!(crate::behaviour::leg_snr(Some(1), -40.0), -127);
+        assert_eq!(crate::behaviour::leg_snr(None, 2.5), 10);
+    }
 }

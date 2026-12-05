@@ -618,30 +618,19 @@ impl Radio {
                 .encode_to_vec(),
             ),
             PortNum::TracerouteApp => {
-                // Its way there as fixed; or through as many nodes as it is
-                // hops away, the nearer first, made up if the radio sees
-                // none so near.
+                // Its way there as fixed; or one relay at each hop, the
+                // nearest first, those the radio hears none at not known.
                 let fixed = self.peer(num).and_then(|peer| peer.route.clone());
-                let route = fixed.unwrap_or_else(|| {
-                    let mut relays: Vec<&Peer> = self
-                        .nodes
-                        .iter()
-                        .filter(|other| {
-                            other.num() != num && other.info.hops_away.is_some_and(|h| h < hops)
+                let route = fixed.unwrap_or_else(|| self.way_out(num, hops));
+                // Each hop's SNR as it heard the packet, the last the end's.
+                let snrs = |route: &[u32], base: f32| -> Vec<i32> {
+                    (0..=route.len())
+                        .map(|at| {
+                            leg_snr(
+                                route.get(at).copied(),
+                                base + random(40) as f32 / 10.0 - 2.0,
+                            )
                         })
-                        .collect();
-                    relays.sort_by_key(|other| other.info.hops_away);
-                    let mut route: Vec<u32> = relays.iter().map(|other| other.num()).collect();
-                    route.truncate(hops as usize);
-                    while route.len() < hops as usize {
-                        route.push(0x0dec_0d00 + route.len() as u32);
-                    }
-                    route
-                });
-                let legs = u32::try_from(route.len()).unwrap_or(0);
-                let snrs = |base: f32| -> Vec<i32> {
-                    (0..=legs)
-                        .map(|_| ((base + random(40) as f32 / 10.0 - 2.0) * 4.0) as i32)
                         .collect()
                 };
                 let mut back = route.clone();
@@ -649,10 +638,10 @@ impl Radio {
                 (
                     port,
                     pb::RouteDiscovery {
+                        snr_towards: snrs(&route, snr),
+                        snr_back: snrs(&back, snr - 1.0),
                         route,
-                        snr_towards: snrs(snr),
                         route_back: back,
-                        snr_back: snrs(snr - 1.0),
                     }
                     .encode_to_vec(),
                 )
@@ -709,6 +698,43 @@ impl Radio {
     pub fn peer_mut(&mut self, num: u32) -> Option<&mut Peer> {
         self.nodes.iter_mut().find(|peer| peer.num() == num)
     }
+
+    /// The way out from the radio to a node so many hops away, the nearest
+    /// relay first: at each hop, one of the nodes it hears that many hops
+    /// away, the same for the same node; where it hears none, a hop not
+    /// known, as the firmware marks those it could not tell.
+    pub fn way_out(&self, to: u32, hops: u32) -> Vec<u32> {
+        (0..hops.min(7))
+            .map(|hop| {
+                let mut there: Vec<u32> = self
+                    .nodes
+                    .iter()
+                    .filter(|peer| peer.num() != to && peer.info.hops_away == Some(hop))
+                    .map(Peer::num)
+                    .collect();
+                there.sort_unstable();
+                let pick = splitmix(u64::from(to) << 8 | u64::from(hop));
+                usize::try_from(pick % there.len().max(1) as u64)
+                    .ok()
+                    .and_then(|at| there.get(at).copied())
+                    .unwrap_or(UNKNOWN_HOP)
+            })
+            .collect()
+    }
+}
+
+/// A hop of a traceroute not known, as the firmware marks it.
+pub const UNKNOWN_HOP: u32 = BROADCAST;
+
+/// A leg's SNR, in quarters of a dB, as a traceroute keeps it: not known
+/// (-128) for a hop not known, a real one never so low.
+pub fn leg_snr(hop: Option<u32>, db: f32) -> i32 {
+    if hop == Some(UNKNOWN_HOP) {
+        return i32::from(i8::MIN);
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let quarters = (db * 4.0).round() as i32;
+    quarters.clamp(-127, 127)
 }
 
 /// Whether a node that answers so is reached at all, this time.
