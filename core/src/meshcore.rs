@@ -3220,12 +3220,11 @@ fn replied(mesh: &Mesh, session: &Session, tag: [u8; 4], data: &[u8]) {
     };
     mesh.update(|state| {
         let mut events = Vec::new();
-        // Its battery, as its telemetry says, the node's too.
+        // Its battery and its place, as its telemetry says, the node's too.
         if let crate::mesh::Answer::Telemetry(readings) = &answer
-            && let Some(volts) = own_voltage(readings)
             && let Some(node) = state.nodes.get_mut(&from)
+            && took_telemetry(node, readings)
         {
-            node.voltage = Some(volts);
             events.push(Event::Node(node.clone()));
         }
         events.push(Event::Reply(crate::mesh::Reply {
@@ -3248,10 +3247,9 @@ fn pushed_telemetry(mesh: &Mesh, from: u32, data: &[u8]) {
     tracing::debug!(from, readings = readings.len(), "telemetry pushed");
     mesh.update(|state| {
         let mut events = Vec::new();
-        if let Some(volts) = own_voltage(&readings)
-            && let Some(node) = state.nodes.get_mut(&from)
+        if let Some(node) = state.nodes.get_mut(&from)
+            && took_telemetry(node, &readings)
         {
-            node.voltage = Some(volts);
             events.push(Event::Node(node.clone()));
         }
         events.push(Event::Pushed {
@@ -3261,6 +3259,39 @@ fn pushed_telemetry(mesh: &Mesh, from: u32, data: &[u8]) {
         });
         events
     });
+}
+
+/// What a node's telemetry says of the node itself, on its own channel: its
+/// battery's voltage, and where it is, as its GPS says. Whether either was
+/// there to take.
+fn took_telemetry(node: &mut crate::mesh::Node, readings: &[answers::Reading]) -> bool {
+    let volts = own_voltage(readings);
+    let place = own_place(readings);
+    if let Some(volts) = volts {
+        node.voltage = Some(volts);
+    }
+    if let Some(place) = place {
+        node.position = Some(place);
+    }
+    volts.is_some() || place.is_some()
+}
+
+/// Where a node is among its readings: its GPS's, on its own channel; none
+/// at zero, as a GPS with no fix says.
+fn own_place(readings: &[answers::Reading]) -> Option<Position> {
+    let reading = readings.iter().find(|r| r.channel == 1 && r.kind == 136)?;
+    let [latitude, longitude, altitude] = reading.values[..] else {
+        return None;
+    };
+    (latitude != 0.0 || longitude != 0.0).then(|| Position {
+        latitude,
+        longitude,
+        // Metres, well within an i32.
+        #[allow(clippy::cast_possible_truncation)]
+        altitude: Some(altitude.round() as i32),
+        radius: None,
+        source: Some(crate::mesh::PositionSource::Internal),
+    })
 }
 
 /// A node's own battery's voltage among its readings: on its own channel.
@@ -3682,6 +3713,33 @@ mod tests {
         let readings = answers::telemetry(&[2, 116, 0x01, 0x90, 1, 116, 0x01, 0x9a]);
         assert_eq!(own_voltage(&readings), Some(4.1));
         assert_eq!(own_voltage(&readings[..1]), None);
+    }
+
+    #[test]
+    fn a_nodes_place_in_its_telemetry_is_the_nodes() {
+        // 43.3623, -8.4115, 52.5 m on its own channel; 0, 0 on another.
+        let place = [1, 136, 0x06, 0x9d, 0xd7, 0xfe, 0xb7, 0x6d, 0x00, 0x14, 0x82];
+        let none = [2, 136, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut node = node_from(&Contact {
+            lat: 0,
+            lon: 0,
+            ..contact(7, "Monte", 2)
+        });
+        assert!(!took_telemetry(&mut node, &answers::telemetry(&none)));
+        assert_eq!(node.position, None);
+        assert!(took_telemetry(
+            &mut node,
+            &answers::telemetry(&[none, place].concat())
+        ));
+        let position = node.position.unwrap();
+        assert!((position.latitude - 43.3623).abs() < 1e-9);
+        assert!((position.longitude + 8.4115).abs() < 1e-9);
+        assert_eq!(position.altitude, Some(53));
+        assert_eq!(node.voltage, None);
+        // No fix: where it was is kept.
+        let no_fix = [1, 136, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert!(!took_telemetry(&mut node, &answers::telemetry(&no_fix)));
+        assert!(node.position.is_some());
     }
 
     #[test]
