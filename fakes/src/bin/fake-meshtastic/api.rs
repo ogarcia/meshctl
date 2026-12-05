@@ -77,6 +77,11 @@ impl Fake for Api {
         crate::radio::REBOOT_DOWN
     }
 
+    fn going_down(&self) {
+        // An edit left open is lost, as the firmware's in memory.
+        self.radio().editing = false;
+    }
+
     fn reset(&self) -> String {
         self.radio().reset();
         // Read anew, as nothing of what they had is there.
@@ -246,6 +251,7 @@ impl Fake for Api {
             "pace_reports": radio.metrics.paces.reports,
             "pace_traceroute": radio.metrics.paces.traceroute,
             "channel_relayed": radio.channel_relayed,
+            "reboots": radio.reboots,
         })
     }
 
@@ -279,6 +285,9 @@ impl Fake for Api {
             {"key": "channel_relayed", "label": "A neighbour passes on what it sends to a channel", "type": "boolean",
              "default": true, "secret": false, "repeated": false,
              "help": "heard, it says so; if not, after its tries it says nobody answered (MAX_RETRANSMIT), as the firmware does, whatever its own copy back from its MQTT broker said before"},
+            {"key": "reboots", "label": "It reboots after a change the firmware reboots for", "type": "boolean",
+             "default": true, "secret": false, "repeated": false,
+             "help": "7 s after its owner, most settings, a module, an edit committed or a reset, as the firmware's admin does; if not, it only says it would"},
         ]})
     }
 
@@ -299,6 +308,7 @@ impl Fake for Api {
                 "max_nodes",
                 "mqtt_uplink",
                 "channel_relayed",
+                "reboots",
             ]
             .contains(&k.as_str())
         }) {
@@ -386,9 +396,17 @@ impl Fake for Api {
             Some(Value::Bool(relayed)) => Some(*relayed),
             Some(_) => return Err("channel_relayed: true or false".into()),
         };
+        let reboots = match given.get("reboots") {
+            None => None,
+            Some(Value::Bool(reboots)) => Some(*reboots),
+            Some(_) => return Err("reboots: true or false".into()),
+        };
         let mut radio = self.radio();
         if let Some(relayed) = relayed {
             radio.channel_relayed = relayed;
+        }
+        if let Some(reboots) = reboots {
+            radio.reboots = reboots;
         }
         if let Some(uplink) = uplink
             && radio.set_uplink(uplink)

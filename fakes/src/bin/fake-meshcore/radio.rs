@@ -17,17 +17,23 @@ pub const REPEAT_FREQUENCIES: [u32; 3] = [433_000, 869_495, 918_000];
 /// The radio's own key, as it started: its file's `key`, a ship's, or one
 /// at random; once, before anything reads it. Its first four bytes are its
 /// node number in meshctl.
-static OWN_KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+static OWN_KEY: std::sync::RwLock<Option<[u8; 32]>> = std::sync::RwLock::new(None);
 
 /// Its own key, as it started; before it is set, as in a test, the one the
 /// fake radios always had.
 pub fn me() -> [u8; 32] {
-    OWN_KEY.get().copied().unwrap_or([0xc0; 32])
+    OWN_KEY
+        .read()
+        .ok()
+        .and_then(|key| *key)
+        .unwrap_or([0xc0; 32])
 }
 
-/// Sets its own key, once, as it starts.
+/// Sets its own key, as it starts, or anew, reset from the factory.
 pub fn set_me(key: [u8; 32]) {
-    let _ = OWN_KEY.set(key);
+    if let Ok(mut own) = OWN_KEY.write() {
+        *own = Some(key);
+    }
 }
 /// How many contacts and channel slots it says it has room for.
 pub const MAX_CONTACTS: u16 = 350;
@@ -227,6 +233,9 @@ pub struct Wifi {
     pub ssid: String,
     pub password: String,
     pub enabled: bool,
+    /// Whether it joined its network as it started: what it was set to
+    /// then, as the firmware applies it only on a reboot.
+    pub joined: bool,
 }
 
 impl Default for Wifi {
@@ -236,14 +245,20 @@ impl Default for Wifi {
             ssid: String::new(),
             password: String::new(),
             enabled: true,
+            joined: false,
         }
     }
 }
 
 impl Wifi {
-    /// Whether it has joined its network: as soon as it has one, here.
+    /// Whether it has joined its network, as it started.
     pub fn connected(&self) -> bool {
-        self.enabled && !self.ssid.is_empty()
+        self.joined
+    }
+
+    /// Starts again on what it is set to now.
+    pub fn restart(&mut self) {
+        self.joined = self.enabled && !self.ssid.is_empty();
     }
 }
 
@@ -511,6 +526,42 @@ impl Radio {
         u32::try_from(i64::from(now()) + self.clock_offset).unwrap_or(0)
     }
 
+    /// As it reboots or powers off: what it queued, in memory, lost; its
+    /// contacts and settings, saved, kept; its Wi-Fi as set, applied.
+    pub fn going_down(&mut self) {
+        self.queued.clear();
+        if let Some(wifi) = self.wifi.as_mut() {
+            wifi.restart();
+        }
+    }
+
+    /// Its file system formatted, as the firmware's FACTORY_RESET: a new
+    /// key, named after its first four bytes, as it makes one on its first
+    /// start, and nothing it kept; where it is in the world, and what the
+    /// fake is told, stay.
+    pub fn factory_reset(&mut self) {
+        let key = meshctl_fakes::names::a_key();
+        set_me(key);
+        self.reset_keyed(&key);
+    }
+
+    /// Back as it came, keyed with `key`.
+    fn reset_keyed(&mut self, key: &[u8; 32]) {
+        let mut factory = Self::new();
+        factory.name = key[..4].iter().map(|b| format!("{b:02X}")).collect();
+        factory.at_random = self.at_random;
+        (factory.lat, factory.lon) = (self.lat, self.lon);
+        factory.echoes = self.echoes;
+        factory.stalls = std::mem::take(&mut self.stalls);
+        factory.clock_offset = self.clock_offset;
+        factory.busy = self.busy;
+        factory.battery_mv = self.battery_mv;
+        factory.model = std::mem::take(&mut self.model);
+        factory.firmware = std::mem::take(&mut self.firmware);
+        factory.wifi = self.wifi.as_ref().map(|_| Wifi::default());
+        *self = factory;
+    }
+
     /// The first contact of a kind it keeps: 1 chat, 2 repeater, 3 room, 4
     /// sensor.
     pub fn first_of_kind(&self, kind: u8) -> Option<usize> {
@@ -532,6 +583,33 @@ impl Radio {
     /// A contact it keeps, by its key.
     pub fn keyed(&mut self, key: &[u8; 32]) -> Option<&mut Contact> {
         self.contacts.iter_mut().find(|c| c.key == *key)
+    }
+}
+
+#[cfg(test)]
+mod factory {
+    use super::*;
+
+    #[test]
+    fn from_the_factory_it_keeps_nothing_but_what_the_fake_is_told() {
+        let mut radio = Radio::new();
+        radio.contacts = crate::crowd::crowd(3, now(), &Default::default());
+        radio.channels[1] = ("#test".into(), [7; 16]);
+        radio.tx_power = 10;
+        radio.echoes = false;
+        radio.battery_mv = Some(3_700);
+        radio.wifi = None;
+        let key = [
+            0xab, 0x01, 0x02, 0x0c, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+            9, 9, 9, 9, 9, 9, 9,
+        ];
+        radio.reset_keyed(&key);
+        assert_eq!(radio.name, "AB01020C");
+        assert!(radio.contacts.is_empty());
+        assert_eq!(radio.channels[1].0, "");
+        assert_eq!(radio.channels[0].0, "Public");
+        assert_eq!(radio.tx_power, 22);
+        assert!(!radio.echoes && radio.battery_mv == Some(3_700) && radio.wifi.is_none());
     }
 }
 

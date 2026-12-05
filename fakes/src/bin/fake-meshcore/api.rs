@@ -56,8 +56,8 @@ impl Fake for Api {
     }
 
     fn going_down(&self) {
-        // Its queue, in memory, lost; its contacts and settings, saved.
-        self.radio().queued.clear();
+        // Its queue, in memory, lost; its settings, saved; its Wi-Fi applied.
+        self.radio().going_down();
     }
 
     fn reset(&self) -> String {

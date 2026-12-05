@@ -325,7 +325,7 @@ pub fn answer(
                     return Vec::new();
                 }
                 "poweroff" | "shutdown" => {
-                    radio.queued.clear();
+                    radio.going_down();
                     meshctl_fakes::power_off();
                     return Vec::new();
                 }
@@ -663,6 +663,16 @@ pub fn answer(
             reboot(&mut radio);
             Vec::new()
         }
+        // FACTORY_RESET, "reset" after it: the firmware turns its link off
+        // first, so its OK reaches no one, formats its file system and
+        // reboots a second later, keyed anew.
+        0x33 if data.starts_with(b"reset") => {
+            meshctl_fakes::say!("formats its file system, back from the factory");
+            radio.factory_reset();
+            radio.going_down();
+            meshctl_fakes::reboot(REBOOT_DOWN + std::time::Duration::from_secs(1));
+            Vec::new()
+        }
         // GET_BATT_AND_STORAGE
         0x14 => {
             let mut frame = vec![0x0c];
@@ -988,7 +998,7 @@ pub const REBOOT_DOWN: std::time::Duration = std::time::Duration::from_secs(5);
 /// Reboots it, as the firmware does: what it queued, in memory, lost; its
 /// contacts and settings, saved, kept.
 fn reboot(radio: &mut Radio) {
-    radio.queued.clear();
+    radio.going_down();
     meshctl_fakes::reboot(REBOOT_DOWN);
 }
 
@@ -1143,6 +1153,26 @@ mod as_the_firmware {
         let radio = radio.lock().unwrap();
         let (name, said, _) = radio.said.get(&0).unwrap();
         assert_eq!(name.len() + 2 + said.len(), MAX_TEXT_LEN);
+    }
+
+    #[test]
+    fn its_wifi_is_applied_only_as_it_reboots_and_a_bare_reset_refused() {
+        let (radio, events) = radio();
+        let console = |line: &str| {
+            let mut frame = vec![0x42];
+            frame.extend(line.as_bytes());
+            String::from_utf8(answer(&frame, &radio, &events)[0][1..].to_vec()).unwrap()
+        };
+        console("set wifi.ssid Casa");
+        assert_eq!(console("get wifi.status"), "> disconnected");
+        radio.lock().unwrap().going_down();
+        assert_eq!(console("get wifi.status"), "> connected");
+        console("set wifi.enabled 0");
+        assert_eq!(console("get wifi.status"), "> connected");
+        radio.lock().unwrap().going_down();
+        assert_eq!(console("get wifi.status"), "> disconnected");
+        // FACTORY_RESET without "reset", as the firmware: not known.
+        assert_eq!(answer(&[0x33], &radio, &events)[0][0], 0x01);
     }
 }
 

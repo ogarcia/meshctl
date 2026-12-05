@@ -410,7 +410,23 @@ Asked by a client's admin to reboot or shut down after so many seconds,
 it does, as the firmware does: a reboot drops every client and closes its
 port for 8 seconds, a shutdown until `power on`; a negative number calls
 off what was pending. What a client sent before it closed is done all the
-same, as a CLI's `--reboot` is. With its security settings' `debug_log_api_enabled` on, it sends the
+same, as a CLI's `--reboot` is.
+
+It reboots 7 seconds after a change saved that the firmware reboots for,
+as its admin does: its owner changed; a config, but LoRa (applied live)
+and device, power or display unless one of the fields the firmware
+checks changed (a device's role, rebroadcast mode or pins; a display's
+screen, flip, OLED or mode; a power setting but its ADC); a module, but
+the status message and the beacon. A channel set does not. Within an edit
+(`begin_edit_settings`) none does; committed, it always reboots. A node
+list reset forgets every node but the favourites, if asked or as a base
+or router, which keep them always; a factory reset (config or device)
+brings it back as it came, named `Meshtastic` and the last four hex
+digits of its number, with no nodes; both reboot. With `radio
+reboots=false` (or `PATCH /radio`) it only says it would, for a test that
+changes settings to keep its link.
+
+With its security settings' `debug_log_api_enabled` on, it sends the
 same to its clients too, as LogRecords on their stream, as a radio's
 serial console does: over TCP, where a real radio's never does, to try a
 client with; reached through a pty, as by serial.
@@ -430,7 +446,13 @@ sent to it. What it does not
 know yet it refuses, as the firmware does a command it lacks. REBOOT, with
 `reboot` after it, and its console's `reboot`, say nothing and reboot it:
 every client dropped, its port closed for 5 seconds, what it queued lost;
-its console's `poweroff` and `shutdown`, until `power on`.
+its console's `poweroff` and `shutdown`, until `power on`. FACTORY_RESET,
+with `reset` after it, says nothing either, as the firmware turns its link
+off before its OK: it formats its file system, every client dropped, and
+reboots a second later keyed anew, at random, named after its key's first
+four bytes in hex (`1AE68D2A`), as the firmware names itself on its first
+start, with no contacts and Public alone; where it is, and what the fake
+is told (its battery, echoes, stalls, Wi-Fi built or not), stay.
 
 Every packet it hears it logs raw first (LOG_RX_DATA), as the firmware
 does, with its SNR and RSSI: channel texts (and their echoes, `radio
@@ -464,7 +486,8 @@ does, word for word, checking what it is given as the firmware does, and
 changing what the protocol's own commands change: `ver`, `board`, `get` and
 `set name`, `set pin`, `get` and `set ble.name`, `get` and `set tz.offset`,
 the Wi-Fi's (`wifi.ssid`, `wifi.pwd`, `wifi.enabled`, `wifi.clear`,
-`wifi.status`, `wifi.ip`); its radio's, `get` and `set` `radio` (`freq,bw,sf,cr`),
+`wifi.status`, `wifi.ip`; what is set joined only as it reboots, as the
+firmware says, "reboot to apply"); its radio's, `get` and `set` `radio` (`freq,bw,sf,cr`),
 `freq` (only `get`), `tx`, `af`, `dutycycle`, `rxdelay`, `txdelay`,
 `direct.txdelay`, `cad`, `int.thresh`, `agc.reset.interval`, `multi.acks`,
 `path.hash.mode` and `radio.rxgain`; its GPS's, `gps`, `gps on`, `gps

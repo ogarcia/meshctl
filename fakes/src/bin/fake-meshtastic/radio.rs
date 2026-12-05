@@ -22,6 +22,10 @@ static OWN_NUM: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// How long it is down as it reboots: a radio on Wi-Fi back on it.
 pub const REBOOT_DOWN: std::time::Duration = std::time::Duration::from_secs(8);
 
+/// The seconds its admin waits before it reboots, a change saved
+/// (`DEFAULT_REBOOT_SECONDS`, configuration.h).
+pub const REBOOT_SECONDS: i32 = 7;
+
 /// Its own node number, as it started; before it is set, as in a test, the
 /// one the fake radios always had.
 pub fn me() -> u32 {
@@ -137,6 +141,15 @@ pub struct Radio {
     /// hears and says so; if not, it tries again and again, and gives up
     /// saying nobody answered, as the firmware does.
     pub channel_relayed: bool,
+    /// Whether it reboots after a change saved that the firmware reboots
+    /// for, as it does; if not, it only says it would.
+    pub reboots: bool,
+    /// Whether a client opened an edit, its changes saved, and its reboot
+    /// put off, until it commits it.
+    pub editing: bool,
+    /// Whether a reboot was asked since it started, a change saved: for
+    /// tests.
+    pub reboot_asked: bool,
 }
 
 /// How the radio goes, as its device telemetry tells it: its battery and
@@ -212,6 +225,41 @@ pub fn fresh_id(counter: &AtomicU32) -> u32 {
     let salt = *SALT.get_or_init(|| now().wrapping_mul(97) & 0x00ff_ffff);
     let next = counter.fetch_add(1, Ordering::Relaxed);
     (next & 0xff00_0000) | (next.wrapping_add(salt) & 0x00ff_ffff)
+}
+
+/// Whether a config set reboots the radio, as the firmware's
+/// handleSetConfig has it: LoRa applies live, device, power and display
+/// only for some fields changed, the rest always.
+fn config_reboots(old: Option<&pb::Config>, new: &pb::Config) -> bool {
+    use config::PayloadVariant as C;
+    match (
+        old.and_then(|c| c.payload_variant.as_ref()),
+        new.payload_variant.as_ref(),
+    ) {
+        (_, Some(C::Lora(_) | C::DeviceUi(_)) | None) => false,
+        (Some(C::Device(a)), Some(C::Device(b))) => {
+            a.button_gpio != b.button_gpio
+                || a.buzzer_gpio != b.buzzer_gpio
+                || a.role != b.role
+                || a.rebroadcast_mode != b.rebroadcast_mode
+        }
+        (Some(C::Power(a)), Some(C::Power(b))) => {
+            a.device_battery_ina_address != b.device_battery_ina_address
+                || a.is_power_saving != b.is_power_saving
+                || a.ls_secs != b.ls_secs
+                || a.min_wake_secs != b.min_wake_secs
+                || a.on_battery_shutdown_after_secs != b.on_battery_shutdown_after_secs
+                || a.sds_secs != b.sds_secs
+                || a.wait_bluetooth_secs != b.wait_bluetooth_secs
+        }
+        (Some(C::Display(a)), Some(C::Display(b))) => {
+            a.screen_on_secs != b.screen_on_secs
+                || a.flip_screen != b.flip_screen
+                || a.oled != b.oled
+                || a.displaymode != b.displaymode
+        }
+        _ => true,
+    }
 }
 
 /// The name of the one part a `Config` or `ModuleConfig` carries.
@@ -353,7 +401,73 @@ impl Radio {
                 paces: Paces::default(),
             },
             channel_relayed: true,
+            reboots: true,
+            editing: false,
+            reboot_asked: false,
         }
+    }
+
+    /// A change saved: it reboots in its seconds if the firmware would,
+    /// unless an edit is open, which reboots as it commits.
+    fn saved(&mut self, reboots: bool) {
+        if reboots && !self.editing {
+            self.reboot_now();
+        }
+    }
+
+    /// Reboots in its seconds, as its admin does after a reset, edit open
+    /// or not; or says it would, told not to.
+    fn reboot_now(&mut self) {
+        self.reboot_asked = true;
+        // An edit left open is lost as it reboots.
+        self.editing = false;
+        if self.reboots {
+            meshctl_fakes::say!("reboots in {REBOOT_SECONDS} s, its change saved");
+            meshctl_fakes::later(REBOOT_SECONDS, Some(REBOOT_DOWN));
+        } else {
+            meshctl_fakes::say!("a real radio would reboot now, its change saved");
+        }
+    }
+
+    /// Forgets its nodes, as the firmware's `resetNodes`: but its
+    /// favourites, if it keeps them; where it is, if not fixed.
+    fn forget_nodes(&mut self, keep_favorites: bool) {
+        if !keep_favorites {
+            self.favorites.clear();
+        }
+        let gone: Vec<u32> = self
+            .nodes
+            .iter()
+            .map(|peer| peer.num())
+            .chain(self.contacts.keys().copied())
+            .filter(|num| !self.favorites.contains(num))
+            .collect();
+        self.removed.extend(gone);
+        let favorites = &self.favorites;
+        self.contacts.retain(|num, _| favorites.contains(num));
+        if self.fixed.is_none() {
+            self.told = None;
+        }
+    }
+
+    /// Back to its factory settings, as the firmware's `factoryReset`: its
+    /// owner named after its number, its settings, modules and channels as
+    /// it came, no nodes; its number and what the fake is told stay.
+    fn factory_reset(&mut self) {
+        let factory = Self::new();
+        let tail = me() & 0xffff;
+        self.owner = pb::User {
+            long_name: format!("Meshtastic {tail:04x}"),
+            short_name: format!("{tail:04x}"),
+            ..factory.owner
+        };
+        self.configs = factory.configs;
+        self.modules = factory.modules;
+        self.channels = factory.channels;
+        self.canned_messages = factory.canned_messages;
+        self.ringtone = factory.ringtone;
+        self.fixed = None;
+        self.forget_nodes(false);
     }
 
     /// Everything a client asking for its configuration gets.
@@ -626,11 +740,15 @@ impl Radio {
         // One not known before: made, as the firmware's node list makes one
         // it hears, room made for it as it makes it, one every so often
         // while full.
-        if self.peer(packet.from).is_none() || self.removed.contains(&packet.from) {
-            if self.peer(packet.from).is_none() && !self.make_room(true) {
+        // One forgotten, listed again, as one new.
+        let unknown = self.peer(packet.from).is_none();
+        if unknown || self.removed.contains(&packet.from) {
+            if !self.make_room(true) {
                 return;
             }
             self.removed.remove(&packet.from);
+        }
+        if unknown {
             self.nodes.push(Peer {
                 origin: Origin::Heard,
                 answers: crate::behaviour::Answers::Never,
@@ -858,21 +976,44 @@ impl Radio {
                 self.ringtone = ringtone;
                 None
             }
+            // As the firmware's handleSetOwner: an empty name left as it
+            // was; saved, and rebooting, only if something changed.
             A::SetOwner(owner) => {
                 meshctl_fakes::say!("owner: {} / {}", owner.long_name, owner.short_name);
-                self.owner = owner;
+                let mut new = self.owner.clone();
+                if !owner.long_name.is_empty() {
+                    new.long_name = owner.long_name;
+                }
+                if !owner.short_name.is_empty() {
+                    new.short_name = owner.short_name;
+                }
+                new.is_licensed = owner.is_licensed;
+                if owner.is_unmessagable.is_some() {
+                    new.is_unmessagable = owner.is_unmessagable;
+                }
+                let changed = new != self.owner;
+                self.owner = new;
+                if changed {
+                    self.saved(true);
+                }
                 None
             }
             A::SetConfig(config) => {
                 let name = part_name("meshtastic.Config", &config)?;
                 meshctl_fakes::say!("config.{name}: {config:?}");
+                let reboots = config_reboots(self.configs.get(&name), &config);
                 self.configs.insert(name, config);
+                self.saved(reboots);
                 None
             }
+            // Every module reboots it, as the firmware's
+            // handleSetModuleConfig, but its status message and beacon.
             A::SetModuleConfig(module) => {
                 let name = part_name("meshtastic.ModuleConfig", &module)?;
                 meshctl_fakes::say!("module.{name}: {module:?}");
+                let reboots = !matches!(name.as_str(), "statusmessage" | "mesh_beacon");
                 self.modules.insert(name, module);
+                self.saved(reboots);
                 None
             }
             A::SetChannel(channel) => {
@@ -903,10 +1044,14 @@ impl Radio {
             }
             A::BeginEditSettings(_) => {
                 meshctl_fakes::say!("begin edit");
+                self.editing = true;
                 None
             }
+            // Committed, it always reboots, as the firmware does.
             A::CommitEditSettings(_) => {
-                meshctl_fakes::say!("commit edit (a real radio might reboot now)");
+                meshctl_fakes::say!("commit edit");
+                self.editing = false;
+                self.saved(true);
                 None
             }
             A::SetFavoriteNode(num) => {
@@ -939,12 +1084,33 @@ impl Radio {
                 meshctl_fakes::later(seconds, None);
                 None
             }
-            A::NodedbReset(_) => {
-                meshctl_fakes::say!("forgets its nodes (a real radio would)");
+            // Its favourites kept if asked, or always as a base or router,
+            // which relay through them; then it reboots, as the firmware.
+            A::NodedbReset(keep) => {
+                use config::device_config::Role;
+                let role = match self
+                    .configs
+                    .get("device")
+                    .and_then(|c| c.payload_variant.as_ref())
+                {
+                    Some(config::PayloadVariant::Device(device)) => device.role(),
+                    _ => Role::Client,
+                };
+                let keep =
+                    keep || matches!(role, Role::ClientBase | Role::Router | Role::RouterLate);
+                meshctl_fakes::say!(
+                    "forgets its nodes{}",
+                    if keep { ", but its favourites" } else { "" }
+                );
+                self.forget_nodes(keep);
+                self.reboot_now();
                 None
             }
-            A::FactoryResetConfig(_) => {
-                meshctl_fakes::say!("goes back to its factory settings (a real radio would)");
+            // Its key kept or not, the same here: the fake has none.
+            A::FactoryResetConfig(_) | A::FactoryResetDevice(_) => {
+                meshctl_fakes::say!("goes back to its factory settings");
+                self.factory_reset();
+                self.reboot_now();
                 None
             }
             A::RemoveFavoriteNode(num) => {
@@ -1392,5 +1558,129 @@ mod learning {
         radio.peer_mut(9).unwrap().way_back = false;
         let (_, route) = answer(&mut radio);
         assert!(route.route_back.is_empty() && route.snr_back.is_empty());
+    }
+
+    fn told(radio: &mut Radio, variant: admin_message::PayloadVariant) -> bool {
+        radio.reboot_asked = false;
+        radio.admin(AdminMessage {
+            payload_variant: Some(variant),
+            ..Default::default()
+        });
+        radio.reboot_asked
+    }
+
+    fn device(radio: &Radio) -> config::DeviceConfig {
+        match radio.configs["device"].payload_variant.clone() {
+            Some(config::PayloadVariant::Device(device)) => device,
+            _ => panic!("a device config"),
+        }
+    }
+
+    #[test]
+    fn it_reboots_after_a_change_as_the_firmware_does() {
+        use admin_message::PayloadVariant as A;
+        let config = |variant| pb::Config {
+            payload_variant: Some(variant),
+        };
+        let mut radio = Radio::new();
+        // LoRa applies live; a device the same, too; its role changed, not.
+        let lora = radio.configs["lora"].clone();
+        assert!(!told(&mut radio, A::SetConfig(lora)));
+        let same = device(&radio);
+        assert!(!told(
+            &mut radio,
+            A::SetConfig(config(config::PayloadVariant::Device(same.clone())))
+        ));
+        let routed = config::DeviceConfig {
+            role: config::device_config::Role::Router as i32,
+            ..same
+        };
+        assert!(told(
+            &mut radio,
+            A::SetConfig(config(config::PayloadVariant::Device(routed)))
+        ));
+        let position = config(config::PayloadVariant::Position(Default::default()));
+        assert!(told(&mut radio, A::SetConfig(position.clone())));
+        // Modules, but its status message; channels never.
+        let module = |variant| pb::ModuleConfig {
+            payload_variant: Some(variant),
+        };
+        assert!(told(
+            &mut radio,
+            A::SetModuleConfig(module(module_config::PayloadVariant::Mqtt(
+                Default::default()
+            )))
+        ));
+        assert!(!told(
+            &mut radio,
+            A::SetModuleConfig(module(module_config::PayloadVariant::Statusmessage(
+                Default::default()
+            )))
+        ));
+        let channel = radio.channels[&1].clone();
+        assert!(!told(&mut radio, A::SetChannel(channel)));
+        // Its owner, only changed; an empty name left as it was.
+        let owner = radio.owner.clone();
+        assert!(!told(&mut radio, A::SetOwner(owner.clone())));
+        let renamed = pb::User {
+            long_name: "Otro".into(),
+            short_name: String::new(),
+            ..owner.clone()
+        };
+        assert!(told(&mut radio, A::SetOwner(renamed)));
+        assert_eq!(
+            (radio.owner.long_name.as_str(), &radio.owner.short_name),
+            ("Otro", &owner.short_name)
+        );
+        // Within an edit, none; committed, always.
+        assert!(!told(&mut radio, A::BeginEditSettings(true)));
+        assert!(!told(&mut radio, A::SetConfig(position)));
+        assert!(told(&mut radio, A::CommitEditSettings(true)));
+        assert!(!radio.editing);
+    }
+
+    #[test]
+    fn its_resets_forget_as_the_firmware_does_and_reboot() {
+        use admin_message::PayloadVariant as A;
+        let mut radio = with_neighbour();
+        radio.nodes.push(node(9, now(), true));
+        radio.favorites.insert(9);
+        let listed = |radio: &Radio| -> Vec<u32> {
+            radio
+                .nodes
+                .iter()
+                .map(|p| p.num())
+                .filter(|n| !radio.removed.contains(n))
+                .collect()
+        };
+        // Its favourites kept, as asked.
+        assert!(told(&mut radio, A::NodedbReset(true)));
+        assert_eq!(listed(&radio), vec![9]);
+        // Not asked, but kept as a router.
+        radio.removed.clear();
+        let mut routed = device(&radio);
+        routed.role = config::device_config::Role::Router as i32;
+        radio.configs.insert(
+            "device".into(),
+            pb::Config {
+                payload_variant: Some(config::PayloadVariant::Device(routed)),
+            },
+        );
+        assert!(told(&mut radio, A::NodedbReset(false)));
+        assert_eq!(listed(&radio), vec![9]);
+        // From the factory: no nodes, no favourites, its name its number's.
+        radio.removed.clear();
+        radio.owner.long_name = "Otro".into();
+        assert!(told(&mut radio, A::FactoryResetConfig(1)));
+        assert!(listed(&radio).is_empty() && radio.favorites.is_empty());
+        assert_eq!(
+            radio.owner.long_name,
+            format!("Meshtastic {:04x}", me() & 0xffff)
+        );
+        assert_eq!(device(&radio).role(), config::device_config::Role::Client);
+        // Heard again, a node comes back.
+        let back = from_neighbour(pb::PortNum::TextMessageApp, b"hola".to_vec(), now());
+        radio.heard(&back);
+        assert_eq!(listed(&radio), vec![NEIGHBOUR]);
     }
 }
