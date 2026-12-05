@@ -85,6 +85,13 @@ pub struct Ways {
     /// Its guests' password: a room's lets in to write; a repeater's or a
     /// sensor's, in as a guest, none if empty.
     pub guest_password: String,
+    /// A repeater's or a sensor's read-only password, as firmware 1.19's:
+    /// in to read, which a subscription to its telemetry takes; none if
+    /// empty.
+    pub read_only_password: String,
+    /// What a repeater or a sensor was asked to send of its own accord, if
+    /// anything.
+    pub subscription: Option<Subscription>,
     /// A room that says nothing to a wrong password, rather than letting in
     /// to read.
     pub strict: bool,
@@ -112,6 +119,18 @@ pub struct Ways {
     pub run: Option<u32>,
     /// One of the crowd's, which `crowd` makes again.
     pub crowd: bool,
+}
+
+/// A subscription to a repeater's or a sensor's telemetry, as firmware 1.19
+/// keeps one: the tag it sends it by, until when by the radio's clock, the
+/// readings watched, each its channel, its LPP type and how far it has to
+/// move, and what each was as last sent; none before the first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Subscription {
+    pub tag: [u8; 4],
+    pub until: u32,
+    pub watched: Vec<(u8, u8, f64)>,
+    pub sent: Option<Vec<f64>>,
 }
 
 impl Ways {

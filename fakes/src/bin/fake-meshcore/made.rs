@@ -59,6 +59,9 @@ pub struct Given {
     /// Its guests' password: a room's to write; a repeater's or a sensor's
     /// to come in as a guest, none if empty.
     pub guest_password: Option<String>,
+    /// A repeater's or a sensor's read-only password, to come in to read, as
+    /// firmware 1.19 has; none if empty.
+    pub read_only_password: Option<String>,
     /// A room that says nothing to a wrong password.
     pub strict: Option<bool>,
     /// Listed but not found to log in to.
@@ -166,6 +169,7 @@ pub fn schema() -> Value {
         bulk(helped(field("answers", "Answers", "boolean", json!(true)), "Acknowledges, pings, requests, logins")),
         helped(field("admin_password", "Admin's password", "string", json!("")), "A repeater's, a room's or a sensor's"),
         helped(field("guest_password", "Guests' password", "string", json!("")), "Empty, none"),
+        helped(field("read_only_password", "Read-only password", "string", json!("")), "A repeater's or a sensor's, to read, as firmware 1.19 has; empty, none"),
         bulk(field("strict", "A room that says nothing to a wrong password", "boolean", json!(false))),
         bulk(field("missing", "Listed but not found to log in to", "boolean", json!(false))),
         repeated(helped(field("route", "Discovered route", "string", json!([])), "What a path discovery finds: repeater keys in order; none, another repeater and Hércules Tower")),
@@ -227,6 +231,10 @@ impl Given {
         ways.answers = self.answers.unwrap_or(fresh.answers);
         ways.admin_password = self.admin_password.clone().unwrap_or(fresh.admin_password);
         ways.guest_password = self.guest_password.clone().unwrap_or(fresh.guest_password);
+        ways.read_only_password = self
+            .read_only_password
+            .clone()
+            .unwrap_or(fresh.read_only_password);
         ways.strict = self.strict.unwrap_or(false);
         ways.missing = self.missing.unwrap_or(false);
         ways.route = match &self.route {
@@ -338,6 +346,7 @@ fn shown(contact: &Contact) -> Value {
         "answers": contact.ways.answers,
         "admin_password": contact.ways.admin_password,
         "guest_password": contact.ways.guest_password,
+        "read_only_password": contact.ways.read_only_password,
         "strict": contact.ways.strict,
         "missing": contact.ways.missing,
         "route": contact.ways.route.as_ref().map(|route| route.iter().map(|key| hex(key)).collect::<Vec<_>>()),

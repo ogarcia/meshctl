@@ -98,6 +98,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    // Its repeaters and sensors read their sensors now and then, and send
+    // what moved, as subscribed.
+    tokio::spawn(nodes::read_sensors(Arc::clone(&radio), events.clone()));
     let serve = {
         let (radio, events) = (Arc::clone(&radio), events.clone());
         move |stream| link::serve(stream, Arc::clone(&radio), events.clone())

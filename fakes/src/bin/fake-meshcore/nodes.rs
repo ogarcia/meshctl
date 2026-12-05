@@ -195,6 +195,182 @@ pub fn node_series(clock: u32, seconds: u32) -> Vec<u8> {
     data
 }
 
+/// How often a repeater or a sensor reads its sensors, and sends what moved
+/// further than asked to the radio, if subscribed: firmware's
+/// `SENSOR_READ_INTERVAL_SECS`.
+pub const SENSOR_READ: Duration = Duration::from_secs(60);
+
+/// The longest a subscription lasts: firmware's `TELEM_SUBSCRIBE_MAX_SECS`.
+const SUBSCRIBE_MAX: u16 = 3600;
+
+/// A subscription to a repeater's or a sensor's telemetry, as firmware 1.19
+/// takes it: a tag, how long, a byte kept, and how many bytes of readings
+/// watched follow, in LPP. Taken for an hour at most, and only with a region
+/// to send it in, its first that is not the wildcard; answered with how
+/// long, two bytes kept and the region's name, or with none at all.
+pub fn subscribe(node: &mut Contact, asked: &[u8], clock: u32) -> Vec<u8> {
+    let region = node
+        .ways
+        .regions
+        .split(',')
+        .map(str::trim)
+        .find(|r| !r.is_empty() && *r != "*")
+        .map(str::to_owned);
+    let (Some(tag), Some(seconds), Some(&len)) = (
+        asked.get(..4).and_then(|t| <[u8; 4]>::try_from(t).ok()),
+        asked.get(4..6).map(|s| u16::from_le_bytes([s[0], s[1]])),
+        asked.get(7),
+    ) else {
+        return vec![0; 4];
+    };
+    let watched = asked
+        .get(8..8 + usize::from(len))
+        .map(watched_of)
+        .unwrap_or_default();
+    let Some(region) = region.filter(|_| (3..=14).contains(&len) && !watched.is_empty()) else {
+        meshctl_fakes::say!(
+            "{:?} takes no subscription: no region, or nothing watched",
+            node.name
+        );
+        return vec![0; 4];
+    };
+    let seconds = seconds.min(SUBSCRIBE_MAX);
+    meshctl_fakes::say!(
+        "{:?} sends its telemetry for {seconds} s, in {region}",
+        node.name
+    );
+    node.ways.subscription = Some(crate::radio::Subscription {
+        tag,
+        until: clock + u32::from(seconds),
+        watched,
+        sent: None,
+    });
+    let mut said = seconds.to_le_bytes().to_vec();
+    said.extend([0, 0]);
+    said.extend(region.as_bytes());
+    said
+}
+
+/// The readings watched, in LPP: each its channel, its type and how far, up
+/// to one of a type not known.
+fn watched_of(data: &[u8]) -> Vec<(u8, u8, f64)> {
+    let mut watched = Vec::new();
+    let mut at = 0;
+    while let (Some(&channel), Some(&kind)) = (data.get(at), data.get(at + 1)) {
+        // Its size and its divisor: a voltage, a temperature, a humidity, a
+        // pressure.
+        let (size, divisor) = match kind {
+            116 => (2, 100.0),
+            103 | 115 => (2, 10.0),
+            104 => (1, 2.0),
+            _ => break,
+        };
+        let Some(bytes) = data.get(at + 2..at + 2 + size) else {
+            break;
+        };
+        let raw = bytes.iter().fold(0u32, |v, b| v << 8 | u32::from(*b));
+        watched.push((channel, kind, f64::from(raw) / divisor));
+        at += 2 + size;
+    }
+    watched
+}
+
+/// What a repeater's or a sensor's own sensors read now, by its clock: its
+/// battery's voltage and its temperature, moving slowly up and down, each
+/// node its own way.
+fn sensed(clock: u32, node: &Contact) -> (f64, f64) {
+    let shift = f64::from(node.key[0]) * 97.0;
+    let t = f64::from(clock) + shift;
+    let volts = 4.0 + 0.12 * (t / 900.0).sin();
+    let degrees = 20.0 + 4.0 * (t / 1_500.0).sin();
+    (volts, degrees)
+}
+
+/// What each subscribed repeater or sensor sends now, as it reads its
+/// sensors: to the radio, if any reading watched moved further than asked
+/// since it last sent, as the firmware compares; the first time, always.
+/// Each, the packet as heard and the frame the radio gives its client:
+/// the tag, its clock, and all its sensors read. Those run out are
+/// forgotten.
+pub fn sensed_pushes(radio: &mut Radio) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let clock = radio.clock();
+    let mut pushes = Vec::new();
+    for node in &mut radio.contacts {
+        if node
+            .ways
+            .subscription
+            .as_ref()
+            .is_some_and(|s| clock > s.until)
+        {
+            node.ways.subscription = None;
+        }
+        let (volts, degrees) = sensed(clock, node);
+        let Some(subscription) = node.ways.subscription.as_mut() else {
+            continue;
+        };
+        if !node.ways.answers {
+            continue;
+        }
+        let now: Vec<f64> = subscription
+            .watched
+            .iter()
+            .map(|(channel, kind, _)| match (channel, kind) {
+                (1, 116) => volts,
+                (1, 103) => degrees,
+                _ => 0.0,
+            })
+            .collect();
+        let moved = subscription.sent.as_ref().is_none_or(|sent| {
+            subscription
+                .watched
+                .iter()
+                .zip(sent.iter().zip(&now))
+                .any(|((_, _, far), (was, is))| (is - was).abs() > *far)
+        });
+        if !moved {
+            continue;
+        }
+        subscription.sent = Some(now);
+        let tag = subscription.tag;
+        // Hundredths of a volt and tenths of a degree: well within range.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let (hundredths, tenths) = (
+            (volts * 100.0).round() as u16,
+            (degrees * 10.0).round() as i16,
+        );
+        let mut lpp = vec![1, 116];
+        lpp.extend(hundredths.to_be_bytes());
+        lpp.extend([1, 103]);
+        lpp.extend(tenths.to_be_bytes());
+        let mut push = vec![0x8c, 0];
+        push.extend(tag);
+        push.extend(clock.to_le_bytes());
+        push.extend(&lpp);
+        let heard =
+            crate::frames::heard_from(node, crate::frames::PAYLOAD_RESPONSE, &tag, 8 + lpp.len());
+        pushes.push((heard, push));
+    }
+    pushes
+}
+
+/// Reads every repeater's and sensor's sensors, now and then, and sends
+/// what moved to the radio's client, as subscribed: for as long as it runs.
+pub async fn read_sensors(
+    radio: std::sync::Arc<std::sync::Mutex<Radio>>,
+    events: broadcast::Sender<Event>,
+) {
+    let mut every = tokio::time::interval(SENSOR_READ);
+    every.tick().await;
+    loop {
+        every.tick().await;
+        let pushes = sensed_pushes(&mut radio.lock().unwrap_or_else(|e| e.into_inner()));
+        for (heard, push) in pushes {
+            let _ = events.send(Event::Push(heard));
+            let _ = events.send(Event::Push(push));
+        }
+    }
+}
+
 /// The nodes a repeater or a room hears straight: the radio's other
 /// contacts but itself, each by the first four bytes of its key, the
 /// strongest first.

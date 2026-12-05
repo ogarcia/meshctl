@@ -162,8 +162,9 @@ pub fn answer(
         // SEND_LOGIN: a key, then a password. A room takes its admin's and
         // its guests' passwords, and lets in to read any other unless strict,
         // when it says nothing; then sends the posts the radio does not
-        // have. A repeater or a sensor takes its admin's, and its guests' (by
-        // default none) as a guest's. Any other node answers no; one that
+        // have. A repeater or a sensor takes its admin's, its read-only one
+        // (by default none) to read, and its guests' (by default none) as a
+        // guest's. Any other node answers no; one that
         // does not answer, nothing.
         0x1a => {
             let Some(key) = key_in(data) else {
@@ -192,6 +193,11 @@ pub fn answer(
                 Some(3)
             } else if room && !ways.guest_password.is_empty() && password == ways.guest_password {
                 Some(2)
+            } else if repeater
+                && !ways.read_only_password.is_empty()
+                && password == ways.read_only_password
+            {
+                Some(1)
             } else if (room && !ways.strict) || (repeater && password == ways.guest_password) {
                 Some(0)
             } else if room || repeater {
@@ -379,6 +385,25 @@ pub fn answer(
                         list.push(0);
                     }
                     Some(list)
+                }
+                // A subscription to its telemetry, from firmware 1.19: a
+                // repeater's or a sensor's, logged in to read at least; a
+                // guest's, nothing.
+                (Some(acl), 0x08) if acl & 3 >= 1 && matches!(to.kind, 2 | 4) => {
+                    let clock = radio.clock();
+                    let asked = data.get(33..).unwrap_or_default();
+                    radio
+                        .keyed(&key)
+                        .map(|node| crate::nodes::subscribe(node, asked, clock))
+                }
+                (Some(acl), 0x09) if acl & 3 >= 1 && matches!(to.kind, 2 | 4) => {
+                    if let Some(node) = radio.keyed(&key) {
+                        node.ways.subscription = None;
+                    }
+                    // Nothing to say, and two bytes of chance.
+                    let mut said = vec![0; 8];
+                    said.extend(u16::try_from(random(0xffff)).unwrap_or(0).to_le_bytes());
+                    Some(said)
                 }
                 _ => None,
             };
@@ -1074,6 +1099,68 @@ mod as_the_firmware {
         assert!(radio.lock().unwrap().queued.is_empty());
         assert!(meshctl_fakes::power_on());
         assert!(meshctl_fakes::powered());
+    }
+
+    #[tokio::test]
+    async fn a_repeater_sends_its_telemetry_to_one_let_in_to_read() {
+        let (radio, events) = radio();
+        let key = [0x52; 32];
+        answer(&add_contact(key), &radio, &events);
+        {
+            let mut radio = radio.lock().unwrap();
+            let repeater = radio.keyed(&key).unwrap();
+            repeater.kind = 2;
+            repeater.ways = Ways::of_kind(2);
+            repeater.ways.read_only_password = "leer".into();
+        }
+        let subscribe = || {
+            let mut frame = vec![0x32];
+            frame.extend(key);
+            frame.push(0x08);
+            frame.extend([9, 8, 7, 0x86]);
+            frame.extend(7200u16.to_le_bytes());
+            // Its voltage, by a tenth of a volt.
+            frame.extend([0, 4, 1, 116, 0, 10]);
+            frame
+        };
+        let subscribed = |radio: &Mutex<Radio>| {
+            radio
+                .lock()
+                .unwrap()
+                .keyed(&key)
+                .unwrap()
+                .ways
+                .subscription
+                .clone()
+        };
+        // A guest, with its guests' password, none: nothing taken.
+        let login = |password: &str| [&[0x1a][..], &key, password.as_bytes()].concat();
+        answer(&login(""), &radio, &events);
+        answer(&subscribe(), &radio, &events);
+        assert_eq!(subscribed(&radio), None);
+        // In to read: taken, for an hour at most, by its clock.
+        answer(&login("leer"), &radio, &events);
+        answer(&subscribe(), &radio, &events);
+        let clock = radio.lock().unwrap().clock();
+        let taken = subscribed(&radio).unwrap();
+        assert_eq!(taken.tag, [9, 8, 7, 0x86]);
+        assert!(taken.until <= clock + 3600 && taken.until + 5 >= clock + 3600);
+        assert_eq!(taken.watched, vec![(1, 116, 0.1)]);
+        // Read: sent the first time, by its tag; then not, as nothing moved
+        // that far meanwhile.
+        let pushes = crate::nodes::sensed_pushes(&mut radio.lock().unwrap());
+        assert_eq!(pushes.len(), 1);
+        assert_eq!(pushes[0].1[..6], [0x8c, 0, 9, 8, 7, 0x86]);
+        assert_eq!(pushes[0].1[10..12], [1, 116]);
+        assert!(crate::nodes::sensed_pushes(&mut radio.lock().unwrap()).is_empty());
+        // Asked to stop: forgotten.
+        let stop = [&[0x32][..], &key, &[0x09]].concat();
+        answer(&stop, &radio, &events);
+        assert_eq!(subscribed(&radio), None);
+        // With no region to send it in, it takes none.
+        radio.lock().unwrap().keyed(&key).unwrap().ways.regions = "*".into();
+        answer(&subscribe(), &radio, &events);
+        assert_eq!(subscribed(&radio), None);
     }
 
     #[test]

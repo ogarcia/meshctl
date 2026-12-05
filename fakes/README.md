@@ -592,9 +592,15 @@ few.
   a **room** takes its `admin_password` and its
   `guest_password` (to write), lets in to read with any other unless
   `strict`, and after a login sends the posts the radio does not have; a
-  **repeater** or a **sensor** takes its `admin_password`, and its
-  `guest_password` (none, by default) as a guest's, and logged in as its
-  admin, its console answers. `answers` off, it does none of it; `missing`,
+  **repeater** or a **sensor** takes its `admin_password`, its
+  `read_only_password` (none, by default) to read, as firmware 1.19 has, and
+  its `guest_password` (none, by default) as a guest's, and logged in as its
+  admin, its console answers. Logged in to read at least, it takes a
+  subscription to its telemetry, as 1.19 does, for an hour at most and only
+  with a region to send it in, its first in `regions` that is not `*`; then
+  it reads its sensors once a minute, its voltage and temperature moving
+  slowly up and down, and sends them each time one watched moves further
+  than asked, and the first time. `answers` off, it does none of it; `missing`,
   it is listed but not found to log in to, as behind a splitter. Its
   `route`, the keys of the repeaters a path discovery to it finds, in
   order, and back the other way round; none, through a repeater it keeps
