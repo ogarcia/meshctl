@@ -491,9 +491,16 @@ firmware says, "reboot to apply"); its radio's, `get` and `set` `radio` (`freq,b
 `freq` (only `get`), `tx`, `af`, `dutycycle`, `rxdelay`, `txdelay`,
 `direct.txdelay`, `cad`, `int.thresh`, `agc.reset.interval`, `multi.acks`,
 `path.hash.mode` and `radio.rxgain`; its GPS's, `gps`, `gps on`, `gps
-off`, `gps fix` and `gps period`; and `reboot`, `poweroff` and `shutdown`.
-A line tagged `xx|` has its answer tagged so too; any other, "Unknown
-command", as `clock`, which only repeaters and rooms know.
+off`, `gps fix`, `gps period`, `gps once`, `gps firstfix`, `gps sync`, `gps
+fix_stats` and `gps diag` (its figures made up); a Heltec V4's own, `get`
+and `set` `radio.fem.rxgain`, and `adc.multiplier`; its screen's, `get` and
+`set` `ui.*` (`show_clock`, `auto_off_delay`, `backlight_delay`,
+`backlight_on_keys`, `backlight_on_msgs`, `auto_off_blank`,
+`auto_off_keep_msgs`, `max_partial`, `nd_name`, `gps_action`); and
+`reboot`, `poweroff` and `shutdown`. A line tagged `xx|` has its answer
+tagged so too; any other, "Unknown command", as a V4 built so answers
+`gps guard`, `gps fence`, `gps ref` and `buzzer`, and as `clock`, which
+only repeaters and rooms know.
 
 It starts as a radio from the factory, with Public as its only channel, and
 keeping no contacts, as its file gives none: `lab` brings six channels and a

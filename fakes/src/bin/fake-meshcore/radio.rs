@@ -219,7 +219,20 @@ pub struct Radio {
     pub direct_tx_delay: f32,
     pub tz_offset: f32,
     pub gps_period: u32,
+    /// How long its GPS looks for a first fix, in seconds: 0, no limit.
+    pub gps_first_fix: u32,
+    /// How many fixes its GPS got in a row, as it was on.
+    pub gps_fixes: u32,
+    /// Whether its LoRa FEM amplifies what it hears, as a Heltec V4 can.
+    pub fem_rx_gain: bool,
+    /// What its battery reading is multiplied by.
+    pub adc_multiplier: f32,
+    /// Its screen's settings.
+    pub ui: crate::console::Ui,
 }
+
+/// A Heltec V4's ADC multiplier, as its board has it by default.
+pub const ADC_MULTIPLIER: f32 = 5.42;
 
 /// The Public channel's key, as the firmware has it (`PUBLIC_GROUP_PSK`,
 /// `izOH6cXN6mrJ5e26oRXNcg==`).
@@ -518,6 +531,11 @@ impl Radio {
             direct_tx_delay: 0.0,
             tz_offset: 0.0,
             gps_period: 0,
+            gps_first_fix: 3_600,
+            gps_fixes: 0,
+            fem_rx_gain: true,
+            adc_multiplier: ADC_MULTIPLIER,
+            ui: crate::console::Ui::default(),
         }
     }
 

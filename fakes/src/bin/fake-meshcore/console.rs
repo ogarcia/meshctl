@@ -22,9 +22,184 @@ pub fn answer(radio: &mut Radio, line: &str) -> String {
     };
     let said = radio_prefs(radio, command)
         .or_else(|| gps(radio, command))
+        .or_else(|| board(radio, command))
         .or_else(|| own(radio, command))
+        .or_else(|| ui(&mut radio.ui, command))
         .unwrap_or_else(|| "Unknown command".to_owned());
     format!("{prefix}{said}")
+}
+
+/// Its screen's settings, as a companion built with a display keeps them
+/// (`ui.*`), with a Heltec V4's defaults.
+#[derive(Debug, Clone)]
+pub struct Ui {
+    pub show_clock: i64,
+    pub auto_off_delay: i64,
+    pub backlight_delay: i64,
+    pub backlight_on_keys: i64,
+    pub backlight_on_msgs: i64,
+    pub auto_off_blank: i64,
+    pub auto_off_keep_msgs: i64,
+    pub max_partial: i64,
+    pub nd_name: i64,
+    pub gps_once: bool,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Self {
+            show_clock: 0,
+            auto_off_delay: 15,
+            backlight_delay: 5,
+            backlight_on_keys: 1,
+            backlight_on_msgs: 0,
+            auto_off_blank: 0,
+            auto_off_keep_msgs: 1,
+            max_partial: 0,
+            nd_name: 1,
+            gps_once: false,
+        }
+    }
+}
+
+/// A count of seconds as the firmware's `formatDuration` writes it: one
+/// unit, rounded down.
+fn duration(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m", seconds / 60),
+        _ => format!("{}h", seconds / 3600),
+    }
+}
+
+/// A duration as the firmware's `parseDuration` reads it: `<n>[s|m|h|d]`,
+/// seconds by default, nothing after it.
+fn parse_duration(text: &str) -> Option<u64> {
+    let digits = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    let value: u64 = if digits == 0 {
+        0
+    } else {
+        text[..digits].parse().ok()?
+    };
+    let (mult, rest) = match &text[digits..] {
+        "" => (1, ""),
+        rest => match rest.as_bytes()[0] {
+            b's' => (1, &rest[1..]),
+            b'm' => (60, &rest[1..]),
+            b'h' => (3600, &rest[1..]),
+            b'd' => (86_400, &rest[1..]),
+            _ => return None,
+        },
+    };
+    (!text.is_empty() && rest.is_empty()).then(|| value * mult)
+}
+
+/// The Heltec V4's own lines (HeltecV4Board::handleCommand), its FEM's RX
+/// gain, and the companion's ADC multiplier, which its board takes.
+fn board(radio: &mut Radio, command: &str) -> Option<String> {
+    let said = match command {
+        "get radio.fem.rxgain" => format!("> {}", if radio.fem_rx_gain { "on" } else { "off" }),
+        "get adc.multiplier" => format!("> {:.3}", radio.adc_multiplier),
+        _ => {
+            if let Some(state) = command.strip_prefix("set radio.fem.rxgain ") {
+                return Some(if state.starts_with("on") {
+                    radio.fem_rx_gain = true;
+                    "OK - LoRa FEM RX gain on".to_owned()
+                } else if state.starts_with("off") {
+                    radio.fem_rx_gain = false;
+                    "OK - LoRa FEM RX gain off".to_owned()
+                } else {
+                    "Error: state must be on or off".to_owned()
+                });
+            }
+            if let Some(given) = command.strip_prefix("set adc.multiplier ") {
+                let mult = atof(given);
+                return Some(if !(0.0..=10.0).contains(&mult) {
+                    "Error, must be from 0 to 10".to_owned()
+                } else if mult == 0.0 {
+                    radio.adc_multiplier = crate::radio::ADC_MULTIPLIER;
+                    "OK - using default board multiplier".to_owned()
+                } else {
+                    radio.adc_multiplier = mult;
+                    format!("OK - multiplier set to {mult:.3}")
+                });
+            }
+            return None;
+        }
+    };
+    Some(said)
+}
+
+/// Its screen's lines, as the companion answers them, built with a display.
+fn ui(ui: &mut Ui, command: &str) -> Option<String> {
+    // The firmware compares only so many bytes: what comes after the name,
+    // spaces and all, is the value, read by `atoi`.
+    let set = |name: &str| {
+        command
+            .strip_prefix("set ui.")
+            .and_then(|r| r.strip_prefix(name))
+    };
+    let get = |name: &str| {
+        command
+            .strip_prefix("get ui.")
+            .is_some_and(|r| r.starts_with(name))
+    };
+    let backlight = |delay: i64| match delay {
+        0.. => format!("{delay} seconds"),
+        -1 => "always on (-1)".to_owned(),
+        _ => "disabled (<-1)".to_owned(),
+    };
+    let fields: [(&str, &mut i64); 8] = [
+        ("show_clock", &mut ui.show_clock),
+        ("backlight_on_keys", &mut ui.backlight_on_keys),
+        ("backlight_on_msgs", &mut ui.backlight_on_msgs),
+        ("auto_off_blank", &mut ui.auto_off_blank),
+        ("auto_off_keep_msgs", &mut ui.auto_off_keep_msgs),
+        ("max_partial", &mut ui.max_partial),
+        ("nd_name", &mut ui.nd_name),
+        ("auto_off_delay", &mut ui.auto_off_delay),
+    ];
+    for (name, value) in fields {
+        let delay = name == "auto_off_delay";
+        if let Some(given) = set(name) {
+            *value = atoi(given);
+            return Some(match name {
+                "auto_off_delay" => format!("> now {value} seconds"),
+                "max_partial" => format!("> now {value} (applied at next screen wakeup)"),
+                "nd_name" => format!("> ui.nd_name is now {value}"),
+                _ => format!("> now {value}"),
+            });
+        }
+        if get(name) {
+            return Some(if delay {
+                format!("> {value} seconds")
+            } else {
+                format!("> {value}")
+            });
+        }
+    }
+    if let Some(given) = set("backlight_delay") {
+        ui.backlight_delay = atoi(given);
+        return Some(format!("> now {}", backlight(ui.backlight_delay)));
+    }
+    if get("backlight_delay") {
+        return Some(format!("> {}", backlight(ui.backlight_delay)));
+    }
+    if let Some(given) = set("gps_action") {
+        let given = given.trim_start_matches(' ');
+        ui.gps_once =
+            given.starts_with("once") || given.starts_with("trigger") || given.starts_with('1');
+    } else if !get("gps_action") {
+        return None;
+    }
+    let action = if ui.gps_once { "once" } else { "toggle" };
+    Some(if command.starts_with("set") {
+        format!("> now {action}")
+    } else {
+        format!("> {action}")
+    })
 }
 
 /// A float as the firmware's `StrHelper::ftoa` writes it: seven decimals,
@@ -303,6 +478,46 @@ fn gps(radio: &mut Radio, command: &str) -> Option<String> {
         "gps fix" => "> No fix".to_owned(),
         "gps period" if radio.gps_period == 0 => "> 0 (continuous)".to_owned(),
         "gps period" => format!("> {}", radio.gps_period),
+        "gps firstfix" if radio.gps_first_fix == 0 => "> 0 (no limit)".to_owned(),
+        "gps firstfix" => format!("> {}", radio.gps_first_fix),
+        // Its first fix 32 seconds after it was turned on, every fix since.
+        "gps fix_stats" if radio.gps_fixes == 0 => "> ttf:-/- ok:0 miss:0".to_owned(),
+        "gps fix_stats" => format!("> ttf:{0}/{0} ok:{1} miss:0", duration(32), radio.gps_fixes),
+        "gps diag" if radio.told.is_some() => format!(
+            "> req:1 en:1 ub:{} ua:12 ok:{} bad:0 na:12 sat:9 fix:1 fa:850 bc:1 sc:0 fm:3",
+            radio.gps_fixes * 412,
+            radio.gps_fixes * 6
+        ),
+        "gps diag" => {
+            "> req:0 en:0 ub:0 ua:never ok:0 bad:0 na:never sat:0 fix:0 fa:never bc:0 sc:0 fm:0"
+                .to_owned()
+        }
+        _ if command.starts_with("gps once") => {
+            let state = if radio.told.is_some() {
+                "gps already on"
+            } else {
+                gps_on(radio, true);
+                "turning on and acquiring"
+            };
+            format!("OK - {state}")
+        }
+        _ if command.starts_with("gps sync") => "OK".to_owned(),
+        // Its period set turns it on, as the firmware does.
+        _ if command.starts_with("gps period ") => match parse_duration(&command[11..]) {
+            Some(seconds) => {
+                radio.gps_period = u32::try_from(seconds).unwrap_or(u32::MAX);
+                gps_on(radio, true);
+                "OK".to_owned()
+            }
+            None => "Error, invalid gps period".to_owned(),
+        },
+        _ if command.starts_with("gps firstfix ") => match parse_duration(&command[13..]) {
+            Some(seconds) if seconds <= 86_400 => {
+                radio.gps_first_fix = u32::try_from(seconds).unwrap_or(0);
+                "OK".to_owned()
+            }
+            _ => "Error, invalid first fix timeout".to_owned(),
+        },
         _ if command.starts_with("gps on") => {
             gps_on(radio, true);
             "OK".to_owned()
@@ -324,6 +539,7 @@ pub fn gps_on(radio: &mut Radio, on: bool) {
             radio.told = Some((radio.lat, radio.lon));
             (radio.lat, radio.lon) = GPS_AT;
         }
+        radio.gps_fixes = radio.gps_fixes.max(1);
         meshctl_fakes::say!("GPS on: at {}, {}", radio.lat, radio.lon);
     } else {
         if let Some(told) = radio.told.take() {
@@ -451,5 +667,86 @@ mod tests {
         assert_eq!(answer(&mut radio, "gps"), "> off, continuous");
         assert_eq!(answer(&mut radio, "gps on"), "OK");
         assert!(answer(&mut radio, "gps fix").starts_with("> Fix (9 sat): 43.385833"));
+    }
+
+    #[test]
+    fn the_rest_of_a_heltec_v4_companions_lines_are_known() {
+        let mut radio = Radio::new();
+        // Its GPS's: once, first fix, sync, stats and diagnostics.
+        assert_eq!(answer(&mut radio, "gps fix_stats"), "> ttf:-/- ok:0 miss:0");
+        assert!(answer(&mut radio, "gps diag").starts_with("> req:0 en:0"));
+        assert_eq!(
+            answer(&mut radio, "gps once"),
+            "OK - turning on and acquiring"
+        );
+        assert_eq!(answer(&mut radio, "gps once -s"), "OK - gps already on");
+        assert_eq!(
+            answer(&mut radio, "gps fix_stats"),
+            "> ttf:32s/32s ok:1 miss:0"
+        );
+        assert_eq!(answer(&mut radio, "gps firstfix"), "> 3600");
+        assert_eq!(answer(&mut radio, "gps firstfix 2m"), "OK");
+        assert_eq!(answer(&mut radio, "gps firstfix"), "> 120");
+        assert_eq!(
+            answer(&mut radio, "gps firstfix 2x"),
+            "Error, invalid first fix timeout"
+        );
+        assert_eq!(
+            answer(&mut radio, "gps firstfix 2d"),
+            "Error, invalid first fix timeout"
+        );
+        assert_eq!(answer(&mut radio, "gps sync"), "OK");
+        assert_eq!(answer(&mut radio, "gps period 5m"), "OK");
+        assert_eq!(answer(&mut radio, "gps period"), "> 300");
+        assert_eq!(
+            answer(&mut radio, "gps period x"),
+            "Error, invalid gps period"
+        );
+        // Its board's, and the ADC multiplier.
+        assert_eq!(answer(&mut radio, "get radio.fem.rxgain"), "> on");
+        assert_eq!(
+            answer(&mut radio, "set radio.fem.rxgain off"),
+            "OK - LoRa FEM RX gain off"
+        );
+        assert_eq!(
+            answer(&mut radio, "set radio.fem.rxgain x"),
+            "Error: state must be on or off"
+        );
+        assert_eq!(answer(&mut radio, "get adc.multiplier"), "> 5.420");
+        assert_eq!(
+            answer(&mut radio, "set adc.multiplier 5.5"),
+            "OK - multiplier set to 5.500"
+        );
+        assert_eq!(
+            answer(&mut radio, "set adc.multiplier 11"),
+            "Error, must be from 0 to 10"
+        );
+        assert_eq!(
+            answer(&mut radio, "set adc.multiplier 0"),
+            "OK - using default board multiplier"
+        );
+        // Its screen's.
+        assert_eq!(answer(&mut radio, "get ui.auto_off_delay"), "> 15 seconds");
+        assert_eq!(
+            answer(&mut radio, "set ui.auto_off_delay 30"),
+            "> now 30 seconds"
+        );
+        assert_eq!(
+            answer(&mut radio, "set ui.backlight_delay -1"),
+            "> now always on (-1)"
+        );
+        assert_eq!(
+            answer(&mut radio, "get ui.backlight_delay"),
+            "> always on (-1)"
+        );
+        assert_eq!(
+            answer(&mut radio, "set ui.nd_name 0"),
+            "> ui.nd_name is now 0"
+        );
+        assert_eq!(answer(&mut radio, "get ui.gps_action"), "> toggle");
+        assert_eq!(answer(&mut radio, "set ui.gps_action once"), "> now once");
+        // Not built in a V4, as in the firmware.
+        assert_eq!(answer(&mut radio, "gps guard"), "Unknown command");
+        assert_eq!(answer(&mut radio, "get buzzer"), "Unknown command");
     }
 }
