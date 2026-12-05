@@ -696,20 +696,26 @@ impl Radio {
         }
     }
 
-    /// What its nodes last told, as the 2.8 firmware replays it after a
-    /// client's configuration (PhoneAPI.cpp, `makeReplay…Packet`): where
-    /// each is, then its device's telemetry, its environment's, and its
-    /// status, each a packet from it to everyone, heard when it was last,
-    /// with an id that stays the same as long as what it says does.
-    fn replayed(&self) -> Vec<MeshPacket> {
-        let hop_limit = match self
+    /// The hops what it sends may take, as its LoRa settings say; three, the
+    /// firmware's default, if they say none.
+    pub fn hop_limit(&self) -> u32 {
+        match self
             .configs
             .get("lora")
             .and_then(|c| c.payload_variant.as_ref())
         {
             Some(config::PayloadVariant::Lora(lora)) if lora.hop_limit > 0 => lora.hop_limit,
             _ => 3,
-        };
+        }
+    }
+
+    /// What its nodes last told, as the 2.8 firmware replays it after a
+    /// client's configuration (PhoneAPI.cpp, `makeReplay…Packet`): where
+    /// each is, then its device's telemetry, its environment's, and its
+    /// status, each a packet from it to everyone, heard when it was last,
+    /// with an id that stays the same as long as what it says does.
+    fn replayed(&self) -> Vec<MeshPacket> {
+        let hop_limit = self.hop_limit();
         let heard = |peer: &Peer, kind: u32, port: pb::PortNum, payload: Vec<u8>| {
             let info = &peer.info;
             let (hop_start, hop_limit) = match info.hops_away {

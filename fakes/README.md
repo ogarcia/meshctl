@@ -99,7 +99,10 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   radio's own commands (`crowd 60`, in the tables below), or a command:
   `say #1 as HOP1 hello` (a node says something; a conversation is
   `#slot`, `#channel` or `@node`; on a MeshCore channel, `as` takes any
-  name; `at=-3d` before what is said, heard so long ago; on MeshCore,
+  name; on Meshtastic, `as me` has it typed on the radio itself (sent from
+  it, its clients given a copy, as the firmware does), and `as !1234abcd`
+  or `@!1234abcd`, a node it does not know, heard for the first time a hop
+  away with no name; `at=-3d` before what is said, heard so long ago; on MeshCore,
   `via=REP1,REP2`, the repeaters it is heard passing through), `reply #1 as HOP1 I read you` and `react #1 👍 as HOP1` (to the
   last message there); `node` for
   the nodes it sees: `node Ana* answers=always` (only the fields given, as
@@ -184,7 +187,9 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   clients send, each with what became of it (`sent`, `delivered`,
   `failed`). `POST /chats/{chat}/messages` has a node say something there,
   heard by the radio as it would be: on a channel, whoever is given (on
-  MeshCore, a contact or any name); directly, the node; a reply or a
+  MeshCore, a contact or any name; on Meshtastic, `me` for the radio
+  itself, or a node it does not know); directly, the node, or on
+  Meshtastic the radio (`me`) to it; a reply or a
   reaction to a message, by its id. `DELETE /chats/{chat}` forgets one.
   Kept while it runs, and gone with it, as all it is not set to.
 - **`/radio`** is how it is besides what it is set to: its clients, how

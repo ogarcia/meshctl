@@ -453,17 +453,21 @@ impl Fake for Api {
                 ));
             }
             (Some(Named::Node(id)), from) => {
-                if from.is_some_and(|from| from != id) {
+                if from.is_some_and(|from| from != id && !own(from)) {
                     return Err(Refusal::Invalid(format!(
-                        "from: in a direct conversation, {id} says it"
+                        "from: in a direct conversation, {id} or the radio (`me`) says it"
                     )));
                 }
-                id.to_owned()
+                from.filter(|from| own(from)).unwrap_or(id).to_owned()
             }
             (None, _) => return Err(Refusal::NotFound(format!("no conversation {chat}"))),
         };
-        let from = crate::nodes::number(&from)
-            .ok_or_else(|| Refusal::NotFound(format!("no node {from}")))?;
+        let from = if from == "me" {
+            me()
+        } else {
+            crate::nodes::number(&from)
+                .ok_or_else(|| Refusal::NotFound(format!("no node {from}")))?
+        };
         let said = crate::talk::Said {
             from,
             text: &saying.text,
@@ -556,4 +560,9 @@ fn title(radio: &Radio, chat: &str) -> String {
             .unwrap_or_else(|| id.to_owned()),
         None => chat.to_owned(),
     }
+}
+
+/// Whether who says something is the radio itself: `me`, or its own id.
+fn own(from: &str) -> bool {
+    from == "me" || crate::nodes::number(from) == Some(me())
 }

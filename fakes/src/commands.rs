@@ -32,10 +32,13 @@ const COMMANDS: &[Command] = &[
         name: "say",
         usage: "say <chat> [as <node>] [at=-3d] [via=<repeaters>] <text>",
         what: "a node says something in a conversation: #slot, #channel or @node; on a channel, as \
-               who (on MeshCore, any name); at=, heard so long ago; via=, on MeshCore, the \
-               repeaters it passes",
+               who (on MeshCore, any name); on Meshtastic, as me, typed on the radio itself, or \
+               as the id of a node it does not know, heard for the first time; at=, heard so \
+               long ago; via=, on MeshCore, the repeaters it passes",
         examples: &[
             "say #1 as OSCR hello, everyone",
+            "say #1 as me typed on the radio",
+            "say #1 as !1234abcd first time heard",
             "say @OSCR do you read me?",
             "say #1 as OSCR at=-3d from three days ago",
             "say #1 as Pepe via=REP1,REP2 hello",
@@ -455,8 +458,11 @@ pub fn chat_of(fake: &dyn Fake, word: &str) -> Result<String, String> {
             .ok_or_else(|| format!("no channel {channel}"));
     }
     if let Some(node) = word.strip_prefix('@') {
-        let node = one(fake, node)?;
-        return Ok(format!("node-{}", node["id"].as_str().unwrap_or_default()));
+        let id = match one(fake, node) {
+            Ok(node) => node["id"].as_str().unwrap_or_default().to_owned(),
+            Err(wrong) => unknown(fake, node).ok_or(wrong)?,
+        };
+        return Ok(format!("node-{id}"));
     }
     if word.starts_with("channel-") || word.starts_with("node-") {
         return Ok(word.to_owned());
@@ -471,6 +477,11 @@ pub fn chat_of(fake: &dyn Fake, word: &str) -> Result<String, String> {
 fn who(fake: &dyn Fake, word: &str, saying: &mut Saying) -> Result<(), String> {
     match one(fake, word) {
         Ok(node) => saying.from = node["id"].as_str().map(str::to_owned),
+        // On Meshtastic, the radio itself, as typed on it.
+        Err(_) if word == "me" && meshtastic(fake) => saying.from = Some("me".into()),
+        // A Meshtastic node's id the radio does not know: heard for the
+        // first time.
+        Err(_) if unknown(fake, word).is_some() => saying.from = unknown(fake, word),
         // Not a node: a name, which only a MeshCore channel takes.
         Err(_) if !meshtastic(fake) => saying.name = Some(word.to_owned()),
         Err(wrong) => return Err(wrong),
@@ -482,6 +493,14 @@ fn refused(refusal: Refusal) -> String {
     match refusal {
         Refusal::NotFound(what) | Refusal::Invalid(what) => what,
     }
+}
+
+/// A Meshtastic node's id, `!1234abcd`, of one the radio does not know: it
+/// may be heard all the same, for the first time.
+fn unknown(fake: &dyn Fake, word: &str) -> Option<String> {
+    let hex = word.strip_prefix('!')?;
+    (meshtastic(fake) && hex.len() == 8 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| format!("!{}", hex.to_ascii_lowercase()))
 }
 
 /// Whether the radio is a Meshtastic one, as its file says.

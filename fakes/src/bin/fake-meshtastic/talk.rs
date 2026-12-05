@@ -61,23 +61,37 @@ pub fn say(
             (BROADCAST, slot)
         }
         Named::Node(id) => {
-            if crate::nodes::number(id) != Some(said.from) {
+            let node = crate::nodes::number(id);
+            if said.from == me() {
+                let to = node.ok_or_else(|| Refusal::NotFound(format!("no node {id}")))?;
+                (to, 0)
+            } else if node != Some(said.from) {
                 return Err(Refusal::Invalid(format!(
-                    "from: in a direct conversation, {id} says it"
+                    "from: in a direct conversation, {id} or the radio says it"
                 )));
+            } else {
+                (me(), 0)
             }
-            (me(), 0)
         }
     };
-    let peer = radio
-        .peer(said.from)
-        .ok_or_else(|| Refusal::NotFound(format!("no node !{:08x} the radio sees", said.from)))?;
+    if said.from == me() {
+        return Ok(typed(radio, events, chat, said, to, slot, text));
+    }
+    // One the radio does not know yet is heard for the first time, as
+    // from a node new to the mesh: a hop away, with no name, which it
+    // learns as the firmware does from what it hears.
+    if said.from == BROADCAST || said.from == 0 {
+        return Err(Refusal::Invalid(format!(
+            "from: !{:08x} is no other node",
+            said.from
+        )));
+    }
+    let peer = radio.peer(said.from);
     let name = peer
-        .info
-        .user
-        .as_ref()
+        .and_then(|peer| peer.info.user.as_ref())
         .map_or_else(|| format!("!{:08x}", said.from), |u| u.long_name.clone());
-    let hops = peer.info.hops_away.unwrap_or(0).min(7);
+    let hops = peer.map_or(1, |peer| peer.info.hops_away.unwrap_or(0).min(7));
+    let (snr, via_mqtt) = peer.map_or((2.5, false), |peer| (peer.info.snr, peer.info.via_mqtt));
     let at = said.at.unwrap_or_else(now);
     let packet = MeshPacket {
         from: said.from,
@@ -85,10 +99,10 @@ pub fn say(
         channel: slot,
         id: fresh_id(&NEXT_ID),
         rx_time: Some(at),
-        rx_snr: peer.info.snr,
+        rx_snr: snr,
         hop_limit: 7 - hops,
         hop_start: 7,
-        via_mqtt: peer.info.via_mqtt,
+        via_mqtt,
         payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
             portnum: PortNum::TextMessageApp as i32,
             payload: text.as_bytes().to_vec(),
@@ -119,4 +133,120 @@ pub fn say(
     radio.chats.keep(&chat, message.clone());
     let _ = events.send(Event::Heard(packet));
     Ok(message)
+}
+
+/// Something typed on the radio itself, on its keyboard or as a canned
+/// message: sent to the mesh, and its clients given a copy, as the firmware
+/// does (`sendToMesh`, `ccToPhone`); kept as sent.
+fn typed(
+    radio: &mut Radio,
+    events: &broadcast::Sender<Event>,
+    chat: &str,
+    said: &Said,
+    to: u32,
+    slot: u32,
+    text: &str,
+) -> ChatMessage {
+    static NEXT_ID: AtomicU32 = AtomicU32::new(0x6c00_0000);
+    let hops = radio.hop_limit();
+    let at = said.at.unwrap_or_else(now);
+    let packet = MeshPacket {
+        from: me(),
+        to,
+        channel: slot,
+        id: fresh_id(&NEXT_ID),
+        rx_time: Some(at),
+        hop_limit: hops,
+        hop_start: hops,
+        want_ack: to != BROADCAST,
+        payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
+            portnum: PortNum::TextMessageApp as i32,
+            payload: text.as_bytes().to_vec(),
+            reply_id: said.reply_to.unwrap_or(0),
+            emoji: u32::from(said.emoji),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let message = ChatMessage {
+        id: packet.id,
+        at,
+        from: "radio".into(),
+        name: radio.owner.long_name.clone(),
+        text: text.to_owned(),
+        reply_to: said.reply_to,
+        emoji: said.emoji,
+        outgoing: true,
+        status: Some("sent".into()),
+        run: said.run,
+    };
+    radio.chats.keep(chat, message.clone());
+    let _ = events.send(Event::Heard(packet));
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(from: u32, text: &str) -> Said<'_> {
+        Said {
+            from,
+            text,
+            reply_to: None,
+            emoji: false,
+            at: None,
+            run: None,
+        }
+    }
+
+    #[test]
+    fn a_node_not_known_is_heard_for_the_first_time() {
+        let mut radio = Radio::new();
+        let (events, mut heard) = broadcast::channel(16);
+        let message = say(
+            &mut radio,
+            &events,
+            "channel-0",
+            &said(0x0bad_f00d, "hola\u{7}"),
+        )
+        .unwrap();
+        assert_eq!(
+            (message.name.as_str(), message.outgoing),
+            ("!0badf00d", false)
+        );
+        let Ok(Event::Heard(packet)) = heard.try_recv() else {
+            panic!("not heard");
+        };
+        assert_eq!(
+            (packet.from, packet.hop_start - packet.hop_limit),
+            (0x0bad_f00d, 1)
+        );
+        let Some(mesh_packet::PayloadVariant::Decoded(data)) = packet.payload_variant else {
+            panic!("not a text");
+        };
+        assert_eq!(data.payload, b"hola\x07");
+        assert!(say(&mut radio, &events, "channel-0", &said(BROADCAST, "x")).is_err());
+    }
+
+    #[test]
+    fn what_is_typed_on_the_radio_goes_out_from_it() {
+        let mut radio = Radio::new();
+        let (events, mut heard) = broadcast::channel(16);
+        let message = say(&mut radio, &events, "channel-0", &said(me(), "aquí")).unwrap();
+        assert!(message.outgoing);
+        assert_eq!(message.status.as_deref(), Some("sent"));
+        let Ok(Event::Heard(packet)) = heard.try_recv() else {
+            panic!("not given to its clients");
+        };
+        assert_eq!((packet.from, packet.to), (me(), BROADCAST));
+        assert_eq!(packet.hop_start, packet.hop_limit);
+        // Directly, to the node of the conversation, asking it to answer.
+        say(&mut radio, &events, "node-!0000beef", &said(me(), "hola")).unwrap();
+        let Ok(Event::Heard(packet)) = heard.try_recv() else {
+            panic!("not given to its clients");
+        };
+        assert_eq!((packet.to, packet.want_ack), (0xbeef, true));
+        assert_eq!(radio.chats.forget_run(0), 0);
+    }
 }
