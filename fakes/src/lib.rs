@@ -18,11 +18,11 @@ use std::error::Error;
 use std::future::Future;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 /// What kind of thing a radio said: a closed list, for whoever inspects
 /// it, a test among them, to pick what it waits for by.
@@ -37,9 +37,9 @@ pub enum Kind {
     Ready,
     /// A client connected: `address`.
     Connected,
-    /// A client's link ended: `reason`, `gone` (it closed it, or failed)
-    /// or `taken_over` (another connected, as a radio's own API closes
-    /// the one before).
+    /// A client's link ended: `reason`, `gone` (it closed it, or failed),
+    /// `taken_over` (another connected, as a radio's own API closes the
+    /// one before) or `radio_down` (it rebooted or powered off).
     Closed,
     /// A client asked for the configuration: `nonce`.
     ConfigAsked,
@@ -62,6 +62,9 @@ pub enum Kind {
     QueueFreed,
     /// The radio was changed through its API or a command.
     StateChanged,
+    /// The radio went down or came back: `power`, `rebooting` (back by
+    /// itself, after `seconds`), `off` (until turned on) or `on`.
+    Power,
     /// A packet the radio published to its MQTT broker, its uplink on:
     /// `topic`, `packet_id`, `port`, and `raw`, the envelope in hex.
     Uplinked,
@@ -275,8 +278,90 @@ pub fn now() -> u32 {
         .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))
 }
 
-/// When the radio began, in seconds since the epoch.
-static BEGAN: LazyLock<u32> = LazyLock::new(now);
+/// When the radio began, in seconds since the epoch: as it started, or
+/// last came back on; 0 before.
+static BEGAN: AtomicU32 = AtomicU32::new(0);
+
+/// Whether the radio is on, its clients' port open: off as it reboots or
+/// is powered off.
+static POWER: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::channel(true).0);
+
+/// How many times it has been taken down, so that a reboot's coming back
+/// is only its own, not one from an earlier.
+static DOWNS: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the radio is on.
+pub fn powered() -> bool {
+    *POWER.borrow()
+}
+
+/// Reboots the radio as a real one does: every client's link drops, its
+/// port is closed, and after `down` it is back, its uptime from then.
+pub fn reboot(down: Duration) {
+    let down_at = DOWNS.fetch_add(1, Ordering::Relaxed) + 1;
+    POWER.send_replace(false);
+    tell!(
+        Power,
+        {"power": "rebooting", "seconds": down.as_secs_f64()},
+        "rebooting, back in {:.1} s",
+        down.as_secs_f64()
+    );
+    tokio::spawn(async move {
+        tokio::time::sleep(down).await;
+        // Unless taken down again meanwhile.
+        if DOWNS.load(Ordering::Relaxed) == down_at {
+            power_on();
+        }
+    });
+}
+
+/// What it is set to do after a while, by its turn: none pending if it is
+/// not the last one set.
+static PENDING: AtomicU64 = AtomicU64::new(0);
+
+/// Reboots it after `seconds`, or powers it off (`down` none), as a
+/// firmware's admin asks: a negative number calls off what was pending. A
+/// later one takes the place of the one before.
+pub fn later(seconds: i32, down: Option<Duration>) {
+    let turn = PENDING.fetch_add(1, Ordering::Relaxed) + 1;
+    let Ok(seconds) = u64::try_from(seconds) else {
+        say!("what was pending, called off");
+        return;
+    };
+    // None to run it after a while, as in a test: not done.
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    runtime.spawn(async move {
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+        if PENDING.load(Ordering::Relaxed) == turn {
+            match down {
+                Some(down) => reboot(down),
+                None => power_off(),
+            }
+        }
+    });
+}
+
+/// Powers the radio off: every client's link drops, its port is closed,
+/// until it is turned on again.
+pub fn power_off() {
+    DOWNS.fetch_add(1, Ordering::Relaxed);
+    POWER.send_replace(false);
+    tell!(Power, {"power": "off"}, "powered off");
+}
+
+/// Turns the radio on, if it was off or rebooting: its port open again,
+/// its uptime from now. Whether it was off.
+pub fn power_on() -> bool {
+    if powered() {
+        return false;
+    }
+    BEGAN.store(now(), Ordering::Relaxed);
+    POWER.send_replace(true);
+    tell!(Power, {"power": "on"}, "on again");
+    true
+}
 
 /// How many channel slots the radio has: eight on a Meshtastic radio, as
 /// many as its firmware says on a MeshCore one. One radio a process.
@@ -299,7 +384,8 @@ pub fn slot_range() -> String {
 
 /// How long the radio has run, in seconds.
 pub fn uptime() -> u32 {
-    now().saturating_sub(*BEGAN)
+    let began = BEGAN.load(Ordering::Relaxed);
+    now().saturating_sub(if began == 0 { now() } else { began })
 }
 
 /// What a radio is started with: `[--config <file>] [--ready-file <file>]
@@ -544,10 +630,11 @@ where
     F: Future<Output = std::io::Result<()>> + Send + 'static,
 {
     // Its uptime counts from now, and what it says too.
-    LazyLock::force(&BEGAN);
+    BEGAN.store(now(), Ordering::Relaxed);
     LazyLock::force(&STARTED);
-    let listener = TcpListener::bind(("0.0.0.0", port)).await?;
+    let mut listener = TcpListener::bind(("0.0.0.0", port)).await?;
     let port = listener.local_addr()?.port();
+    let mut power = POWER.subscribe();
     let api = match api {
         Some(Api {
             port,
@@ -577,7 +664,18 @@ where
     static NUMBERS: AtomicU64 = AtomicU64::new(1);
     let mut before: Option<(tokio::task::JoinHandle<()>, Arc<Mutex<&'static str>>)> = None;
     loop {
-        let (stream, address) = listener.accept().await?;
+        let accepted = tokio::select! {
+            accepted = listener.accept() => Some(accepted?),
+            _ = power.wait_for(|on| !on) => None,
+        };
+        let Some((stream, address)) = accepted else {
+            // Down: its port closed, as a radio rebooting or off has none,
+            // until it is on again.
+            drop(listener);
+            let _ = power.wait_for(|on| *on).await;
+            listener = TcpListener::bind(("0.0.0.0", port)).await?;
+            continue;
+        };
         if one_client
             && let Some((before, reason)) = before.take().filter(|(b, _)| !b.is_finished())
         {
@@ -600,11 +698,23 @@ where
             reason: Arc::clone(&reason),
         };
         let serving = CLIENT.scope(client, serve(stream));
+        let mut down = POWER.subscribe();
+        let dropped = Arc::clone(&reason);
         let task = tokio::spawn(async move {
             let _counted = Counted;
             let _link = link;
-            if let Err(error) = serving.await {
-                say!("client {address} gone: {error}");
+            tokio::select! {
+                served = serving => {
+                    if let Err(error) = served {
+                        say!("client {address} gone: {error}");
+                    }
+                }
+                // Its link drops as the radio goes down.
+                _ = down.wait_for(|on| !on) => {
+                    *dropped
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = "radio_down";
+                }
             }
         });
         before = Some((task, reason));

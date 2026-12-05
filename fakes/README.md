@@ -123,7 +123,10 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
   wished; `clear #1`, `undo [run]`, `reset` (empty again, as it starts, but
   for its own settings and channels: every scenario undone, every node and
   conversation forgotten, how it goes as by default, its clients dropped
-  to read it anew) and `help`. Nodes are picked by id, short name or name, a glob (`Ana*`), a
+  to read it anew), `reboot [seconds]` (every client's link drops, its
+  port closes, refusing them, and it is back after so many seconds, its
+  own if none, 8 on Meshtastic and 5 on MeshCore, its uptime from then),
+  `power off` and `power on` (down until on again), and `help`. Nodes are picked by id, short name or name, a glob (`Ana*`), a
   `field:value` or `*`; a value is JSON if it reads as such, the word if
   not; what has spaces goes in quotes. Out of single quotes a backslash
   writes what can't be typed: `\a`, the bell Meshtastic alerts with at
@@ -138,7 +141,9 @@ hold. The map is meshctl's Leaflet, its tiles OpenStreetMap's.
 - **`/events`** is everything the radio says it did or saw done to it, as
   printed on its output, each numbered (`n`, from 1), of a `kind` and with
   what that kind has besides: `ready` (its ports); clients `connected` and
-  `closed` (`reason`: `gone`, or `taken_over` by a newer one); what they
+  `closed` (`reason`: `gone`, `taken_over` by a newer one, or
+  `radio_down` as it reboots or powers off); `power` (`power`:
+  `rebooting`, back after `seconds`, `off` or `on`); what they
   sent, all of it, `received`, and of a packet whether it was `accepted`
   or `refused` (`reason`: `rate_limit`, `duty_cycle`, `queue_full`,
   `duplicate`, `traceroute_broadcast`, `no_channel`), `of` the `received` it was;
@@ -398,7 +403,13 @@ and the last two bytes of its number, `ZERO_cafe`), of what it says, of
 whatever kind, by a thread as the firmware's (`PhoneAPI`, `Router`,
 `Main`), and every 20 seconds how its battery is, from `Power`, as debug.
 A real radio starts sending it only once it starts again; this one, at
-once. With its security settings' `debug_log_api_enabled` on, it sends the
+once.
+
+Asked by a client's admin to reboot or shut down after so many seconds,
+it does, as the firmware does: a reboot drops every client and closes its
+port for 8 seconds, a shutdown until `power on`; a negative number calls
+off what was pending. What a client sent before it closed is done all the
+same, as a CLI's `--reboot` is. With its security settings' `debug_log_api_enabled` on, it sends the
 same to its clients too, as LogRecords on their stream, as a radio's
 serial console does: over TCP, where a real radio's never does, to try a
 client with; reached through a pty, as by serial.
@@ -406,7 +417,7 @@ client with; reached through a pty, as by serial.
 ## fake-meshcore
 
 A companion radio, a ship of Iain M. Banks' Culture, picked at random as
-it starts, named after it and keyed with its number eight times over
+it starts (or by its port, `--stable`), named after it and keyed with its number eight times over
 (*Just Testing*, `acce55edacce…`; *Sleeper Service*, `feedfacefeed…`).
 Its file names it otherwise (`name`), or keys it, `[fake] key` (64 hex
 digits), as it starts only; or asks for either at random, `[fake] random
@@ -415,7 +426,10 @@ firmware does, keeps its contacts and channels, queues the messages it hears
 to be pulled, in the form the last client's DEVICE_QUERY asks for (below
 version 3, or with none, the older one), and acknowledges direct messages
 sent to it. What it does not
-know yet it refuses, as the firmware does a command it lacks.
+know yet it refuses, as the firmware does a command it lacks. REBOOT, with
+`reboot` after it, and its console's `reboot`, say nothing and reboot it:
+every client dropped, its port closed for 5 seconds, what it queued lost;
+its console's `poweroff` and `shutdown`, until `power on`.
 
 Its own settings change as the firmware's do, each checked as it checks
 them. Its contacts are kept as a client writes them, byte for byte: their

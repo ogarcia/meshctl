@@ -51,6 +51,15 @@ impl Fake for Api {
         crate::control::undo(&self.radio, &self.events, run)
     }
 
+    fn reboot_down(&self) -> std::time::Duration {
+        crate::commands::REBOOT_DOWN
+    }
+
+    fn going_down(&self) {
+        // Its queue, in memory, lost; its contacts and settings, saved.
+        self.radio().queued.clear();
+    }
+
     fn reset(&self) -> String {
         self.radio().reset();
         // Read anew, as nothing of what they had is there.

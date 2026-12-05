@@ -103,7 +103,7 @@ pub fn line(said: &Said) -> (u8, &'static str, String) {
         Kind::QueueFreed => (DEBUG, "Router"),
         Kind::Uplinked => (INFO, "mqtt"),
         Kind::Lagged => (ERROR, "Main"),
-        Kind::Note | Kind::Ready | Kind::StateChanged => (INFO, "Main"),
+        Kind::Note | Kind::Ready | Kind::StateChanged | Kind::Power => (INFO, "Main"),
     };
     (level, thread, said.text.clone())
 }

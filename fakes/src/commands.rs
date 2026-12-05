@@ -108,6 +108,19 @@ const COMMANDS: &[Command] = &[
         examples: &["reset"],
     },
     Command {
+        name: "reboot",
+        usage: "reboot [<seconds>]",
+        what: "reboots, as a real radio does: every client's link drops, its port closes, and it is \
+               back after so many seconds (its own if none), its uptime from then",
+        examples: &["reboot", "reboot 2"],
+    },
+    Command {
+        name: "power",
+        usage: "power off|on",
+        what: "powers it off, every client's link dropped and its port closed, until it is on again",
+        examples: &["power off", "power on"],
+    },
+    Command {
         name: "help",
         usage: "help",
         what: "these, and the scenarios",
@@ -595,6 +608,34 @@ pub fn run_in(shared: &Arc<dyn Fake>, line: &str, run: Option<u32>) -> Result<St
             );
             Ok(format!("{} undone; {said}", runs.len()))
         }
+        "reboot" => {
+            let down = match rest {
+                [] => fake.reboot_down(),
+                [seconds] => seconds
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|s| (0.0..=3600.0).contains(s))
+                    .map(std::time::Duration::from_secs_f64)
+                    .ok_or_else(|| format!("seconds, 0 to 3600, not {seconds}"))?,
+                _ => return Err("reboot [<seconds>]".into()),
+            };
+            fake.going_down();
+            crate::reboot(down);
+            Ok(format!("rebooting, back in {:.1} s", down.as_secs_f64()))
+        }
+        "power" => match rest {
+            [what] if what == "off" => {
+                fake.going_down();
+                crate::power_off();
+                Ok("powered off".into())
+            }
+            [what] if what == "on" => Ok(if crate::power_on() {
+                "on again".into()
+            } else {
+                "on already".into()
+            }),
+            _ => Err("power off|on".into()),
+        },
         "say" => say(fake, rest, run),
         "react" => react(fake, rest, run),
         "reply" => reply(fake, rest, run),

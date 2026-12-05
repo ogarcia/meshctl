@@ -46,6 +46,13 @@ pub trait Fake: Send + Sync + 'static {
     /// no nodes, no conversations, how it goes as by default; its clients'
     /// links dropped to read it anew. What it did, in words.
     fn reset(&self) -> String;
+    /// How long it is down as it reboots, as a real one on Wi-Fi.
+    fn reboot_down(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(5)
+    }
+    /// What it loses as it goes down, rebooting or powered off: what it
+    /// keeps only in memory.
+    fn going_down(&self) {}
     /// The node it is, in its file's shape; its secrets left out unless
     /// asked for.
     fn node(&self, secrets: bool) -> Value;
@@ -448,7 +455,8 @@ fn kinds(asked: Option<&str>) -> Result<Option<Vec<crate::Kind>>, String> {
 /// besides: clients come and go (`connected`, `closed`), what they ask
 /// (`config_asked`) and send (`received`, then `accepted` or `refused`),
 /// what it answers them (`answered`) and passes on to them (`heard`), what
-/// is done to it (`state_changed`), and the rest, for people (`note`).
+/// is done to it (`state_changed`), its going down and coming back
+/// (`power`), and the rest, for people (`note`).
 /// What a client sent or was sent is its `message`, as the radio's own
 /// format reads it (protobuf's JSON on a Meshtastic radio, its `bytes` in
 /// base64), and its `raw` bytes, in hex. `t_ms` counts milliseconds since

@@ -296,9 +296,18 @@ pub fn answer(
                 reply.extend(answer.as_bytes());
                 return vec![reply];
             }
-            // It starts again, saying nothing.
-            if command == "reboot" {
-                return Vec::new();
+            // It starts again, or goes off, saying nothing.
+            match command.as_str() {
+                "reboot" => {
+                    reboot(&mut radio);
+                    return Vec::new();
+                }
+                "poweroff" | "shutdown" => {
+                    radio.queued.clear();
+                    meshctl_fakes::power_off();
+                    return Vec::new();
+                }
+                _ => {}
             }
             let mut words = command.split_whitespace();
             let answer = match (words.next(), words.next()) {
@@ -637,6 +646,12 @@ pub fn answer(
             }
             _ => error(6),
         },
+        // REBOOT, "reboot" after it, as the firmware asks: it says
+        // nothing, and goes down; what it queued, in memory, lost.
+        0x13 if data.starts_with(b"reboot") => {
+            reboot(&mut radio);
+            Vec::new()
+        }
         // GET_BATT_AND_STORAGE
         0x14 => {
             let mut frame = vec![0x0c];
@@ -779,7 +794,7 @@ pub fn answer(
         }
         // GET_STATS, by kind.
         0x38 => {
-            let up = now() - radio.started;
+            let up = meshctl_fakes::uptime();
             match data.first() {
                 Some(0) => {
                     let mut frame = vec![0x18, 0];
@@ -966,6 +981,16 @@ impl Listing {
 
 /// The contacts listed for a GET_CONTACTS, as it asks: those changed since
 /// a time, if it gives one.
+/// How long it is down as it reboots: a companion on Wi-Fi back on it.
+pub const REBOOT_DOWN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Reboots it, as the firmware does: what it queued, in memory, lost; its
+/// contacts and settings, saved, kept.
+fn reboot(radio: &mut Radio) {
+    radio.queued.clear();
+    meshctl_fakes::reboot(REBOOT_DOWN);
+}
+
 pub fn listing(radio: &Radio, data: &[u8]) -> Listing {
     let since = data
         .get(..4)
@@ -1024,6 +1049,20 @@ mod as_the_firmware {
         frame.extend((-8_000_000i32).to_le_bytes());
         frame.extend(1_700_000_123u32.to_le_bytes());
         frame
+    }
+
+    #[tokio::test]
+    async fn it_reboots_only_told_reboot_saying_nothing_its_queue_lost() {
+        let (radio, events) = radio();
+        radio.lock().unwrap().queued.push_back(vec![0x07]);
+        // Bare, as the firmware takes it: a command it does not know.
+        assert_eq!(answer(&[0x13], &radio, &events)[0][0], 0x01);
+        assert!(meshctl_fakes::powered());
+        assert!(answer(b"\x13reboot", &radio, &events).is_empty());
+        assert!(!meshctl_fakes::powered());
+        assert!(radio.lock().unwrap().queued.is_empty());
+        assert!(meshctl_fakes::power_on());
+        assert!(meshctl_fakes::powered());
     }
 
     #[test]

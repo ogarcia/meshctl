@@ -73,6 +73,10 @@ impl Fake for Api {
         crate::control::undo(&self.radio, &self.events, run)
     }
 
+    fn reboot_down(&self) -> std::time::Duration {
+        crate::radio::REBOOT_DOWN
+    }
+
     fn reset(&self) -> String {
         self.radio().reset();
         // Read anew, as nothing of what they had is there.

@@ -166,8 +166,6 @@ pub struct Radio {
     pub stalls: Vec<Stall>,
     /// Its clock, as an offset from the host's: it goes only forward.
     pub clock_offset: i64,
-    /// When it started, for its uptime.
-    pub started: u32,
     /// How busy it hears the channel besides, in percent, from when, and
     /// the seconds received that way so far.
     pub busy: (u32, u32, u32),
@@ -460,7 +458,6 @@ impl Radio {
             echoes: true,
             stalls: Vec::new(),
             clock_offset: -3600,
-            started: at,
             busy: (0, at, 0),
             battery_mv: None,
             contacts: Vec::new(),

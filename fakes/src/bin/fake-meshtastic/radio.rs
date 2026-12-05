@@ -19,6 +19,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 /// at random; once, before anything reads it.
 static OWN_NUM: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 
+/// How long it is down as it reboots: a radio on Wi-Fi back on it.
+pub const REBOOT_DOWN: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// Its own node number, as it started; before it is set, as in a test, the
 /// one the fake radios always had.
 pub fn me() -> u32 {
@@ -924,12 +927,16 @@ impl Radio {
                 self.removed.insert(num);
                 None
             }
+            // As the firmware's admin does: after so many seconds, a
+            // negative number calling off what was pending.
             A::RebootSeconds(seconds) => {
-                meshctl_fakes::say!("reboots in {seconds} s (a real radio would)");
+                meshctl_fakes::say!("reboots in {seconds} s");
+                meshctl_fakes::later(seconds, Some(REBOOT_DOWN));
                 None
             }
             A::ShutdownSeconds(seconds) => {
-                meshctl_fakes::say!("shuts down in {seconds} s (a real radio would)");
+                meshctl_fakes::say!("shuts down in {seconds} s");
+                meshctl_fakes::later(seconds, None);
                 None
             }
             A::NodedbReset(_) => {
