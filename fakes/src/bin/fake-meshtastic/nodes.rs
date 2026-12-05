@@ -73,6 +73,12 @@ pub struct Given {
     pub temperature: Option<f32>,
     pub humidity: Option<f32>,
     pub pressure: Option<f32>,
+    /// Whether the radio keeps it as a favourite, never dropped to make
+    /// room; left as it is if not said, but on a node made.
+    pub favorite: Option<bool>,
+    /// Whether the radio ignores it, dropping what it hears from it; left as
+    /// it is if not said, but on a node made.
+    pub ignored: Option<bool>,
 }
 
 /// What a node is made of, field by field, as `/node/schema` says a file.
@@ -136,6 +142,8 @@ pub fn schema() -> Value {
         helped(field("humidity", "Humidity, in %", "decimal", Value::Null), "As last told"),
         helped(field("pressure", "Pressure, in hPa", "decimal", Value::Null), "As last told"),
         repeated(helped(field("route", "Traceroute route", "string", json!([])), "Node ids in order; none, one heard at each hop")),
+        bulk(helped(field("favorite", "Favourite", "boolean", json!(false)), "Never dropped to make room")),
+        bulk(helped(field("ignored", "Ignored", "boolean", json!(false)), "What it says, dropped")),
     ]})
 }
 
@@ -247,6 +255,7 @@ impl Given {
             device_metrics,
             hops_away: self.hops_away,
             via_mqtt: self.via_mqtt.unwrap_or(false),
+            is_ignored: self.ignored.unwrap_or(false),
             ..Default::default()
         };
         let status = self.status.clone().filter(|s| !s.trim().is_empty());
@@ -276,10 +285,23 @@ impl Given {
             ..Peer::made(info)
         })
     }
+
+    /// Has the radio keep the node as a favourite, or not, as said.
+    fn mark(&self, radio: &mut Radio, num: u32) {
+        match self.favorite {
+            Some(true) => {
+                radio.favorites.insert(num);
+            }
+            Some(false) => {
+                radio.favorites.remove(&num);
+            }
+            None => {}
+        }
+    }
 }
 
 /// A node as `/nodes` lists it, and as a file and the API give it: every
-/// field `Given` has, and its `origin`, `num` and whether a favourite.
+/// field `Given` has, and its `origin` and `num`.
 pub fn shown(radio: &Radio, peer: Option<&Peer>, info: &pb::NodeInfo, origin: &str) -> Value {
     let user = info.user.as_ref();
     let name = |value: i32, of: &str| {
@@ -306,6 +328,7 @@ pub fn shown(radio: &Radio, peer: Option<&Peer>, info: &pb::NodeInfo, origin: &s
         "lon": position.and_then(|p| degrees(p.longitude_i)),
         "alt": position.and_then(|p| p.altitude),
         "favorite": radio.favorites.contains(&info.num),
+        "ignored": info.is_ignored,
         "last_heard": info.last_heard,
         "battery": info.device_metrics.and_then(|m| m.battery_level),
         "voltage": info.device_metrics.and_then(|m| m.voltage),
@@ -339,8 +362,13 @@ pub fn shown(radio: &Radio, peer: Option<&Peer>, info: &pb::NodeInfo, origin: &s
 pub fn given(radio: &Radio, peer: &Peer) -> Value {
     let mut node = shown(radio, Some(peer), &peer.info, "made");
     if let Some(fields) = node.as_object_mut() {
-        for key in ["num", "origin", "favorite"] {
-            fields.remove(key);
+        fields.remove("num");
+        fields.remove("origin");
+        // A favourite, or one ignored, said only if so.
+        for key in ["favorite", "ignored"] {
+            if fields.get(key) == Some(&Value::Bool(false)) {
+                fields.remove(key);
+            }
         }
         fields.retain(|_, value| !value.is_null());
     }
@@ -461,6 +489,7 @@ pub fn from_file(radio: &mut Radio, nodes: &[Given]) -> Result<(), String> {
         let peer = given
             .peer(num)
             .map_err(|why| format!("fake.node[{at}]: {why}"))?;
+        given.mark(radio, num);
         radio.nodes.push(peer);
     }
     Ok(())
@@ -482,6 +511,7 @@ pub fn add(
         ));
     }
     announce(&peer, events);
+    given.mark(radio, num);
     radio.nodes.push(peer);
     Ok(format!("!{num:08x}"))
 }
@@ -507,12 +537,18 @@ pub fn change(
             return Err(Refusal::NotFound(format!("no node !{num:08x}")));
         }
         announce(&peer, events);
+        given.mark(radio, num);
         radio.nodes.push(peer);
         return Ok(());
     }
+    given.mark(radio, num);
     if let Some(kept) = radio.peer_mut(num) {
-        // Its origin, and what its admin changed, are its own still.
+        // Its origin, and what its admin changed, are its own still; and
+        // whether ignored, if not said.
         peer.origin = kept.origin;
+        if given.ignored.is_none() {
+            peer.info.is_ignored = kept.info.is_ignored;
+        }
         peer.settings = kept.settings.take().map(|mut settings| {
             settings.owner = peer.info.user.clone().unwrap_or_default();
             settings
@@ -579,6 +615,45 @@ mod tests {
         assert!(matches!(remove(&mut radio, num), Err(Refusal::NotFound(_))));
         // It starts with none.
         assert!(Radio::new().nodes.is_empty());
+    }
+
+    #[test]
+    fn a_node_is_made_a_favourite_or_ignored_and_kept_so() {
+        let mut radio = Radio::new();
+        let (events, _heard) = broadcast::channel(16);
+        let given = Given {
+            favorite: Some(true),
+            ignored: Some(true),
+            ..Given::default()
+        };
+        let num = number(&add(&mut radio, &given, &events).unwrap()).unwrap();
+        assert!(radio.favorites.contains(&num));
+        assert!(radio.peer(num).unwrap().info.is_ignored);
+        let node = all(&radio).into_iter().find(|n| n["num"] == num).unwrap();
+        assert_eq!(
+            (&node["favorite"], &node["ignored"]),
+            (&json!(true), &json!(true))
+        );
+        // Changed with neither said: both as they were.
+        change(&mut radio, num, &Given::default(), &events).unwrap();
+        assert!(radio.favorites.contains(&num));
+        assert!(radio.peer(num).unwrap().info.is_ignored);
+        // A file gives them only if so.
+        assert_eq!(given_back(&radio, num)["favorite"], true);
+        let undone = Given {
+            favorite: Some(false),
+            ignored: Some(false),
+            ..Given::default()
+        };
+        change(&mut radio, num, &undone, &events).unwrap();
+        assert!(!radio.favorites.contains(&num));
+        assert!(!radio.peer(num).unwrap().info.is_ignored);
+        assert!(given_back(&radio, num).get("favorite").is_none());
+        assert!(given_back(&radio, num).get("ignored").is_none());
+    }
+
+    fn given_back(radio: &Radio, num: u32) -> Value {
+        given(radio, radio.peer(num).unwrap())
     }
 
     #[test]

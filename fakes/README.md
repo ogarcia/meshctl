@@ -481,6 +481,10 @@ few.
     each hop on the way, the same each time, and a hop not known
     (`!ffffffff`, its SNR -128, as the firmware marks it) where it hears
     none.
+  - `favorite` and `ignored`, as a client marks them: a favourite is never
+    dropped to make room in a full node list, and what an ignored node says
+    is dropped. Left as they are when a change does not say them; clients
+    see them when they read the nodes again (`drop`), as on the radio.
 - **fake-meshcore**: each contact says who it is (`name`, `kind`), how it is
   reached (`path_len`, its hops, a path made up of them; or, as the
   firmware keeps it, `out_path_len`, its length byte, and `out_path`, its
