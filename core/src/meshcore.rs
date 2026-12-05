@@ -939,6 +939,9 @@ pub(crate) struct Session {
     /// Logins waiting for their answer, by the first six bytes of the key of
     /// the node they went to: what it let in as, or none if it refused.
     logins: Arc<Mutex<HashMap<[u8; 6], LoginWait>>>,
+    /// The tags nodes send their telemetry by, of their own accord, as each
+    /// was asked to: by tag, the node.
+    pushes: Arc<Mutex<HashMap<[u8; 4], u32>>>,
 }
 
 /// Where a login's answer is told: what the node let in as, or none.
@@ -1228,6 +1231,56 @@ pub mod request {
     pub const NEIGHBOURS: u8 = 0x06;
     /// Its firmware, its name and its owner.
     pub const OWNER: u8 = 0x07;
+    /// That it send its telemetry of its own accord, as long as asked, each
+    /// time a reading watched moves further than asked: a repeater or a
+    /// sensor from firmware 1.19, logged in to read at least, and with a
+    /// region to send it in.
+    pub const SUBSCRIBE: u8 = 0x08;
+    /// That it stop sending it.
+    pub const UNSUBSCRIBE: u8 = 0x09;
+}
+
+/// The longest a node keeps sending its telemetry, asked once: firmware's
+/// `TELEM_SUBSCRIBE_MAX_SECS`.
+pub const SUBSCRIBE_MAX_SECONDS: u16 = 3600;
+
+/// How far the readings watched have to move for a node to send its
+/// telemetry again: its own battery's voltage, in volts, and its
+/// temperature, in degrees Celsius; none, not watched.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Watched {
+    pub voltage: Option<f32>,
+    pub temperature: Option<f32>,
+}
+
+impl Watched {
+    /// As the firmware takes it, in Cayenne LPP: on the node's own channel,
+    /// each its type and how far, as the type is told. Empty when nothing is
+    /// watched, which the firmware does not take.
+    pub fn lpp(&self) -> Vec<u8> {
+        let mut data = Vec::new();
+        if let Some(volts) = self.voltage {
+            // Hundredths of a volt, unsigned.
+            let hundredths = (volts.max(0.0) * 100.0).round().min(f32::from(u16::MAX));
+            data.extend([1, 116]);
+            data.extend(lpp_u16(hundredths).to_be_bytes());
+        }
+        if let Some(degrees) = self.temperature {
+            // Tenths of a degree, signed, and a distance never below none.
+            let tenths = (degrees.max(0.0) * 10.0).round().min(f32::from(i16::MAX));
+            data.extend([1, 103]);
+            data.extend(lpp_u16(tenths).to_be_bytes());
+        }
+        data
+    }
+}
+
+/// A value already rounded and within two bytes, as those bytes.
+fn lpp_u16(value: f32) -> u16 {
+    // Rounded and clamped by the caller: within range.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let value = value as u16;
+    value
 }
 
 /// How many neighbours are asked for at once: as many as an answer holds,
@@ -1284,6 +1337,20 @@ fn answer_of(asked: Asking, data: &[u8], room: bool) -> Option<crate::mesh::Answ
             return Some(Answer::Neighbours { total, heard });
         }
         Asking::LoggedIn(request::OWNER) => return answers::owner(data).map(Answer::Owner),
+        // For how long it took it, and the region it sends in: none, not
+        // taken, as with no region to send in.
+        Asking::LoggedIn(request::SUBSCRIBE) => {
+            let seconds = u16::from_le_bytes([*data.first()?, *data.get(1)?]);
+            let scope = data
+                .get(4..)
+                .map(|name| {
+                    let name = name.split(|b| *b == 0).next().unwrap_or_default();
+                    String::from_utf8_lossy(name).into_owned()
+                })
+                .unwrap_or_default();
+            return Some(Answer::Subscribed { seconds, scope });
+        }
+        Asking::LoggedIn(request::UNSUBSCRIBE) => return Some(Answer::Unsubscribed),
         // Each one by the first six bytes of its key, and its bits.
         Asking::LoggedIn(request::ACCESS_LIST) => {
             let listed = data
@@ -2132,6 +2199,81 @@ impl Mesh {
         .await
     }
 
+    /// Asks a repeater or a sensor the radio logged in to, to read at least,
+    /// to send its telemetry of its own accord for `seconds`, each time a
+    /// reading `watched` moves further than asked: by a tag of its own, which
+    /// what it sends is known by, as an [`Event::Pushed`]. The id the
+    /// request goes by, whose answer comes as an [`Event::Reply`] with
+    /// [`crate::mesh::Answer::Subscribed`]; a node that does not take it,
+    /// older or logged in to as a guest, says nothing.
+    pub async fn meshcore_subscribe(
+        &self,
+        num: u32,
+        seconds: u16,
+        watched: Watched,
+    ) -> Result<u32, AdminError> {
+        let session = self.meshcore_session()?;
+        let key = self.meshcore_key(&session, num)?;
+        let deltas = watched.lpp();
+        if deltas.is_empty() {
+            return Err(AdminError::Refused("NOTHING_WATCHED".to_owned()));
+        }
+        // A tag of its own, the node's again if it had one: of whom and
+        // when, as a ping's, with its highest bit set, as the radio's own
+        // tags, its clock, will not have theirs for a long while.
+        let tag = {
+            let mut pushes = session.pushes.lock().unwrap_or_else(|e| e.into_inner());
+            let had = pushes.iter().find(|(_, n)| **n == num).map(|(t, _)| *t);
+            let mut seed = ping_tag(num) | 0x8000_0000;
+            let tag = had.unwrap_or_else(|| {
+                loop {
+                    let tag = seed.to_le_bytes();
+                    if !pushes.contains_key(&tag) {
+                        break tag;
+                    }
+                    seed = seed.wrapping_add(1) | 0x8000_0000;
+                }
+            });
+            pushes.insert(tag, num);
+            tag
+        };
+        // Its tag, for how long, a byte the firmware keeps, and the readings
+        // watched.
+        let mut data = vec![request::SUBSCRIBE];
+        data.extend_from_slice(&tag);
+        data.extend_from_slice(&seconds.min(SUBSCRIBE_MAX_SECONDS).to_le_bytes());
+        data.push(0);
+        data.push(u8::try_from(deltas.len()).unwrap_or(u8::MAX));
+        data.extend_from_slice(&deltas);
+        self.send_asked(
+            &session,
+            num,
+            Asking::LoggedIn(request::SUBSCRIBE),
+            command::send_binary_request(&key, &data),
+        )
+        .await
+    }
+
+    /// Asks a node to stop sending its telemetry of its own accord; what it
+    /// sends after, if anything, is no longer taken. The id the request goes
+    /// by, as [`Mesh::meshcore_subscribe`]'s.
+    pub async fn meshcore_unsubscribe(&self, num: u32) -> Result<u32, AdminError> {
+        let session = self.meshcore_session()?;
+        let key = self.meshcore_key(&session, num)?;
+        session
+            .pushes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|_, n| *n != num);
+        self.send_asked(
+            &session,
+            num,
+            Asking::LoggedIn(request::UNSUBSCRIBE),
+            command::send_binary_request(&key, &[request::UNSUBSCRIBE]),
+        )
+        .await
+    }
+
     /// Sends a request once the radio waits for no other answer, and keeps
     /// it waiting for this one, as long as the radio expects it to take and
     /// at least [`ASK_WAIT`]: another would make it forget it. Given up on
@@ -2624,6 +2766,7 @@ async fn session(
         heard: Arc::default(),
         adverts: Arc::default(),
         logins: Arc::default(),
+        pushes: Arc::default(),
     };
     let me_node = Node {
         last_heard: Some(now()),
@@ -2993,6 +3136,15 @@ fn replied(mesh: &Mesh, session: &Session, tag: [u8; 4], data: &[u8]) {
         answered,
     }) = asked
     else {
+        let pushed = session
+            .pushes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&tag)
+            .copied();
+        if let Some(from) = pushed {
+            pushed_telemetry(mesh, from, data);
+        }
         return;
     };
     // The radio is free for the next request.
@@ -3010,13 +3162,63 @@ fn replied(mesh: &Mesh, session: &Session, tag: [u8; 4], data: &[u8]) {
         tracing::debug!(from, ?what, "unreadable answer");
         return;
     };
-    mesh.update(|_| {
-        vec![Event::Reply(crate::mesh::Reply {
+    mesh.update(|state| {
+        let mut events = Vec::new();
+        // Its battery, as its telemetry says, the node's too.
+        if let crate::mesh::Answer::Telemetry(readings) = &answer
+            && let Some(volts) = own_voltage(readings)
+            && let Some(node) = state.nodes.get_mut(&from)
+        {
+            node.voltage = Some(volts);
+            events.push(Event::Node(node.clone()));
+        }
+        events.push(Event::Reply(crate::mesh::Reply {
             request_id: u32::from_le_bytes(tag),
             from,
             answer,
-        })]
+        }));
+        events
     });
+}
+
+/// What a node sent of its own accord, as subscribed to: its clock, then
+/// its readings, in Cayenne LPP. Its own battery's voltage is the node's.
+fn pushed_telemetry(mesh: &Mesh, from: u32, data: &[u8]) {
+    let Some(clock) = data.get(..4).and_then(|b| b.try_into().ok()) else {
+        return;
+    };
+    let clock = u32::from_le_bytes(clock);
+    let readings = answers::telemetry(data.get(4..).unwrap_or_default());
+    tracing::debug!(from, readings = readings.len(), "telemetry pushed");
+    mesh.update(|state| {
+        let mut events = Vec::new();
+        if let Some(volts) = own_voltage(&readings)
+            && let Some(node) = state.nodes.get_mut(&from)
+        {
+            node.voltage = Some(volts);
+            events.push(Event::Node(node.clone()));
+        }
+        events.push(Event::Pushed {
+            from,
+            clock,
+            readings,
+        });
+        events
+    });
+}
+
+/// A node's own battery's voltage among its readings: on its own channel.
+fn own_voltage(readings: &[answers::Reading]) -> Option<f32> {
+    readings
+        .iter()
+        .find(|r| r.channel == 1 && r.kind == 116)
+        .and_then(|r| r.values.first())
+        // Hundredths of a volt: well within an f32.
+        .map(|v| {
+            #[allow(clippy::cast_possible_truncation)]
+            let volts = *v as f32;
+            volts
+        })
 }
 
 /// The way to a node and back, as a path discovery found them: told as
@@ -3365,6 +3567,56 @@ mod tests {
                 (0x4148_4f56, 0)
             ]))
         );
+    }
+
+    #[test]
+    fn a_subscription_says_how_long_and_where() {
+        // Taken: an hour, two bytes kept, and the region it sends in.
+        let taken = [0x10, 0x0e, 0, 0, b'g', b'a', b'l', b'i', b'c', b'i', b'a'];
+        assert_eq!(
+            answer_of(Asking::LoggedIn(request::SUBSCRIBE), &taken, false),
+            Some(crate::mesh::Answer::Subscribed {
+                seconds: 3600,
+                scope: "galicia".to_owned()
+            })
+        );
+        // Not: none, and nothing after.
+        assert_eq!(
+            answer_of(Asking::LoggedIn(request::SUBSCRIBE), &[0; 4], false),
+            Some(crate::mesh::Answer::Subscribed {
+                seconds: 0,
+                scope: String::new()
+            })
+        );
+        assert_eq!(
+            answer_of(Asking::LoggedIn(request::UNSUBSCRIBE), &[0; 10], false),
+            Some(crate::mesh::Answer::Unsubscribed)
+        );
+    }
+
+    #[test]
+    fn what_is_watched_goes_as_the_firmware_reads_it() {
+        let both = Watched {
+            voltage: Some(0.05),
+            temperature: Some(1.5),
+        };
+        // Its own channel: hundredths of a volt, tenths of a degree.
+        assert_eq!(both.lpp(), [1, 116, 0, 5, 1, 103, 0, 15]);
+        let none = Watched::default();
+        assert!(none.lpp().is_empty());
+        // Never below none.
+        let odd = Watched {
+            voltage: None,
+            temperature: Some(-3.0),
+        };
+        assert_eq!(odd.lpp(), [1, 103, 0, 0]);
+    }
+
+    #[test]
+    fn a_nodes_own_voltage_is_on_its_own_channel() {
+        let readings = answers::telemetry(&[2, 116, 0x01, 0x90, 1, 116, 0x01, 0x9a]);
+        assert_eq!(own_voltage(&readings), Some(4.1));
+        assert_eq!(own_voltage(&readings[..1]), None);
     }
 
     #[test]

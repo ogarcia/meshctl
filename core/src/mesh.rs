@@ -220,6 +220,14 @@ pub enum Event {
     /// What a node answered a request with that comes as no packet, as
     /// MeshCore nodes answer.
     Reply(Reply),
+    /// What a MeshCore repeater or sensor sent of its own accord, as asked
+    /// to with a subscription: what its sensors read, and its clock as it
+    /// sent it.
+    Pushed {
+        from: u32,
+        clock: u32,
+        readings: Vec<crate::meshcore::answers::Reading>,
+    },
     /// A copy of a message heard, and the way it came.
     Route(Route),
     /// A packet a MeshCore radio heard, raw, as it logs every copy: for its
@@ -495,6 +503,12 @@ pub enum Answer {
     Neighbours { total: u16, heard: Vec<Neighbour> },
     /// Who runs a MeshCore node, as it says.
     Owner(crate::meshcore::answers::Owner),
+    /// A MeshCore repeater or sensor took a subscription to its telemetry,
+    /// for so many seconds, and sends it in the region named; 0 seconds when
+    /// it did not, as with no region to send it in.
+    Subscribed { seconds: u16, scope: String },
+    /// A MeshCore node stopped sending its telemetry of its own accord.
+    Unsubscribed,
     /// Who may log in to a MeshCore node, as its admin is told: each by its
     /// number, as far as the start of its key tells, and the access list's
     /// bits it has.
