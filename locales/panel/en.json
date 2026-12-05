@@ -448,6 +448,7 @@
   "node_message": "Message",
   "node_signal": "Signal",
   "node_position": "Position",
+  "node_position_unplaced": "It did not give its position: it does not know it, or shares it on no channel.",
   "node_not_connected": "The radio is not connected: what the node answered before can be read, nothing new asked.",
   "node_traces": "Traceroutes",
   "ask_node_info": "Node info",

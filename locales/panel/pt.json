@@ -448,6 +448,7 @@
   "node_message": "Mensagem",
   "node_signal": "Sinal",
   "node_position": "Posição",
+  "node_position_unplaced": "Não deu a sua posição: não a sabe ou não a partilha em nenhum canal.",
   "node_not_connected": "O rádio não está ligado: pode ler-se o que o nó respondeu antes, mas não pedir nada de novo.",
   "node_traces": "Traceroutes",
   "ask_node_info": "Informação",

@@ -1961,6 +1961,10 @@ fn PositionSection(at: Option<i64>) -> impl IntoView {
                 .map(|p| (p, false))
                 .or(node.doubtful_position.map(|p| (p, true)))
         }) else {
+            // Said it has none: that line says it, above.
+            if refused(live, asking.num, RequestKind::Position) {
+                return ().into_any();
+            }
             return nothing(i18n).into_any();
         };
         let place = format!("{:.5}, {:.5}", position.latitude, position.longitude);
@@ -1998,8 +2002,16 @@ fn PositionSection(at: Option<i64>) -> impl IntoView {
         live.nodes
             .with(|nodes| nodes.get(&asking.num).is_some_and(|n| n.position.is_some()))
     });
+    // Asked last, it said it has none to give, as the firmware does with no
+    // fix, or sharing it on no channel: a NAK, NO_RESPONSE, and nothing
+    // else would show it answered.
+    let unplaced = move || {
+        refused(live, asking.num, RequestKind::Position)
+            .then(|| view! { <p class="hint">{t!(i18n, node_position_unplaced)}</p> })
+    };
     view! {
         <Section title=t!(i18n, node_position).into_any() at asked=Some(Asked::Request(RequestKind::Position))>
+            {unplaced}
             <Show when=move || placed.get()>
                 <crate::map::MiniMap num=asking.num />
             </Show>
