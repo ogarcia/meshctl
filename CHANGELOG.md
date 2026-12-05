@@ -3,6 +3,88 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.17.0 (2026-12-05)
+
+MeshCore's telemetry: repeaters and sensors that send it by themselves,
+and companions that tell theirs to whom they let.
+
+### MeshCore
+
+- A repeater or a sensor on firmware 1.19 sends its telemetry by itself
+  when it changes enough: on its page, *Send it by itself*, with how much
+  its voltage or temperature has to change. meshctl asks for it again
+  every hour and each time the radio connects. The repeater needs a
+  read-only or admin login, and a region of its own; the page says when
+  either is missing, or when it does not answer. What it sends is kept
+  among its requests, marked as sent by itself. Only tested against the
+  fake MeshCore radio: feedback from real repeaters welcome.
+- A companion is asked for its telemetry from its page, with no login.
+  It answers with what it shares with your radio, or not at all.
+- *What it may ask for*, on a companion's page: whether that contact may
+  ask your radio for its telemetry, its position and its sensors, as far
+  as your radio's MeshCore settings share them with contacts allowed to.
+  Also only tested against the fake.
+- A node's position comes from its telemetry too, asked for or sent by
+  itself, when it carries its GPS; one with no fix moves nothing.
+- Removing a channel asks, as on Meshtastic, whether its messages are
+  kept aside, back if the very same channel (name and key) is added
+  again, or deleted. It says its slot is left free, the others where
+  they are.
+- A node's kind reads by its name alone: Companion, not Companion (CHAT).
+  On a phone the node list shows it again, after how the node is heard.
+- *Guest* in a node's access reads *Guest or read-only*.
+
+### Nodes
+
+- A favourite, or a node ignored, can no longer be removed, which lost its
+  mark and brought an ignored node back as soon as it was heard; its
+  drawer says which mark to take off first. A mark comes off a node the
+  radio no longer has, so none is left that can't be removed.
+- Removing many nodes at once offers all of them first (favourites and
+  ignored left out), then 24 h to 30 d, 14 d picked to begin with.
+- The switches on a node's page sit on the right, as in the settings.
+
+### API
+
+- `GET`, `PUT` and `DELETE /radios/{radio}/nodes/{node}/telemetry-watch`
+  follow a MeshCore repeater's telemetry, told as `telemetry_watch`
+  events; requests say `pushed` when the node sent them by itself.
+- `GET` and `PUT /radios/{radio}/nodes/{node}/telemetry-access`: what a
+  MeshCore contact may ask the radio for.
+- `DELETE /radios/{radio}/meshcore/channels/{index}` takes
+  `history=keep|forget`, keep when not said.
+- Removing a favourite or ignored node is refused with 409 `node_marked`.
+
+### Fake radios
+
+Both fakes changed what they start with and how some nodes look: tests and
+scenarios counting on the old ones need to say so in their files.
+
+- Both start as factory radios. fake-meshtastic: NarrowFast, its primary
+  channel alone, Wi-Fi off, MQTT off with the firmware's defaults (no more
+  Lab channel or lab Wi-Fi). fake-meshcore: Public alone. Scenario files
+  take `[[channel]]`; `lab` brings Iberia, Galicia, ACoruña, Lugo, Ourense
+  and Pontevedra (as `#` names on MeshCore).
+- fake-meshcore's made-up keys look like real ones: contacts without an
+  `id`, the crowd's and adverts' keys no longer start with `ee`, `cc` or
+  `ad`. It says it runs v1.19.0, and its console answers as firmware
+  1.19's companion on a Heltec V4 does, settings included.
+- fake-meshtastic reboots 7 s after a change the firmware reboots for,
+  dropping its clients for a while; `PATCH /radio {"reboots": false}`
+  keeps the link. Node list and factory resets do what they say.
+- Both reboot and power off as radios do (`reboot`, `power off|on`), and
+  `--stable` keeps the same radio each start.
+- fake-meshcore: repeaters with `read_only_password` and telemetry
+  subscriptions; companions that share telemetry, `shares_telemetry`;
+  every packet heard logged, as the firmware does; messages heard straight
+  from their sender (`via=`, `advert direct`). Its Wi-Fi settings are
+  joined only on reboot.
+- fake-meshtastic: favourite and ignored nodes in files and the API,
+  texts from nodes not known and typed on the radio itself (`as me`),
+  traceroutes the radio asks for, one relay per hop in them, its own
+  telemetry by its id, and a packet taken done even if its client left.
+- Command lines take backslash escapes (`\a`, `\n`, `\xHH`, `\u{HHHH}`).
+
 ## 0.16.3 (2026-12-04)
 
 - A Meshtastic channel message no longer goes from one check to two and
