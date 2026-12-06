@@ -38,10 +38,17 @@ const CLEANING_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24
 /// How often the copies scheduled are looked at, to make those due.
 const BACKUP_CHECK: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
-/// How many copies made on their own are kept, unless said otherwise.
-const BACKUPS_KEPT: u32 = 7;
-
 const DAY: i64 = 24 * 3600;
+
+/// How often a copy is made on its own, from the seconds stored: 0, never.
+fn backup_every(seconds: i64) -> meshctl_api::BackupEvery {
+    use meshctl_api::BackupEvery;
+    match seconds {
+        ..=0 => BackupEvery::Never,
+        s if s >= 7 * DAY => BackupEvery::Weekly,
+        _ => BackupEvery::Daily,
+    }
+}
 
 /// What changed, across every radio.
 #[derive(Debug, Clone)]
@@ -1427,6 +1434,11 @@ impl Radios {
         };
         let now = crate::store::now();
         for (id, every, keep) in schedules {
+            let keep = meshctl_api::BackupSchedule {
+                every: backup_every(every),
+                keep: (keep > 0).then_some(keep),
+            }
+            .kept();
             if self.link(id) != LinkState::Ready {
                 continue;
             }
@@ -1465,26 +1477,16 @@ impl Radios {
 
     /// The copies kept of a radio, and how often one is made on its own.
     pub async fn backups(&self, id: RadioId) -> Result<meshctl_api::Backups, SettingsFailure> {
-        use meshctl_api::{BackupEvery, BackupSchedule};
         self.kind_of(id)?;
-        let schedule = match self
+        let (every, keep) = self
             .store
             .backup_schedule(id)
             .await
             .map_err(SettingsFailure::Failed)?
-        {
-            None => BackupSchedule {
-                every: BackupEvery::Never,
-                keep: BACKUPS_KEPT,
-            },
-            Some((every, keep)) => BackupSchedule {
-                every: if every >= 7 * 86_400 {
-                    BackupEvery::Weekly
-                } else {
-                    BackupEvery::Daily
-                },
-                keep,
-            },
+            .unwrap_or((0, 0));
+        let schedule = meshctl_api::BackupSchedule {
+            every: backup_every(every),
+            keep: (keep > 0).then_some(keep),
         };
         let folder = self.backup_folder(id)?;
         Ok(meshctl_api::Backups {
@@ -1501,21 +1503,21 @@ impl Radios {
     ) -> Result<(), SettingsFailure> {
         use meshctl_api::BackupEvery;
         self.kind_of(id)?;
-        if !(1..=100).contains(&schedule.keep) {
+        if schedule.keep.is_some_and(|keep| !(1..=100).contains(&keep)) {
             return Err(SettingsFailure::Invalid("keep".to_owned()));
         }
         let every = match schedule.every {
-            BackupEvery::Never => None,
-            BackupEvery::Daily => Some(86_400),
-            BackupEvery::Weekly => Some(7 * 86_400),
+            BackupEvery::Never => 0,
+            BackupEvery::Daily => DAY,
+            BackupEvery::Weekly => 7 * DAY,
         };
         self.store
-            .set_backup_schedule(id, every.map(|every| (every, schedule.keep)))
+            .set_backup_schedule(id, every, schedule.keep.unwrap_or(0))
             .await
             .map_err(SettingsFailure::Failed)?;
         // Fewer kept from now on: those past them go now.
         let folder = self.backup_folder(id)?;
-        crate::backups::prune(&folder, schedule.keep)
+        crate::backups::prune(&folder, schedule.kept())
             .map_err(|e| SettingsFailure::Failed(e.into()))?;
         tracing::info!(radio = id, ?schedule, "backup schedule");
         Ok(())

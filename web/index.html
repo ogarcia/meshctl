@@ -2310,6 +2310,24 @@
       fieldset.busy-lock { margin: 0; padding: 0; border: 0; min-width: 0; }
       /* All as wide, the widest's words in them. */
       .node-actions .pref-row button { justify-self: end; width: 13.5em; }
+      /* A radio's copies: those kept, a row each, and what putting one back
+         changes, before it does. */
+      .backup-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+      .backup-kept-title { margin: 20px 0 8px; font-size: 15px; }
+      .backup-list { list-style: none; margin: 0; padding: 0; }
+      .backup-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--mc-border); }
+      .backup-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .backup-when { font-variant-numeric: tabular-nums; }
+      .backup-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+      .backup-cli { margin-top: 12px; font-size: 13px; overflow-wrap: anywhere; }
+      .backup-preview { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 16px; }
+      .backup-preview h3, .backup-preview h4, .backup-preview p { margin: 0; }
+      .backup-preview .note { padding: 8px 12px; }
+      .backup-differences { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+      .backup-differences li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--mc-border); }
+      .backup-field { font-weight: 600; }
+      .backup-change { overflow-wrap: anywhere; }
+      .check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; }
       fieldset.busy-lock:disabled { opacity: 0.6; }
       .section-panel > .node-admin { padding: 0; }
       .node-admin { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; }

@@ -49,6 +49,8 @@ pub(crate) const ACTIONS: &str = "actions";
 pub(crate) const NODES: &str = "nodes";
 /// The radio's own log, as meshctl takes it: only the radio's, by syslog.
 pub(crate) const LOG: &str = "log";
+/// Copies of the radio's own settings: only the radio's.
+pub(crate) const BACKUPS: &str = "backups";
 
 /// How saving each section went, by its id, kept by the tab.
 #[derive(Debug, Clone, Copy)]
@@ -198,6 +200,10 @@ pub fn SectionsTab(
     let log = move || {
         !module && crate::settings::node_of().is_none() && picked.get().as_deref() == Some(LOG)
     };
+    // And, of the radio's own, its copies.
+    let backups = move || {
+        !module && crate::settings::node_of().is_none() && picked.get().as_deref() == Some(BACKUPS)
+    };
     // And, of a node administered over the mesh, its own list of nodes.
     let nodes = move || {
         !module && crate::settings::node_of().is_some() && picked.get().as_deref() == Some(NODES)
@@ -205,7 +211,10 @@ pub fn SectionsTab(
     // The one picked, or else the first.
     let current = Memo::new(move |_| {
         let picked = picked.get();
-        if matches!(picked.as_deref(), Some(SECURITY | ACTIONS | NODES | LOG)) {
+        if matches!(
+            picked.as_deref(),
+            Some(SECURITY | ACTIONS | NODES | LOG | BACKUPS)
+        ) {
             return None;
         }
         list.with(|l| {
@@ -352,6 +361,19 @@ pub fn SectionsTab(
                             <span class="edited gone">"✎"</span>
                         </button>
                     })}
+                    {crate::settings::node_of().is_none().then(|| view! {
+                        <button
+                            type="button"
+                            class:on=backups
+                            on:click=move |_| picked.set(Some(BACKUPS.to_owned()))
+                        >
+                            <span class="state none"></span>
+                            <span class="label">
+                                {move || names::section(i18n.get_locale(), "backups")}
+                            </span>
+                            <span class="edited gone">"✎"</span>
+                        </button>
+                    })}
                     <button
                         type="button"
                         class:on=actions
@@ -394,6 +416,7 @@ pub fn SectionsTab(
                 {move || nodes().then(|| view! { <crate::remote_nodes::RemoteNodesPanel /> })}
                 {move || actions().then(|| view! { <crate::node_actions::ActionsPanel /> })}
                 {move || log().then(|| view! { <crate::radio_log::RadioLogPanel /> })}
+                {move || backups().then(|| view! { <crate::backups::BackupsPanel /> })}
             </div>
         </div>
     }

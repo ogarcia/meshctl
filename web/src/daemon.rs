@@ -1463,3 +1463,98 @@ pub async fn ways() -> Result<meshctl_api::ConnectionWays, Failure> {
 pub async fn bluetooth() -> Result<meshctl_api::NearbyRadios, Failure> {
     get("/devices/bluetooth").await
 }
+
+/// A file the daemon hands over: the name it gives it, and its bytes.
+async fn attachment(path: &str, or: &str) -> Result<(String, Vec<u8>), Failure> {
+    let response = answer(with_token(Request::get(&url(path))).send().await).await?;
+    let name = response
+        .headers()
+        .get("content-disposition")
+        .and_then(|d| {
+            d.split("filename=\"")
+                .nth(1)
+                .map(|n| n.trim_end_matches('"').to_owned())
+        })
+        .unwrap_or_else(|| or.to_owned());
+    let bytes = response.binary().await.map_err(|_| Failure::Unreachable)?;
+    Ok((name, bytes))
+}
+
+/// Sends a file's bytes as they are.
+fn with_bytes(request: RequestBuilder, bytes: &[u8]) -> Result<Request, Failure> {
+    request
+        .header("Content-Type", "application/octet-stream")
+        .body(js_sys::Uint8Array::from(bytes))
+        .map_err(|_| Failure::Unreachable)
+}
+
+/// A copy of a radio's own settings, made now: its name and its bytes.
+pub async fn backup(radio: RadioId) -> Result<(String, Vec<u8>), Failure> {
+    attachment(&format!("/radios/{radio}/backup"), "meshctl-backup").await
+}
+
+/// What putting a copy back on a radio would change.
+pub async fn backup_preview(
+    radio: RadioId,
+    bytes: &[u8],
+) -> Result<meshctl_api::BackupPreview, Failure> {
+    let request = with_bytes(
+        with_token(Request::post(&url(&format!(
+            "/radios/{radio}/backup/preview"
+        )))),
+        bytes,
+    )?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+/// Puts a copy back on a radio, its private key with it if `identity`.
+pub async fn restore(radio: RadioId, bytes: &[u8], identity: bool) -> Result<(), Failure> {
+    let request = with_bytes(
+        with_token(Request::post(&url(&format!(
+            "/radios/{radio}/backup/restore?identity={identity}"
+        )))),
+        bytes,
+    )?;
+    answer(request.send().await).await.map(|_| ())
+}
+
+/// The copies kept of a radio, and how often one is made on its own.
+pub async fn backups(radio: RadioId) -> Result<meshctl_api::Backups, Failure> {
+    get(&format!("/radios/{radio}/backups")).await
+}
+
+/// Makes a copy of a radio now, kept by the daemon.
+pub async fn keep_backup(radio: RadioId) -> Result<meshctl_api::KeptBackup, Failure> {
+    let request = with_token(Request::post(&url(&format!("/radios/{radio}/backups"))));
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+/// How often a copy of a radio is made on its own, and how many kept.
+pub async fn set_backup_schedule(
+    radio: RadioId,
+    schedule: &meshctl_api::BackupSchedule,
+) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/backups/schedule"
+    ))))
+    .json(schedule)
+    .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
+/// A copy kept of a radio, by its name: its bytes.
+pub async fn kept_backup(radio: RadioId, name: &str) -> Result<Vec<u8>, Failure> {
+    attachment(&format!("/radios/{radio}/backups/{name}"), name)
+        .await
+        .map(|(_, bytes)| bytes)
+}
+
+/// Removes a copy kept of a radio.
+pub async fn remove_backup(radio: RadioId, name: &str) -> Result<(), Failure> {
+    let request = with_token(Request::delete(&url(&format!(
+        "/radios/{radio}/backups/{name}"
+    ))));
+    answer(request.send().await).await.map(|_| ())
+}

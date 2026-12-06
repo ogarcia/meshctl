@@ -202,8 +202,9 @@ async fn keep(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Resp
 ///
 /// How often meshctl makes a copy of the radio's own settings on its own,
 /// while it is connected, and how many of those it keeps: `never`, as
-/// every radio starts, `daily` or `weekly`, keeping 1 to 100. Those past
-/// them go at once.
+/// every radio starts, `daily` or `weekly`, keeping 1 to 100, or with no
+/// `keep` as many as the frequency keeps by default (14 daily, 5 weekly).
+/// Those past them go at once. How many stays while copies stop.
 #[utoipa::path(
     put,
     path = "/radios/{radio}/backups/schedule",

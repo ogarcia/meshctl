@@ -4,6 +4,7 @@
   "section.actions": "Accións",
   "section.nodes": "Nodos",
   "section.log": "Rexistro",
+  "section.backups": "Copias de seguridade",
   "section.position": "Posición",
   "section.power": "Enerxía",
   "section.network": "Rede",
@@ -25,7 +26,6 @@
   "section.tak": "TAK",
   "section.telemetry": "Telemetría",
   "section.traffic_management": "Xestión do tráfico",
-
   "region.UNSET": "Sen definir",
   "region.US": "Estados Unidos",
   "region.EU_433": "Unión Europea 433 MHz",
@@ -64,7 +64,6 @@
   "region.ITU2_70CM": "UIT Rexión 2, 70 cm (radioafeccionados)",
   "region.ITU3_70CM": "UIT Rexión 3, 70 cm (radioafeccionados)",
   "region.ITU2_125CM": "UIT Rexión 2, 1,25 m (radioafeccionados)",
-
   "role.CLIENT": "Cliente",
   "role.CLIENT_MUTE": "Cliente silencioso",
   "role.CLIENT_HIDDEN": "Cliente oculto",
@@ -80,7 +79,6 @@
   "role.LOST_AND_FOUND": "Obxectos perdidos",
   "role.CHAT": "Compañeiro",
   "role.ROOM": "Sala",
-
   "routing_error.NO_ROUTE": "Sen ruta ao destino",
   "routing_error.GOT_NAK": "Rexeitado ao pasalo",
   "routing_error.TIMEOUT": "Esgotouse o tempo",
@@ -102,7 +100,6 @@
   "routing_error.REFUSED": "A radio non o aceptou",
   "routing_error.TX_QUEUE_FULL": "A cola de envío da radio seguía chea",
   "routing_error.PKI_SEND_FAIL_PUBLIC_KEY": "Sen a chave pública do destino",
-
   "store_forward.ROUTER_ERROR": "Erro do servidor",
   "store_forward.ROUTER_HEARTBEAT": "Latexo do servidor",
   "store_forward.ROUTER_PING": "Ping do servidor",
@@ -118,7 +115,6 @@
   "store_forward.CLIENT_PING": "Ping dun cliente",
   "store_forward.CLIENT_PONG": "Un cliente responde ao ping",
   "store_forward.CLIENT_ABORT": "Un cliente cancélao",
-
   "field.config.device.button_gpio": "GPIO do botón",
   "field.config.device.button_gpio.about": "Pin GPIO do botón de usuario; pódese reasignar en placas con varios botóns.",
   "field.config.device.buzzer_gpio": "GPIO do zumbador",
@@ -440,7 +436,6 @@
   "field.module.traffic_management.rate_limit_max_packets.about": "O máximo de paquetes que pode enviar un nodo en cada xanela.",
   "field.module.traffic_management.unknown_packet_threshold": "Limiar de paquetes indescifrables",
   "field.module.traffic_management.unknown_packet_threshold.about": "Paquetes indescifrables que pode enviar un nodo en 5 minutos antes de que se descarten.",
-
   "choice.rebroadcast_mode.ALL": "Todo",
   "choice.rebroadcast_mode.ALL_SKIP_DECODING": "Todo, sen descifrar",
   "choice.rebroadcast_mode.LOCAL_ONLY": "Só as canles propias",
@@ -552,7 +547,6 @@
   "choice.role.RTO": "Radiooperador",
   "choice.role.K9": "Unidade canina",
   "choice.inverted": "{angle}°, invertida",
-
   "interval.default": "Predeterminado",
   "interval.off": "Desactivado",
   "interval.on_change": "Só ao cambiar",

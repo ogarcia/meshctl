@@ -4,6 +4,7 @@
   "section.actions": "Acciones",
   "section.nodes": "Nodos",
   "section.log": "Registro",
+  "section.backups": "Copias de seguridad",
   "section.position": "Posición",
   "section.power": "Energía",
   "section.network": "Red",
@@ -25,7 +26,6 @@
   "section.tak": "TAK",
   "section.telemetry": "Telemetría",
   "section.traffic_management": "Gestión del tráfico",
-
   "region.UNSET": "Sin definir",
   "region.US": "Estados Unidos",
   "region.EU_433": "Unión Europea 433 MHz",
@@ -64,7 +64,6 @@
   "region.ITU2_70CM": "UIT Región 2, 70 cm (radioaficionados)",
   "region.ITU3_70CM": "UIT Región 3, 70 cm (radioaficionados)",
   "region.ITU2_125CM": "UIT Región 2, 1,25 m (radioaficionados)",
-
   "role.CLIENT": "Cliente",
   "role.CLIENT_MUTE": "Cliente silencioso",
   "role.CLIENT_HIDDEN": "Cliente oculto",
@@ -80,7 +79,6 @@
   "role.LOST_AND_FOUND": "Objetos perdidos",
   "role.CHAT": "Compañero",
   "role.ROOM": "Sala",
-
   "routing_error.NO_ROUTE": "Sin ruta al destino",
   "routing_error.GOT_NAK": "Rechazado al pasarlo",
   "routing_error.TIMEOUT": "Se acabó el tiempo",
@@ -102,7 +100,6 @@
   "routing_error.REFUSED": "La radio no lo aceptó",
   "routing_error.TX_QUEUE_FULL": "La cola de envío de la radio seguía llena",
   "routing_error.PKI_SEND_FAIL_PUBLIC_KEY": "Sin la clave pública del destino",
-
   "store_forward.ROUTER_ERROR": "Error del servidor",
   "store_forward.ROUTER_HEARTBEAT": "Latido del servidor",
   "store_forward.ROUTER_PING": "Ping del servidor",
@@ -118,7 +115,6 @@
   "store_forward.CLIENT_PING": "Ping de un cliente",
   "store_forward.CLIENT_PONG": "Un cliente responde al ping",
   "store_forward.CLIENT_ABORT": "Un cliente lo cancela",
-
   "field.config.device.button_gpio": "GPIO del botón",
   "field.config.device.button_gpio.about": "Pin GPIO del botón de usuario; se puede reasignar en placas con varios botones.",
   "field.config.device.buzzer_gpio": "GPIO del zumbador",
@@ -440,7 +436,6 @@
   "field.module.traffic_management.rate_limit_max_packets.about": "El máximo de paquetes que puede enviar un nodo en cada ventana.",
   "field.module.traffic_management.unknown_packet_threshold": "Umbral de paquetes indescifrables",
   "field.module.traffic_management.unknown_packet_threshold.about": "Paquetes indescifrables que puede enviar un nodo en 5 minutos antes de que se descarten.",
-
   "choice.rebroadcast_mode.ALL": "Todo",
   "choice.rebroadcast_mode.ALL_SKIP_DECODING": "Todo, sin descifrar",
   "choice.rebroadcast_mode.LOCAL_ONLY": "Solo los canales propios",
@@ -552,7 +547,6 @@
   "choice.role.RTO": "Radiooperador",
   "choice.role.K9": "Unidad canina",
   "choice.inverted": "{angle}°, invertida",
-
   "interval.default": "Por defecto",
   "interval.off": "Desactivado",
   "interval.on_change": "Solo al cambiar",

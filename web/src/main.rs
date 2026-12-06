@@ -7,6 +7,7 @@ mod about;
 mod admin_keys;
 mod app;
 mod auto_replies;
+mod backups;
 mod badge;
 mod channel_settings;
 mod charts;

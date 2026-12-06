@@ -3177,9 +3177,18 @@ pub struct Backups {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct BackupSchedule {
     pub every: BackupEvery,
-    /// 1 to 100.
-    #[cfg_attr(feature = "openapi", schema(example = 7))]
-    pub keep: u32,
+    /// 1 to 100, as chosen; none for as many as `every` keeps by default
+    /// (14 daily, 5 weekly), following it when it changes.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = 14))]
+    pub keep: Option<u32>,
+}
+
+impl BackupSchedule {
+    /// How many are kept: as chosen, or as `every` keeps by default.
+    pub fn kept(&self) -> u32 {
+        self.keep.unwrap_or(self.every.kept_by_default())
+    }
 }
 
 /// How often a copy is made on its own.
@@ -3190,6 +3199,17 @@ pub enum BackupEvery {
     Never,
     Daily,
     Weekly,
+}
+
+impl BackupEvery {
+    /// How many copies are kept unless said otherwise: two weeks of daily
+    /// ones, a month of weekly ones.
+    pub fn kept_by_default(self) -> u32 {
+        match self {
+            Self::Never | Self::Daily => 14,
+            Self::Weekly => 5,
+        }
+    }
 }
 
 /// A copy kept of a radio's own settings.

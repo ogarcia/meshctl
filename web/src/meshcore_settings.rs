@@ -50,16 +50,19 @@ pub enum DevicePart {
     Sharing,
     /// How it paces and hears what it sends and passes on.
     Advanced,
+    /// Copies of its settings, kept and put back.
+    Backups,
     /// What it can be told to do.
     Actions,
 }
 
-pub const PARTS: [DevicePart; 6] = [
+pub const PARTS: [DevicePart; 7] = [
     DevicePart::Device,
     DevicePart::Wifi,
     DevicePart::Contacts,
     DevicePart::Sharing,
     DevicePart::Advanced,
+    DevicePart::Backups,
     DevicePart::Actions,
 ];
 
@@ -71,7 +74,7 @@ fn part_differs(part: DevicePart, a: &MeshcoreSettings, b: &MeshcoreSettings) ->
                 || a.buzzer != b.buzzer
                 || a.adc_multiplier != b.adc_multiplier
         }
-        DevicePart::Wifi | DevicePart::Actions => false,
+        DevicePart::Wifi | DevicePart::Backups | DevicePart::Actions => false,
         DevicePart::Contacts => {
             a.manual_add_contacts != b.manual_add_contacts || a.auto_add != b.auto_add
         }
@@ -483,6 +486,7 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
                         DevicePart::Contacts => t_string!(i18n, mc_section_contacts).to_string(),
                         DevicePart::Sharing => t_string!(i18n, mc_section_sharing).to_string(),
                         DevicePart::Advanced => t_string!(i18n, mc_tab_advanced).to_string(),
+                        DevicePart::Backups => crate::names::section(locale, "backups"),
                         DevicePart::Actions => crate::names::section(locale, "actions"),
                     }
                 };
@@ -541,6 +545,10 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
                             DevicePart::Wifi => {
                                 view! { <crate::meshcore_wifi::MeshcoreWifiTab /> }.into_any()
                             }
+                            DevicePart::Backups => view! {
+                                <crate::backups::BackupsPanel meshcore=true />
+                            }
+                            .into_any(),
                             DevicePart::Actions => view! {
                                 <crate::node_actions::ActionsPanel meshcore=true />
                             }

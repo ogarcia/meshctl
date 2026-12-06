@@ -4,6 +4,7 @@
   "section.actions": "Actions",
   "section.nodes": "Nodes",
   "section.log": "Log",
+  "section.backups": "Backups",
   "section.position": "Position",
   "section.power": "Power",
   "section.network": "Network",
@@ -25,7 +26,6 @@
   "section.tak": "TAK",
   "section.telemetry": "Telemetry",
   "section.traffic_management": "Traffic management",
-
   "region.UNSET": "Unset",
   "region.US": "United States",
   "region.EU_433": "European Union 433 MHz",
@@ -64,7 +64,6 @@
   "region.ITU2_70CM": "ITU Region 2, 70 cm (amateur)",
   "region.ITU3_70CM": "ITU Region 3, 70 cm (amateur)",
   "region.ITU2_125CM": "ITU Region 2, 1.25 m (amateur)",
-
   "role.CLIENT": "Client",
   "role.CLIENT_MUTE": "Client, muted",
   "role.CLIENT_HIDDEN": "Client, hidden",
@@ -80,7 +79,6 @@
   "role.LOST_AND_FOUND": "Lost and found",
   "role.CHAT": "Companion",
   "role.ROOM": "Room",
-
   "routing_error.NO_ROUTE": "No route to it",
   "routing_error.GOT_NAK": "Refused on the way",
   "routing_error.TIMEOUT": "Timed out",
@@ -102,7 +100,6 @@
   "routing_error.REFUSED": "The radio refused it",
   "routing_error.TX_QUEUE_FULL": "The radio's send queue stayed full",
   "routing_error.PKI_SEND_FAIL_PUBLIC_KEY": "No public key for it",
-
   "store_forward.ROUTER_ERROR": "Server error",
   "store_forward.ROUTER_HEARTBEAT": "Server heartbeat",
   "store_forward.ROUTER_PING": "Server ping",
@@ -118,7 +115,6 @@
   "store_forward.CLIENT_PING": "A client's ping",
   "store_forward.CLIENT_PONG": "A client answers a ping",
   "store_forward.CLIENT_ABORT": "A client calls it off",
-
   "choice.rebroadcast_mode.ALL": "All",
   "choice.rebroadcast_mode.ALL_SKIP_DECODING": "All, skipping decoding",
   "choice.rebroadcast_mode.LOCAL_ONLY": "Local only",
@@ -230,7 +226,6 @@
   "choice.role.RTO": "Radio operator",
   "choice.role.K9": "K9",
   "choice.inverted": "{angle}°, inverted",
-
   "interval.default": "Default",
   "interval.off": "Off",
   "interval.on_change": "Only on a change",
