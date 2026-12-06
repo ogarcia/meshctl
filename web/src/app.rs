@@ -3802,19 +3802,19 @@ fn HeadingMore(
                                 <button
                                     role="menuitem"
                                     disabled=move || !may_admin.is_none_or(|m| m.get())
+                                    // Why it is off, said aside: its words stay
+                                    // the menu's own.
+                                    title=move || {
+                                        (!may_admin.is_none_or(|m| m.get()))
+                                            .then(|| t_string!(i18n, admin_needs_login))
+                                    }
                                     on:click=move |_| {
                                         open.set(false);
                                         live.go(Page::NodeSettings);
                                     }
                                 >
                                     <span class="icon" inner_html=GEAR></span>
-                                    {move || {
-                                        if may_admin.is_none_or(|m| m.get()) {
-                                            t_string!(i18n, admin_title)
-                                        } else {
-                                            t_string!(i18n, admin_needs_login)
-                                        }
-                                    }}
+                                    {t!(i18n, admin_title)}
                                 </button>
                             }
                         })}
