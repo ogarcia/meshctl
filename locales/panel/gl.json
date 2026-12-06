@@ -724,6 +724,8 @@
   "nodes_advert_hop": "Sen ruta · anuncio a 1 salto",
   "nodes_advert_hops": "Sen ruta · anuncio a {n} saltos",
   "nodes_unkept": "Sen engadir",
+  "nodes_search_one": "Buscar entre 1 nodo",
+  "nodes_search": "Buscar entre {n} nodos",
   "nodes_reach": "Alcance",
   "check_shared_title": "Chave pública compartida",
   "check_shared_text": "A súa chave pública é a mesma que a doutros nodos oídos na última semana: {nodes}. Cada un pode ler o que se lles envía só aos outros. Pasa con radios que veñen coa mesma chave, ou cuxa configuración se copiou doutra: xerar unha chave nova no nodo arránxao.",

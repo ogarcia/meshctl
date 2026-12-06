@@ -354,7 +354,13 @@ fn NodeList() -> impl IntoView {
                 <div class="node-search">
                     <input
                         type="search"
-                        placeholder=move || t_string!(i18n, search)
+                        // How many the filter chosen shows, said where it
+                        // takes no room: while nothing is typed, as then the
+                        // list is all of them.
+                        placeholder=move || match shown.with(Vec::len) {
+                            1 => t_string!(i18n, nodes_search_one).to_owned(),
+                            n => t_string!(i18n, nodes_search).replace("{n}", &n.to_string()),
+                        }
                         prop:value=move || filter.get()
                         on:input=move |ev| filter.set(event_target_value(&ev))
                     />

@@ -724,6 +724,8 @@
   "nodes_advert_hop": "No route · advert 1 hop away",
   "nodes_advert_hops": "No route · advert {n} hops away",
   "nodes_unkept": "Not added",
+  "nodes_search_one": "Search 1 node",
+  "nodes_search": "Search {n} nodes",
   "nodes_reach": "Reach",
   "check_shared_title": "Public key shared",
   "check_shared_text": "Its public key is the same as that of other nodes heard in the latest week: {nodes}. Each of them can read what is sent to the others alone. It happens with radios that came with the same key, or whose settings were copied from another: making a new key on this node ends it.",
