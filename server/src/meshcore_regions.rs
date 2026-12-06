@@ -74,6 +74,112 @@ pub fn default(said: &str) -> Option<Option<String>> {
     Some((name != "<null>" && !name.is_empty()).then(|| name.to_owned()))
 }
 
+/// Whether a reply may have been cut, as a tree too long for one.
+pub fn cut(said: &str) -> bool {
+    said.len() >= REPLY_MOST
+}
+
+/// The names `region list allowed` or `denied` says, a comma between,
+/// whether the wildcard is one of them, and the others. None if one may
+/// have been left out, as the firmware leaves out those that do not fit,
+/// or it is not a list.
+pub fn names(said: &str) -> Option<(bool, Vec<String>)> {
+    let said = said.trim();
+    if said.starts_with("Err") || said.len() + LONGEST + 2 >= REPLY_MOST {
+        return None;
+    }
+    if said == "-none-" || said.is_empty() {
+        return Some((false, Vec::new()));
+    }
+    let mut wildcard = false;
+    let mut names = Vec::new();
+    for name in said.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        if name == "*" {
+            wildcard = true;
+        } else {
+            names.push(name.to_owned());
+        }
+    }
+    Some((wildcard, names))
+}
+
+/// One region as `region get` says it: its name, its parent's in
+/// brackets unless the wildcard, and `F` if it floods in it. Its name and
+/// its parent's by how the firmware finds them, with no `#`.
+pub fn region_said(said: &str) -> Option<NodeRegion> {
+    let said = said.trim();
+    if said.starts_with("Err") {
+        return None;
+    }
+    let mut words = said.split_whitespace();
+    let name = key(words.next()?).to_owned();
+    let mut parent = None;
+    let mut flood = false;
+    for word in words {
+        if let Some(inside) = word.strip_prefix('(').and_then(|w| w.strip_suffix(')')) {
+            parent = Some(key(inside).to_owned());
+        } else if word == "F" {
+            flood = true;
+        } else {
+            return None;
+        }
+    }
+    Some(NodeRegion {
+        name,
+        parent,
+        flood,
+    })
+}
+
+/// The region `region home` says is its home: none for the wildcard.
+pub fn home(said: &str) -> Option<Option<String>> {
+    let name = said.trim().strip_prefix("home is ")?.trim();
+    Some((name != "*" && !name.is_empty()).then(|| key(name).to_owned()))
+}
+
+/// The regions in the order a tree has them: each parent before those
+/// under it, as `region` lists them, those whose parent is not there at
+/// the top.
+pub fn ordered(regions: Vec<NodeRegion>) -> Vec<NodeRegion> {
+    fn under(all: &[NodeRegion], parent: Option<&str>, out: &mut Vec<NodeRegion>, depth: usize) {
+        for region in all {
+            if region.parent.as_deref() == parent && depth <= MOST {
+                out.push(region.clone());
+                under(all, Some(&region.name), out, depth + 1);
+            }
+        }
+    }
+    let known: BTreeSet<String> = regions.iter().map(|r| r.name.clone()).collect();
+    let regions: Vec<NodeRegion> = regions
+        .into_iter()
+        .map(|mut r| {
+            if r.parent.as_ref().is_some_and(|p| !known.contains(p)) {
+                r.parent = None;
+            }
+            r
+        })
+        .collect();
+    let mut out = Vec::new();
+    under(&regions, None, &mut out, 0);
+    out
+}
+
+/// The regions read in the order of those wanted, the others after: so
+/// that a tree read by parts, which come in no order of their own, stays as
+/// it was edited.
+pub fn as_wanted(read: &mut NodeRegions, wanted: &NodeRegions) {
+    let at = |name: &str| {
+        wanted
+            .regions
+            .iter()
+            .position(|r| key(&r.name) == key(name))
+            .unwrap_or(usize::MAX)
+    };
+    let mut regions = std::mem::take(&mut read.regions);
+    regions.sort_by_key(|r| at(&r.name));
+    read.regions = ordered(regions);
+}
+
 /// Why a tree is not one the node can have, if it is not.
 pub fn invalid(wanted: &NodeRegions) -> Option<String> {
     if wanted.regions.len() > MOST {
@@ -262,6 +368,81 @@ mod tests {
             Some(Some("galicia".to_owned()))
         );
         assert_eq!(default("Err - ??"), None);
+    }
+
+    #[test]
+    fn a_tree_too_long_for_a_reply_is_read_by_parts() {
+        assert_eq!(
+            names("*,galicia,lugo"),
+            Some((true, vec!["galicia".to_owned(), "lugo".to_owned()]))
+        );
+        assert_eq!(names("-none-"), Some((false, Vec::new())));
+        // One that may have left names out, or no list.
+        assert_eq!(names(&"a,".repeat(70)), None);
+        assert_eq!(names("Err - use 'allowed' or 'denied'"), None);
+        assert_eq!(
+            region_said(" coruna (#galicia) F"),
+            Some(region("coruna", Some("galicia"), true))
+        );
+        assert_eq!(region_said(" #lugo "), Some(region("lugo", None, false)));
+        assert_eq!(region_said("Err - not found"), None);
+        assert_eq!(home(" home is *"), Some(None));
+        assert_eq!(home(" home is galicia"), Some(Some("galicia".to_owned())));
+        // Parents first, whatever order they come in.
+        assert_eq!(
+            ordered(vec![
+                region("coruna", Some("galicia"), true),
+                region("iberia", None, true),
+                region("galicia", Some("iberia"), true),
+                region("lost", Some("gone"), false),
+            ]),
+            vec![
+                region("iberia", None, true),
+                region("galicia", Some("iberia"), true),
+                region("coruna", Some("galicia"), true),
+                region("lost", None, false),
+            ]
+        );
+        // Read back as edited.
+        let mut read = NodeRegions {
+            regions: vec![
+                region("galicia", None, true),
+                region("iberia", None, true),
+                region("lugo", Some("galicia"), false),
+                region("coruna", Some("galicia"), true),
+            ],
+            ..NodeRegions::default()
+        };
+        let wanted = NodeRegions {
+            regions: vec![
+                region("iberia", None, true),
+                region("galicia", None, true),
+                region("coruna", Some("galicia"), true),
+                region("lugo", Some("galicia"), false),
+            ],
+            ..NodeRegions::default()
+        };
+        as_wanted(&mut read, &wanted);
+        assert_eq!(read, wanted);
+    }
+
+    #[test]
+    fn a_rename_puts_the_new_moves_those_under_and_removes_the_old() {
+        let had = tree("* F\n galicia F\n  coruna F\n").unwrap();
+        let wanted = NodeRegions {
+            regions: vec![region("gz", None, true), region("coruna", Some("gz"), true)],
+            wildcard_flood: true,
+            ..NodeRegions::default()
+        };
+        assert_eq!(
+            commands(&had, &wanted),
+            vec![
+                "region put gz",
+                "region put coruna gz",
+                "region remove galicia",
+                "region save",
+            ]
+        );
     }
 
     #[test]

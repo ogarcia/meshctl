@@ -4811,14 +4811,53 @@ impl Radios {
             .meshcore_remote(node, "region", true)
             .await
             .map_err(node_admin_failure)?;
-        let Some(mut read) = regions::tree(&said) else {
-            return Err(SettingsFailure::Refused(said));
+        let mut read = match regions::tree(&said) {
+            Some(read) => read,
+            // Too long for a reply: by parts.
+            None if regions::cut(&said) => self.read_meshcore_regions_by_parts(mesh, node).await?,
+            None => return Err(SettingsFailure::Refused(said)),
         };
         let said = mesh
             .meshcore_remote(node, "region default", true)
             .await
             .map_err(node_admin_failure)?;
         read.default = regions::default(&said).ok_or(SettingsFailure::Refused(said))?;
+        Ok(read)
+    }
+
+    /// A MeshCore node's regions when its tree is too long for a reply, as
+    /// a few dozen are: the names of those it floods in and of the rest,
+    /// then each, its parent and whether it floods, and its home. Its
+    /// default as read by the caller.
+    async fn read_meshcore_regions_by_parts(
+        &self,
+        mesh: &Mesh,
+        node: u32,
+    ) -> Result<meshctl_api::NodeRegions, SettingsFailure> {
+        use crate::meshcore_regions as regions;
+        let ask = |command: String| async move {
+            mesh.meshcore_remote(node, &command, true)
+                .await
+                .map_err(node_admin_failure)
+        };
+        let mut read = meshctl_api::NodeRegions::default();
+        let mut names = Vec::new();
+        for which in ["allowed", "denied"] {
+            let said = ask(format!("region list {which}")).await?;
+            let (wildcard, listed) = regions::names(&said).ok_or(SettingsFailure::Refused(said))?;
+            if which == "allowed" {
+                read.wildcard_flood = wildcard;
+            }
+            names.extend(listed);
+        }
+        let mut found = Vec::new();
+        for name in names {
+            let said = ask(format!("region get {name}")).await?;
+            found.push(regions::region_said(&said).ok_or(SettingsFailure::Refused(said))?);
+        }
+        read.regions = regions::ordered(found);
+        let said = ask("region home".to_owned()).await?;
+        read.home = regions::home(&said).ok_or(SettingsFailure::Refused(said))?;
         Ok(read)
     }
 
@@ -4850,7 +4889,9 @@ impl Radios {
             }
         }
         tracing::info!(radio = id, node, "MeshCore node's regions changed");
-        self.read_meshcore_regions(&mesh, node).await
+        let mut read = self.read_meshcore_regions(&mesh, node).await?;
+        regions::as_wanted(&mut read, wanted);
+        Ok(read)
     }
 
     async fn meshcore_setperm(

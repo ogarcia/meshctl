@@ -227,6 +227,50 @@ fn region(node: &mut Contact, rest: &str) -> String {
             }
             None => "Err - unknown region".to_owned(),
         },
+        // Those it floods in, or not, by name, a comma between: those that
+        // do not fit left out, as the firmware does.
+        ["list", which, ..] => {
+            let flooding = match *which {
+                "allowed" => true,
+                "denied" => false,
+                _ => return "Err - use 'allowed' or 'denied'".to_owned(),
+            };
+            let mut out = String::new();
+            if map.wildcard_flood == flooding {
+                out.push_str("*,");
+            }
+            for (name, _, flood) in &map.regions {
+                let name = bare(name);
+                if *flood == flooding && out.len() + name.len() + 2 < 160 {
+                    out.push_str(name);
+                    out.push(',');
+                }
+            }
+            out.pop();
+            if out.is_empty() {
+                "-none-".to_owned()
+            } else {
+                out
+            }
+        }
+        // One, its parent's name if not the wildcard, and F if it floods.
+        ["get", name, ..] => match find(map, name) {
+            Some(Some(at)) => {
+                let (name, parent, flood) = &map.regions[at];
+                let flood = if *flood { "F" } else { "" };
+                let parent = parent.as_ref().and_then(|p| {
+                    map.regions
+                        .iter()
+                        .find(|(n, ..)| bare(n) == bare(p))
+                        .map(|(n, ..)| n.clone())
+                });
+                match parent {
+                    Some(parent) => format!(" {name} ({parent}) {flood}"),
+                    None => format!(" {name} {flood}"),
+                }
+            }
+            _ => "Err - not found".to_owned(),
+        },
         ["home"] => format!(" home is {}", map.home.as_deref().map_or("*", bare)),
         ["home", name, ..] => match find(map, name) {
             Some(at) => {
