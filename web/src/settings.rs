@@ -808,11 +808,11 @@ fn AdminMenu(
                         Signal::derive(move || t_string!(i18n, acl_title).to_owned()),
                     )}
                     {item(REGIONS.to_owned(), named("regions"))}
-                    {item(ACTIONS.to_owned(), named("actions"))}
                     {item(
                         CONSOLE.to_owned(),
                         Signal::derive(move || t_string!(i18n, console_title).to_owned()),
                     )}
+                    {item(ACTIONS.to_owned(), named("actions"))}
                 </div>
             </nav>
         }
