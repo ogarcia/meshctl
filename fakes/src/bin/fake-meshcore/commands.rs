@@ -953,7 +953,7 @@ pub fn answer(
         }
         // SEND_CONTROL_DATA: sent zero hop. A discovery, of the kinds its
         // filter's bits say, is answered by each contact heard straight of
-        // those, that answers, and by a repeater heard straight that never
+        // those, that answers, and by those heard straight that never
         // advertised here, at random waits as the firmware's: each the SNR it
         // heard it at, the tag and its whole key, pushed as heard. The
         // repeaters four times in two minutes at most.
@@ -983,8 +983,17 @@ pub fn answer(
                 .filter(|c| c.hops() == Some(0) && c.ways.answers && wanted(c.kind))
                 .map(|c| (c.kind, c.key))
                 .collect();
-            if repeaters {
-                answering.push((2, crate::radio::seeded_key("never advertised")));
+            // Those heard straight that never advertised here: two repeaters
+            // and a sensor, while the radio does not keep them.
+            for (kind, seed) in [
+                (2, "never advertised"),
+                (2, "never advertised either"),
+                (4, "never advertised sensor"),
+            ] {
+                let key = crate::radio::seeded_key(seed);
+                if wanted(kind) && !radio.contacts.iter().any(|c| c.key == key) {
+                    answering.push((kind, key));
+                }
             }
             meshctl_fakes::say!("discovery of {filter:#04x}: {} answer", answering.len());
             let tag = tag.to_vec();
