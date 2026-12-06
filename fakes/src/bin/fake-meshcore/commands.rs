@@ -714,6 +714,28 @@ pub fn answer(
             }
             _ => error(6),
         },
+        // EXPORT_PRIVATE_KEY, unless built without it.
+        0x17 if !radio.key_export => vec![vec![0x0f]],
+        0x17 => {
+            let mut frame = vec![0x0e];
+            frame.extend(crate::radio::private_key());
+            vec![frame]
+        }
+        // IMPORT_PRIVATE_KEY: it is another node from now on, its
+        // contacts kept.
+        0x18 if !radio.key_export => vec![vec![0x0f]],
+        0x18 => match data
+            .get(..64)
+            .and_then(|key| <&[u8; 64]>::try_from(key).ok())
+            .and_then(crate::radio::public_of)
+        {
+            Some(key) => {
+                meshctl_fakes::say!("keyed anew, {}", crate::frames::hex_of(&key[..4]));
+                crate::radio::set_me(key);
+                ok()
+            }
+            None => error(6),
+        },
         // GET_BATT_AND_STORAGE
         0x14 => {
             let mut frame = vec![0x0c];
@@ -1116,6 +1138,31 @@ mod as_the_firmware {
         let info = answer(&[0x16, 8], &radio, &events)[0].clone();
         assert_eq!(info[4..8], 654_321u32.to_le_bytes());
         assert_eq!(pin(0), vec![0x00]);
+    }
+
+    #[test]
+    fn its_private_key_goes_out_and_in_unless_built_without() {
+        let (radio, events) = radio();
+        let was = crate::radio::me();
+        let out = answer(&[0x17], &radio, &events)[0].clone();
+        assert_eq!(out.len(), 65);
+        assert_eq!(out[0], 0x0e);
+        assert_eq!(out[33..], was);
+        // Another's, and it is that one.
+        let mut other = [7u8; 64];
+        other[32..].copy_from_slice(&[0xab; 32]);
+        let mut frame = vec![0x18];
+        frame.extend(other);
+        assert_eq!(answer(&frame, &radio, &events)[0], vec![0x00]);
+        assert_eq!(crate::radio::me(), [0xab; 32]);
+        // No key at all, refused.
+        let mut zeros = vec![0x18];
+        zeros.extend([0u8; 64]);
+        assert_eq!(answer(&zeros, &radio, &events)[0], vec![0x01, 6]);
+        radio.lock().unwrap().key_export = false;
+        assert_eq!(answer(&[0x17], &radio, &events)[0], vec![0x0f]);
+        assert_eq!(answer(&frame, &radio, &events)[0], vec![0x0f]);
+        crate::radio::set_me(was);
     }
 
     #[tokio::test]

@@ -199,6 +199,7 @@ impl Fake for Api {
             "busy_secs": crate::control::busy_secs(&mut radio),
             "echoes": radio.echoes,
             "wifi": radio.wifi.is_some(),
+            "key_export": radio.key_export,
             "stall": radio.stalls.iter().map(|stall| json!({
                 "code": stall.code.map(crate::link::command_name),
                 "raw_prefix": crate::frames::hex_of(&stall.raw_prefix),
@@ -260,6 +261,9 @@ impl Fake for Api {
             {"key": "wifi", "label": "Built with Wi-Fi", "type": "boolean", "default": true,
              "secret": false, "repeated": false,
              "help": "its console's wifi commands, as firmware 1.18.0 built with it; off, it knows none of them, as most radios; on again, with no network"},
+            {"key": "key_export", "label": "Built letting its private key out and in",
+             "type": "boolean", "default": true, "secret": false, "repeated": false,
+             "help": "off, it answers RESP_CODE_DISABLED to exporting or importing it, as firmware built more securely"},
             {"key": "stall", "label": "Commands held before they are answered", "type": "json",
              "default": [], "secret": false, "repeated": false,
              "help": "each {code: CMD_… or its number, raw_prefix: hex, ms, times}, or in short, a comma between, CMD_GET_CONTACT_BY_KEY/1e41:17000*1: those of the code, or starting so, held so long, so many times (none, always), nothing else done meanwhile; [] or null, none"},
@@ -270,10 +274,9 @@ impl Fake for Api {
         let Some(given) = given.as_object() else {
             return Err("an object".into());
         };
-        if let Some(key) = given
-            .keys()
-            .find(|k| !["battery", "busy", "echoes", "wifi", "stall"].contains(&k.as_str()))
-        {
+        if let Some(key) = given.keys().find(|k| {
+            !["battery", "busy", "echoes", "wifi", "key_export", "stall"].contains(&k.as_str())
+        }) {
             return Err(format!("unknown field `{key}`"));
         }
         let battery = match given.get("battery") {
@@ -305,6 +308,10 @@ impl Fake for Api {
             None => None,
             Some(value) => Some(value.as_bool().ok_or("wifi: true or false")?),
         };
+        let key_export = match given.get("key_export") {
+            None => None,
+            Some(value) => Some(value.as_bool().ok_or("key_export: true or false")?),
+        };
         let stalls = match given.get("stall") {
             None => None,
             Some(Value::Null) => Some(Vec::new()),
@@ -333,6 +340,9 @@ impl Fake for Api {
         }
         if let Some(echoes) = echoes {
             radio.echoes = echoes;
+        }
+        if let Some(key_export) = key_export {
+            radio.key_export = key_export;
         }
         // What it has kept stays, as long as it is built with it.
         match wifi {

@@ -193,6 +193,9 @@ pub struct Radio {
     pub said: std::collections::HashMap<u8, (String, String, u32)>,
     /// Whether repeaters are heard passing on what is sent on a channel.
     pub echoes: bool,
+    /// Whether it is built letting its private key out and in, as the
+    /// firmware is unless built more securely.
+    pub key_export: bool,
     /// The commands it holds before answering, for a test to have later
     /// ones wait behind them.
     pub stalls: Vec<Stall>,
@@ -532,6 +535,7 @@ impl Radio {
             send_scope: None,
             said: std::collections::HashMap::new(),
             echoes: true,
+            key_export: true,
             stalls: Vec::new(),
             clock_offset: -3600,
             busy: (0, at, 0),
@@ -594,6 +598,7 @@ impl Radio {
         factory.at_random = self.at_random;
         (factory.lat, factory.lon) = (self.lat, self.lon);
         factory.echoes = self.echoes;
+        factory.key_export = self.key_export;
         factory.stalls = std::mem::take(&mut self.stalls);
         factory.clock_offset = self.clock_offset;
         factory.busy = self.busy;
@@ -620,6 +625,7 @@ impl Radio {
         self.said.clear();
         self.stalls.clear();
         self.echoes = true;
+        self.key_export = true;
     }
 
     /// A contact it keeps, by its key.
@@ -733,4 +739,29 @@ mod stalls {
             vec![0x1e, 0x41]
         );
     }
+}
+
+/// Its private key, as it lets it out: unlike the firmware's, which makes
+/// its public key from it, the fake's carries it in its second half, after
+/// a first one made from it.
+pub fn private_key() -> [u8; 64] {
+    use sha2::{Digest, Sha256};
+    let me = me();
+    let mut key = [0; 64];
+    let made = Sha256::new()
+        .chain_update(b"private")
+        .chain_update(me)
+        .finalize();
+    key[..32].copy_from_slice(&made);
+    key[32..].copy_from_slice(&me);
+    key
+}
+
+/// The public key a private one let in stands for, as the fake keys them;
+/// none for one of zeros, which the firmware takes for no key.
+pub fn public_of(private: &[u8; 64]) -> Option<[u8; 32]> {
+    if private[..32].iter().all(|b| *b == 0) {
+        return None;
+    }
+    private[32..].try_into().ok()
 }

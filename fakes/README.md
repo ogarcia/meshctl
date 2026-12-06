@@ -452,7 +452,12 @@ off before its OK: it formats its file system, every client dropped, and
 reboots a second later keyed anew, at random, named after its key's first
 four bytes in hex (`1AE68D2A`), as the firmware names itself on its first
 start, with no contacts and Public alone; where it is, and what the fake
-is told (its battery, echoes, stalls, Wi-Fi built or not), stay.
+is told (its battery, echoes, stalls, Wi-Fi or key export built or not),
+stay. EXPORT_PRIVATE_KEY gives its private key, unlike the firmware's
+with its public key in its second half, and IMPORT_PRIVATE_KEY takes one
+so made, its contacts kept, as the node that key is from then on; built
+without them (`radio key_export`, on by default), it answers
+RESP_CODE_DISABLED to both, as firmware built more securely.
 
 Every packet it hears it logs raw first (LOG_RX_DATA), as the firmware
 does, with its SNR and RSSI: channel texts (and their echoes, `radio
