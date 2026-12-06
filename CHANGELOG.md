@@ -3,6 +3,15 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.17.2 (2026-12-06)
+
+- The map opened from the small map of a route traced to a node, on its
+  page, shows the route at once, instead of flying to it from the whole
+  world.
+- A MeshCore channel's hints, as it is added or changed, say by
+  themselves what a # in front of its name does: its key comes from the
+  name, so knowing the name is enough to join.
+
 ## 0.17.1 (2026-12-05)
 
 - A Meshtastic node asked for its position with none to give, as with no
