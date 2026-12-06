@@ -60,3 +60,13 @@ strip = true
 inherits = "release"
 opt-level = "z"
 strip = false
+
+# The interface, as `trunk build` builds it while working on it: built again
+# in seconds after a change, where the release takes minutes. Without debug
+# info and a little optimised, or the bundle is hundreds of megabytes the
+# browser has to load. The daemon, built in debug, reads web/dist from the
+# disk, so a change shows on reloading the page.
+[profile.wasm-dev]
+inherits = "dev"
+debug = false
+opt-level = 1
