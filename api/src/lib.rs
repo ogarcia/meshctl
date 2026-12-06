@@ -1082,6 +1082,67 @@ pub struct MeshcoreSettings {
     /// is. None on a radio with no GPS, or firmware without it.
     #[serde(default)]
     pub gps: Option<bool>,
+    /// From here on, what only its console tells and takes, on firmware
+    /// with it (protocol 14 on): each none where it does not, before then
+    /// or on a board without it.
+    ///
+    /// How long it waits before passing on what is flooded, as a factor of
+    /// its airtime: 0 to 2.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = 0.5))]
+    pub tx_delay: Option<f64>,
+    /// The same for what is sent directly: 0 to 2.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = 0.3))]
+    pub direct_tx_delay: Option<f64>,
+    /// Whether it listens for others sending before it sends (channel
+    /// activity detection).
+    #[serde(default)]
+    pub cad: Option<bool>,
+    /// How loud, in dB over its noise floor, what it hears has to be for it
+    /// to wait before sending; 0, it never waits for it.
+    #[serde(default)]
+    pub interference: Option<u8>,
+    /// How often its receiver's gain is set again, in seconds, in fours up
+    /// to 1020; 0, never.
+    #[serde(default)]
+    pub agc_reset: Option<u16>,
+    /// Whether its receiver's boosted gain is on, where its radio has it.
+    #[serde(default)]
+    pub rx_gain: Option<bool>,
+    /// How often its GPS looks for where it is, in seconds; 0, all the
+    /// time. Only with a GPS.
+    #[serde(default)]
+    pub gps_period: Option<u32>,
+    /// How long its GPS looks the first time before it gives up, in
+    /// seconds, up to a day; 0, for as long as it takes. Only with a GPS.
+    #[serde(default)]
+    pub gps_first_fix: Option<u32>,
+    /// Whether its buzzer sounds; only on a board with one.
+    #[serde(default)]
+    pub buzzer: Option<bool>,
+    /// What its battery's reading is multiplied by, to correct it: 0 to
+    /// 10, 0 for its board's own. Only where its board lets it be set.
+    #[serde(default)]
+    pub adc_multiplier: Option<f64>,
+    /// Its Bluetooth, which only a radio built with it uses: the name it is
+    /// seen by and the PIN it pairs with.
+    #[serde(default)]
+    pub bluetooth: Option<MeshcoreBluetooth>,
+}
+
+/// A MeshCore radio's Bluetooth: what it is seen by, and the PIN it pairs
+/// with. Changed, the name is so once the radio starts again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MeshcoreBluetooth {
+    /// Up to 31 bytes, none of `[ ] \ : , ? *`; empty, the one made of its
+    /// name.
+    #[cfg_attr(feature = "openapi", schema(example = "MeshCore-Casa"))]
+    pub name: String,
+    /// Six digits; 0 for the one it is built with.
+    #[cfg_attr(feature = "openapi", schema(example = 123456))]
+    pub pin: u32,
 }
 
 /// A MeshCore radio's Wi-Fi, on firmware built with it (from 1.18.0, its
@@ -3112,7 +3173,7 @@ pub struct SettingsApplied {
     pub reboots: bool,
 }
 
-/// What a Meshtastic node can be told to do, as its admin: the radio
+/// What a node can be told to do, as its admin: the radio
 /// itself, or another node over the mesh.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

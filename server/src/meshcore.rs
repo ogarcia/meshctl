@@ -6,11 +6,11 @@
 //! so that what it would refuse is said before it is sent.
 
 use meshctl_api::{
-    MeshcoreAutoAdd, MeshcoreFrequencies, MeshcorePosition, MeshcoreSettings, MeshcoreStatus,
-    MeshcoreTelemetry, MeshcoreTuning, TelemetryShare,
+    MeshcoreAutoAdd, MeshcoreBluetooth, MeshcoreFrequencies, MeshcorePosition, MeshcoreSettings,
+    MeshcoreStatus, MeshcoreTelemetry, MeshcoreTuning, TelemetryShare,
 };
-use meshctl_core::meshcore::Settings;
 use meshctl_core::meshcore::protocol::Stats;
+use meshctl_core::meshcore::{Console, Settings};
 
 /// The auto-add bits, as the firmware has them.
 const OVERWRITE_OLDEST: u8 = 1 << 0;
@@ -107,7 +107,26 @@ pub fn view(settings: &Settings) -> MeshcoreSettings {
             .map(|&(from, to)| MeshcoreFrequencies { from, to })
             .collect(),
         gps: settings.gps,
+        tx_delay: settings.console.tx_delay.map(from_thousandths),
+        direct_tx_delay: settings.console.direct_tx_delay.map(from_thousandths),
+        cad: settings.console.cad,
+        interference: settings.console.interference,
+        agc_reset: settings.console.agc_reset,
+        rx_gain: settings.console.rx_gain,
+        gps_period: settings.console.gps_period,
+        gps_first_fix: settings.console.gps_first_fix,
+        buzzer: settings.console.buzzer,
+        adc_multiplier: settings.console.adc_multiplier.map(from_thousandths),
+        // Only on firmware that says both.
+        bluetooth: settings
+            .pin
+            .zip(settings.console.ble_name.clone())
+            .map(|(pin, name)| MeshcoreBluetooth { name, pin }),
     }
+}
+
+fn from_thousandths(value: u32) -> f64 {
+    f64::from(value) / 1000.0
 }
 
 /// Millionths of a degree, as the radio keeps them.
@@ -223,6 +242,76 @@ pub fn change(current: &Settings, wanted: &MeshcoreSettings) -> Result<Settings,
         default_scope,
         // Only on a radio with one.
         gps: current.gps.map(|now| wanted.gps.unwrap_or(now)),
+        console: console(&current.console, wanted)?,
+        pin: match (current.pin, &wanted.bluetooth) {
+            (Some(_), Some(bluetooth)) => {
+                check(
+                    bluetooth.pin == 0 || (100_000..=999_999).contains(&bluetooth.pin),
+                    "bluetooth",
+                )?;
+                Some(bluetooth.pin)
+            }
+            (now, _) => now,
+        },
+    })
+}
+
+/// What only the console takes, as it is to be: each only where the radio
+/// has it, and as the firmware takes it.
+fn console(current: &Console, wanted: &MeshcoreSettings) -> Result<Console, String> {
+    let check = |ok: bool, what: &str| if ok { Ok(()) } else { Err(what.to_owned()) };
+    // What it has, as wanted, or as it is if not said.
+    fn kept<T: Clone>(now: &Option<T>, wanted: Option<T>) -> Option<T> {
+        now.as_ref()
+            .map(|now| wanted.unwrap_or_else(|| now.clone()))
+    }
+    let delay = |value: Option<f64>, what: &str| -> Result<Option<u32>, String> {
+        check(value.is_none_or(|v| (0.0..=2.0).contains(&v)), what)?;
+        Ok(value.map(thousandths))
+    };
+    let tx_delay = delay(wanted.tx_delay, "tx_delay")?;
+    let direct_tx_delay = delay(wanted.direct_tx_delay, "direct_tx_delay")?;
+    check(
+        wanted.agc_reset.is_none_or(|secs| secs <= 1020),
+        "agc_reset",
+    )?;
+    check(
+        wanted.gps_first_fix.is_none_or(|secs| secs <= 86_400),
+        "gps_first_fix",
+    )?;
+    check(
+        wanted
+            .adc_multiplier
+            .is_none_or(|m| (0.0..=10.0).contains(&m)),
+        "adc_multiplier",
+    )?;
+    let ble_name = match &wanted.bluetooth {
+        Some(bluetooth) => {
+            let name = bluetooth.name.trim();
+            check(
+                name.len() <= 31 && !name.contains(['[', ']', '\\', ':', ',', '?', '*']),
+                "bluetooth",
+            )?;
+            Some(name.to_owned())
+        }
+        None => None,
+    };
+    Ok(Console {
+        tx_delay: kept(&current.tx_delay, tx_delay),
+        direct_tx_delay: kept(&current.direct_tx_delay, direct_tx_delay),
+        cad: kept(&current.cad, wanted.cad),
+        interference: kept(&current.interference, wanted.interference),
+        // In fours, as the firmware keeps it.
+        agc_reset: kept(&current.agc_reset, wanted.agc_reset.map(|s| s / 4 * 4)),
+        rx_gain: kept(&current.rx_gain, wanted.rx_gain),
+        gps_period: kept(&current.gps_period, wanted.gps_period),
+        gps_first_fix: kept(&current.gps_first_fix, wanted.gps_first_fix),
+        buzzer: kept(&current.buzzer, wanted.buzzer),
+        adc_multiplier: kept(
+            &current.adc_multiplier,
+            wanted.adc_multiplier.map(thousandths),
+        ),
+        ble_name: kept(&current.ble_name, ble_name),
     })
 }
 
@@ -306,7 +395,69 @@ mod tests {
             repeat_frequencies: vec![(433_000, 433_000), (869_495, 869_495)],
             default_scope: Some(None),
             gps: Some(false),
+            console: Console {
+                tx_delay: Some(500),
+                direct_tx_delay: Some(300),
+                cad: Some(false),
+                interference: Some(0),
+                agc_reset: Some(0),
+                rx_gain: Some(true),
+                gps_period: Some(0),
+                gps_first_fix: Some(0),
+                buzzer: None,
+                adc_multiplier: Some(2_000),
+                ble_name: Some("MeshCore-Casa".into()),
+            },
+            pin: Some(0),
         }
+    }
+
+    #[test]
+    fn what_only_the_console_takes_is_checked_and_kept_where_it_is() {
+        let shown = view(&radio());
+        assert_eq!(shown.tx_delay, Some(0.5));
+        assert_eq!(
+            shown.bluetooth,
+            Some(MeshcoreBluetooth {
+                name: "MeshCore-Casa".into(),
+                pin: 0
+            })
+        );
+        let with = |edit: fn(&mut MeshcoreSettings)| {
+            let mut wanted = shown.clone();
+            edit(&mut wanted);
+            change(&radio(), &wanted)
+        };
+        assert_eq!(with(|w| w.tx_delay = Some(2.5)), Err("tx_delay".into()));
+        assert_eq!(
+            with(|w| w.gps_first_fix = Some(90_000)),
+            Err("gps_first_fix".into())
+        );
+        let mut wanted = shown.clone();
+        wanted.bluetooth = Some(MeshcoreBluetooth {
+            name: "Casa*".into(),
+            pin: 0,
+        });
+        assert_eq!(change(&radio(), &wanted), Err("bluetooth".into()));
+        wanted.bluetooth = Some(MeshcoreBluetooth {
+            name: String::new(),
+            pin: 12_345,
+        });
+        assert_eq!(change(&radio(), &wanted), Err("bluetooth".into()));
+        wanted.bluetooth = Some(MeshcoreBluetooth {
+            name: "Casa".into(),
+            pin: 123_456,
+        });
+        let changed = change(&radio(), &wanted).unwrap();
+        assert_eq!(changed.pin, Some(123_456));
+        assert_eq!(changed.console.ble_name.as_deref(), Some("Casa"));
+        // The buzzer, which it has not, stays none; the gain in fours.
+        let mut wanted = shown.clone();
+        wanted.buzzer = Some(true);
+        wanted.agc_reset = Some(242);
+        let changed = change(&radio(), &wanted).unwrap();
+        assert_eq!(changed.console.buzzer, None);
+        assert_eq!(changed.console.agc_reset, Some(240));
     }
 
     #[test]

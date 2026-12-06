@@ -181,7 +181,9 @@ async fn sections(State(state): State<AppState>, Path(radio): Path<RadioId>) -> 
 ///
 /// Has the radio reboot, shut down, forget the nodes it knows but its
 /// favourites, or take its factory configuration again. Once it says it
-/// took it; it does it in a few seconds.
+/// took it; it does it in a few seconds. A MeshCore radio does all but
+/// forget its nodes, answering nothing: it goes back to the factory's
+/// with its identity, contacts and channels gone too.
 #[utoipa::path(
     post,
     path = "/radios/{radio}/actions",
@@ -193,6 +195,7 @@ async fn sections(State(state): State<AppState>, Path(radio): Path<RadioId>) -> 
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "There is no such radio", body = Error),
         (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Forgetting its nodes, on a MeshCore radio: `unsupported_kind`", body = Error),
         (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
     )
 )]

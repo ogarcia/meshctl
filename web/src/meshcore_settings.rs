@@ -28,15 +28,19 @@ pub enum MeshcoreTab {
     Wifi,
     /// Its channels, each saved on its own.
     Channels,
+    /// Its Bluetooth, buzzer and battery reading, and what it can be told
+    /// to do.
+    Device,
     /// The rest.
     Advanced,
 }
 
-pub const TABS: [MeshcoreTab; 5] = [
+pub const TABS: [MeshcoreTab; 6] = [
     MeshcoreTab::User,
     MeshcoreTab::Radio,
     MeshcoreTab::Wifi,
     MeshcoreTab::Channels,
+    MeshcoreTab::Device,
     MeshcoreTab::Advanced,
 ];
 
@@ -48,7 +52,11 @@ const BANDWIDTHS: [u32; 10] = [
 /// Whether a tab's settings differ between two.
 fn differs(tab: MeshcoreTab, a: &MeshcoreSettings, b: &MeshcoreSettings) -> bool {
     match tab {
-        MeshcoreTab::User => a.name != b.name || a.position != b.position,
+        MeshcoreTab::User => {
+            a.name != b.name
+                || a.position != b.position
+                || (a.gps, a.gps_period, a.gps_first_fix) != (b.gps, b.gps_period, b.gps_first_fix)
+        }
         MeshcoreTab::Radio => {
             (a.frequency, a.bandwidth, a.spreading_factor, a.coding_rate)
                 != (b.frequency, b.bandwidth, b.spreading_factor, b.coding_rate)
@@ -57,6 +65,11 @@ fn differs(tab: MeshcoreTab, a: &MeshcoreSettings, b: &MeshcoreSettings) -> bool
                 || a.default_scope != b.default_scope
         }
         MeshcoreTab::Wifi | MeshcoreTab::Channels => false,
+        MeshcoreTab::Device => {
+            a.bluetooth != b.bluetooth
+                || a.buzzer != b.buzzer
+                || a.adc_multiplier != b.adc_multiplier
+        }
         MeshcoreTab::Advanced => {
             a.manual_add_contacts != b.manual_add_contacts
                 || a.share_position != b.share_position
@@ -65,6 +78,9 @@ fn differs(tab: MeshcoreTab, a: &MeshcoreSettings, b: &MeshcoreSettings) -> bool
                 || a.path_hash_bytes != b.path_hash_bytes
                 || a.auto_add != b.auto_add
                 || a.tuning != b.tuning
+                || (a.tx_delay, a.direct_tx_delay) != (b.tx_delay, b.direct_tx_delay)
+                || (a.cad, a.interference, a.agc_reset, a.rx_gain)
+                    != (b.cad, b.interference, b.agc_reset, b.rx_gain)
         }
     }
 }
@@ -168,6 +184,95 @@ fn rebase(
         return draft.clone();
     };
     serde_json::from_value(three_way(&b, &d, &n, false)).unwrap_or_else(|_| draft.clone())
+}
+
+/// A number of the draft, as written, in a row of its own: set once it
+/// reads as `parse` takes it, and gone where the radio has none. What is
+/// written follows the draft as it changes otherwise, undone or read anew.
+fn number_row<T>(
+    draft: Draft,
+    title: AnyView,
+    hint: AnyView,
+    get: fn(&MeshcoreSettings) -> Option<T>,
+    set: fn(&mut MeshcoreSettings, T),
+    parse: fn(&str) -> Option<T>,
+) -> impl IntoView
+where
+    T: Clone + PartialEq + ToString + Send + Sync + 'static,
+{
+    let value = Signal::derive(move || draft.with(|d| d.as_ref().and_then(get)));
+    let text = RwSignal::new(
+        value
+            .get_untracked()
+            .map_or_else(String::new, |v| v.to_string()),
+    );
+    Effect::new(move |_| {
+        let now = value.get();
+        if now.is_some() && parse(&text.get_untracked()) != now {
+            text.set(now.map_or_else(String::new, |v| v.to_string()));
+        }
+    });
+    view! {
+        <div class:gone=move || value.get().is_none()>
+            <Row title hint>
+                <input
+                    class="pref-control"
+                    inputmode="decimal"
+                    prop:value=move || text.get()
+                    on:input=move |ev| {
+                        let written = event_target_value(&ev);
+                        if let Some(v) = parse(&written) {
+                            draft.update(|d| {
+                                if let Some(d) = d {
+                                    set(d, v);
+                                }
+                            });
+                        }
+                        text.set(written);
+                    }
+                />
+            </Row>
+        </div>
+    }
+}
+
+/// A switch of the draft in a row of its own, gone where the radio has
+/// none.
+fn switch_row(
+    draft: Draft,
+    title: AnyView,
+    hint: AnyView,
+    label: Signal<String>,
+    get: fn(&MeshcoreSettings) -> Option<bool>,
+    set: fn(&mut MeshcoreSettings, bool),
+) -> impl IntoView {
+    let value = Signal::derive(move || draft.with(|d| d.as_ref().and_then(get)));
+    let on = Signal::derive(move || value.get() == Some(true));
+    view! {
+        <div class:gone=move || value.get().is_none()>
+            <Row title hint>
+                <div class="pref-control switch-control">
+                    <Switch
+                        on
+                        label
+                        flip=move |_| {
+                            let flipped = !on.get_untracked();
+                            draft.update(|d| {
+                                if let Some(d) = d {
+                                    set(d, flipped);
+                                }
+                            });
+                        }
+                    />
+                </div>
+            </Row>
+        </div>
+    }
+}
+
+/// A whole number, as written.
+fn whole<T: std::str::FromStr>(text: &str) -> Option<T> {
+    text.trim().parse().ok()
 }
 
 /// A setting in a row: what it is and a word on it, and its control.
@@ -309,6 +414,7 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
                 MeshcoreTab::Radio => t_string!(i18n, mc_tab_radio).to_string(),
                 MeshcoreTab::Wifi => t_string!(i18n, mc_wifi).to_string(),
                 MeshcoreTab::Channels => t_string!(i18n, settings_tab_channels).to_string(),
+                MeshcoreTab::Device => t_string!(i18n, settings_tab_device).to_string(),
                 MeshcoreTab::Advanced => t_string!(i18n, mc_tab_advanced).to_string(),
             };
             view! {
@@ -357,6 +463,12 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
             MeshcoreTab::Channels => {
                 view! { <crate::meshcore_channels::MeshcoreChannelsTab /> }.into_any()
             }
+            MeshcoreTab::Device => view! {
+                <DeviceTab draft />
+                {bar}
+                <crate::node_actions::ActionsPanel meshcore=true />
+            }
+            .into_any(),
             MeshcoreTab::Advanced => view! { <AdvancedTab draft /> {bar} }.into_any(),
         }
     };
@@ -473,8 +585,144 @@ fn UserTab(draft: Draft) -> impl IntoView {
             >
                 <PositionInputs latitude longitude changed=move |()| put() disabled=gps_on />
             </Row>
+            // How its GPS looks, while it is on.
+            <div class:gone=move || !gps_on.get()>
+                {number_row(
+                    draft,
+                    t!(i18n, mc_gps_period).into_any(),
+                    t!(i18n, mc_gps_period_hint).into_any(),
+                    |d| d.gps_period,
+                    |d, v| d.gps_period = Some(v),
+                    whole,
+                )}
+                {number_row(
+                    draft,
+                    t!(i18n, mc_gps_first_fix).into_any(),
+                    t!(i18n, mc_gps_first_fix_hint).into_any(),
+                    |d| d.gps_first_fix,
+                    |d, v| d.gps_first_fix = Some(v),
+                    whole,
+                )}
+            </div>
         </div>
     }
+}
+
+/// Its Bluetooth, where it has it, its buzzer and its battery reading.
+#[component]
+fn DeviceTab(draft: Draft) -> impl IntoView {
+    let i18n = use_i18n();
+    let bluetooth =
+        Signal::derive(move || draft.with(|d| d.as_ref().and_then(|d| d.bluetooth.clone())));
+    let ble_name = RwSignal::new(
+        bluetooth
+            .get_untracked()
+            .map_or_else(String::new, |b| b.name),
+    );
+    let pin = RwSignal::new(
+        bluetooth
+            .get_untracked()
+            .map_or_else(String::new, |b| pin_written(b.pin)),
+    );
+    // As read anew or undone, unless what is written already reads so.
+    Effect::new(move |_| {
+        if let Some(now) = bluetooth.get() {
+            if ble_name.get_untracked().trim() != now.name {
+                ble_name.set(now.name.clone());
+            }
+            if pin_read(&pin.get_untracked()) != Some(now.pin) {
+                pin.set(pin_written(now.pin));
+            }
+        }
+    });
+    let put_bluetooth = move |edit: &dyn Fn(&mut meshctl_api::MeshcoreBluetooth)| {
+        draft.update(|d| {
+            if let Some(b) = d.as_mut().and_then(|d| d.bluetooth.as_mut()) {
+                edit(b);
+            }
+        });
+    };
+    let nothing = move || {
+        draft.with(|d| {
+            d.as_ref().is_some_and(|d| {
+                d.bluetooth.is_none() && d.buzzer.is_none() && d.adc_multiplier.is_none()
+            })
+        })
+    };
+    view! {
+        <div class="preferences">
+            <p class="hint" class:gone=move || !nothing()>{t!(i18n, mc_device_none)}</p>
+            <div class:gone=move || bluetooth.get().is_none()>
+                <Row title=t!(i18n, mc_ble_name).into_any() hint=t!(i18n, mc_ble_name_hint).into_any()>
+                    <input
+                        class="pref-control"
+                        maxlength="31"
+                        prop:value=move || ble_name.get()
+                        on:input=move |ev| {
+                            let written = event_target_value(&ev);
+                            let name = written.trim().to_owned();
+                            put_bluetooth(&move |b| b.name.clone_from(&name));
+                            ble_name.set(written);
+                        }
+                    />
+                </Row>
+                <Row title=t!(i18n, mc_ble_pin).into_any() hint=t!(i18n, mc_ble_pin_hint).into_any()>
+                    <input
+                        class="pref-control"
+                        inputmode="numeric"
+                        maxlength="6"
+                        placeholder=move || t_string!(i18n, mc_ble_pin_default)
+                        prop:value=move || pin.get()
+                        on:input=move |ev| {
+                            let written = event_target_value(&ev);
+                            if let Some(read) = pin_read(&written) {
+                                put_bluetooth(&move |b| b.pin = read);
+                            }
+                            pin.set(written);
+                        }
+                    />
+                </Row>
+            </div>
+            {switch_row(
+                draft,
+                t!(i18n, mc_buzzer).into_any(),
+                t!(i18n, mc_buzzer_hint).into_any(),
+                Signal::derive(move || t_string!(i18n, mc_buzzer).to_owned()),
+                |d| d.buzzer,
+                |d, v| d.buzzer = Some(v),
+            )}
+            {number_row(
+                draft,
+                t!(i18n, mc_adc_multiplier).into_any(),
+                t!(i18n, mc_adc_multiplier_hint).into_any(),
+                |d| d.adc_multiplier,
+                |d, v| d.adc_multiplier = Some(v),
+                decimal,
+            )}
+        </div>
+    }
+}
+
+/// A Bluetooth PIN as written: empty for the one it is built with.
+fn pin_written(pin: u32) -> String {
+    if pin == 0 {
+        String::new()
+    } else {
+        format!("{pin:06}")
+    }
+}
+
+/// A Bluetooth PIN as read: empty is 0, the one it is built with; else
+/// six digits.
+fn pin_read(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Some(0);
+    }
+    (text.len() == 6)
+        .then(|| text.parse().ok())
+        .flatten()
+        .filter(|pin| *pin >= 100_000)
 }
 
 #[component]
@@ -924,6 +1172,55 @@ fn AdvancedTab(draft: Draft) -> impl IntoView {
                     />
                 </Row>
             </div>
+            // What only its console tells, where it has it.
+            {number_row(
+                draft,
+                t!(i18n, mc_tx_delay).into_any(),
+                t!(i18n, mc_tx_delay_hint).into_any(),
+                |d| d.tx_delay,
+                |d, v| d.tx_delay = Some(v),
+                decimal,
+            )}
+            {number_row(
+                draft,
+                t!(i18n, mc_direct_tx_delay).into_any(),
+                t!(i18n, mc_direct_tx_delay_hint).into_any(),
+                |d| d.direct_tx_delay,
+                |d, v| d.direct_tx_delay = Some(v),
+                decimal,
+            )}
+            {switch_row(
+                draft,
+                t!(i18n, mc_cad).into_any(),
+                t!(i18n, mc_cad_hint).into_any(),
+                Signal::derive(move || t_string!(i18n, mc_cad).to_owned()),
+                |d| d.cad,
+                |d, v| d.cad = Some(v),
+            )}
+            {number_row(
+                draft,
+                t!(i18n, mc_interference).into_any(),
+                t!(i18n, mc_interference_hint).into_any(),
+                |d| d.interference,
+                |d, v| d.interference = Some(v),
+                whole,
+            )}
+            {number_row(
+                draft,
+                t!(i18n, mc_agc_reset).into_any(),
+                t!(i18n, mc_agc_reset_hint).into_any(),
+                |d| d.agc_reset,
+                |d, v| d.agc_reset = Some(v),
+                whole,
+            )}
+            {switch_row(
+                draft,
+                t!(i18n, mc_rx_gain).into_any(),
+                t!(i18n, mc_rx_gain_hint).into_any(),
+                Signal::derive(move || t_string!(i18n, mc_rx_gain).to_owned()),
+                |d| d.rx_gain,
+                |d, v| d.rx_gain = Some(v),
+            )}
         </div>
     }
 }
@@ -962,7 +1259,28 @@ mod tests {
             tuning: None,
             repeat_frequencies: Vec::new(),
             gps: None,
+            tx_delay: Some(0.5),
+            direct_tx_delay: None,
+            cad: None,
+            interference: None,
+            agc_reset: None,
+            rx_gain: None,
+            gps_period: None,
+            gps_first_fix: None,
+            buzzer: None,
+            adc_multiplier: None,
+            bluetooth: None,
         }
+    }
+
+    #[test]
+    fn a_bluetooth_pin_is_six_digits_or_the_built_in_one() {
+        assert_eq!(pin_read(""), Some(0));
+        assert_eq!(pin_read("654321"), Some(654_321));
+        assert_eq!(pin_read("12345"), None);
+        assert_eq!(pin_read("012345"), None);
+        assert_eq!(pin_written(0), "");
+        assert_eq!(pin_written(123_456), "123456");
     }
 
     #[test]

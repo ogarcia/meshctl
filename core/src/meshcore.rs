@@ -136,6 +136,145 @@ pub struct Settings {
     /// Whether its GPS is on, which then says where it is; none on a radio
     /// with no GPS, or firmware without it.
     pub gps: Option<bool>,
+    /// What only its console tells and takes, from firmware 14 on: none of
+    /// it before, and none of what its board has not.
+    pub console: Console,
+    /// The PIN its Bluetooth pairs with, 0 for the one it is built with;
+    /// none on firmware that does not say it.
+    pub pin: Option<u32>,
+}
+
+/// A MeshCore radio's settings that only its console tells and takes, each
+/// none where it does not: on firmware before 14, or a board without it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Console {
+    /// How long it waits before repeating what is flooded, and what is
+    /// sent directly, as a factor of its airtime, in thousandths.
+    pub tx_delay: Option<u32>,
+    pub direct_tx_delay: Option<u32>,
+    /// Whether it listens before it sends (channel activity detection).
+    pub cad: Option<bool>,
+    /// How loud interference has to be for it to wait before sending, in
+    /// dB over the noise floor; 0, never.
+    pub interference: Option<u8>,
+    /// How often its receiver's gain is set again, in seconds; 0, never.
+    pub agc_reset: Option<u16>,
+    /// Whether its receiver's boosted gain is on.
+    pub rx_gain: Option<bool>,
+    /// How often its GPS looks for where it is, in seconds; 0, all the
+    /// time. Only with a GPS.
+    pub gps_period: Option<u32>,
+    /// How long its GPS looks the first time before it gives up, in
+    /// seconds; 0, for as long as it takes. Only with a GPS.
+    pub gps_first_fix: Option<u32>,
+    /// Whether its buzzer sounds; only on a board with one.
+    pub buzzer: Option<bool>,
+    /// What its battery's reading is multiplied by, in thousandths; only
+    /// on a board that lets it be set.
+    pub adc_multiplier: Option<u32>,
+    /// The name its Bluetooth is seen by.
+    pub ble_name: Option<String>,
+}
+
+impl Console {
+    /// The console's lines that set what differs from `now`, in an order
+    /// that does not undo itself: its GPS's period turns the GPS on, so it
+    /// goes only while the GPS is to be on.
+    pub fn commands(&self, now: &Self, gps_on: bool) -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut set = |line: Option<String>| lines.extend(line);
+        fn differs<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool {
+            a.is_some() && a != b
+        }
+        let on = |b: bool| if b { "on" } else { "off" };
+        if differs(&self.tx_delay, &now.tx_delay) {
+            set(self.tx_delay.map(|v| format!("set txdelay {}", decimal(v))));
+        }
+        if differs(&self.direct_tx_delay, &now.direct_tx_delay) {
+            set(self
+                .direct_tx_delay
+                .map(|v| format!("set direct.txdelay {}", decimal(v))));
+        }
+        if differs(&self.cad, &now.cad) {
+            set(self.cad.map(|v| format!("set cad {}", on(v))));
+        }
+        if differs(&self.interference, &now.interference) {
+            set(self.interference.map(|v| format!("set int.thresh {v}")));
+        }
+        if differs(&self.agc_reset, &now.agc_reset) {
+            set(self
+                .agc_reset
+                .map(|v| format!("set agc.reset.interval {v}")));
+        }
+        if differs(&self.rx_gain, &now.rx_gain) {
+            set(self.rx_gain.map(|v| format!("set radio.rxgain {}", on(v))));
+        }
+        if gps_on && differs(&self.gps_period, &now.gps_period) {
+            set(self.gps_period.map(|v| format!("gps period {v}")));
+        }
+        if differs(&self.gps_first_fix, &now.gps_first_fix) {
+            set(self.gps_first_fix.map(|v| format!("gps firstfix {v}")));
+        }
+        if differs(&self.buzzer, &now.buzzer) {
+            set(self.buzzer.map(|v| format!("set buzzer {}", on(v))));
+        }
+        if differs(&self.adc_multiplier, &now.adc_multiplier) {
+            set(self
+                .adc_multiplier
+                .map(|v| format!("set adc.multiplier {}", decimal(v))));
+        }
+        if self.ble_name != now.ble_name
+            && let Some(name) = &self.ble_name
+        {
+            // Empty, back to the one made of its name.
+            set(Some(if name.is_empty() {
+                "set ble.name".to_owned()
+            } else {
+                format!("set ble.name {name}")
+            }));
+        }
+        lines
+    }
+}
+
+/// Thousandths as the console takes a number: `0.5`, `2`, `1.125`.
+fn decimal(thousandths: u32) -> String {
+    let whole = thousandths / 1000;
+    let rest = thousandths % 1000;
+    if rest == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}.{rest:03}")
+            .trim_end_matches('0')
+            .to_owned()
+    }
+}
+
+/// What a console's `get` says, without its `> `; none for anything else,
+/// as an error or a command it does not know.
+pub fn said(reply: &str) -> Option<&str> {
+    reply.strip_prefix("> ").map(str::trim)
+}
+
+/// A number a console says, as thousandths: `0.5` is 500.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn thousandths_said(text: &str) -> Option<u32> {
+    let value: f64 = text.parse().ok()?;
+    (value >= 0.0).then(|| (value * 1000.0).round() as u32)
+}
+
+/// The number a console says first, before what it adds: `0 (continuous)`.
+fn number_said<T: std::str::FromStr>(text: &str) -> Option<T> {
+    text.split_whitespace().next()?.parse().ok()
+}
+
+/// `on` or `off`, as a console says them.
+fn switch_said(text: &str) -> Option<bool> {
+    match text {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
 }
 
 /// The frequencies a client repeats on, in kHz, where the radio does not say.
@@ -167,6 +306,8 @@ impl Settings {
                 .unwrap_or_else(|| REPEAT_FREQUENCIES.to_vec()),
             default_scope: extras.default_scope,
             gps: extras.gps,
+            console: extras.console,
+            pin: device.and_then(|d| d.pin),
         }
     }
 }
@@ -185,6 +326,8 @@ pub struct Extras {
     pub default_scope: Option<Option<(String, [u8; 16])>>,
     /// Whether its GPS is on.
     pub gps: Option<bool>,
+    /// What only its console tells.
+    pub console: Console,
 }
 
 /// A MeshCore radio's channels: how many slots it has, and each set one's
@@ -507,7 +650,90 @@ impl Client {
                 .find(|(name, _)| name == "gps")
                 .map(|(_, value)| value == "1");
         }
+        extras.console = self.console_settings(extras.gps.is_some()).await;
         extras
+    }
+
+    /// What its console says, `> ` and all; none if it has no console, as
+    /// before firmware 14, or does not answer.
+    async fn console_says(&self, command: &str) -> Option<String> {
+        match self
+            .ask_one(command::run_command(command), |r| {
+                matches!(r, Response::CliReply(_))
+            })
+            .await
+        {
+            Ok(Response::CliReply(text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The settings only its console tells, its GPS's with a GPS: none at
+    /// all without a console, and none of what it does not know.
+    async fn console_settings(&self, gps: bool) -> Console {
+        let Some(first) = self.console_says("get txdelay").await else {
+            return Console::default();
+        };
+        let mut console = Console {
+            tx_delay: said(&first).and_then(thousandths_said),
+            ..Console::default()
+        };
+        console.direct_tx_delay = self
+            .console_get("get direct.txdelay")
+            .await
+            .as_deref()
+            .and_then(thousandths_said);
+        console.cad = self
+            .console_get("get cad")
+            .await
+            .as_deref()
+            .and_then(switch_said);
+        console.interference = self
+            .console_get("get int.thresh")
+            .await
+            .as_deref()
+            .and_then(number_said);
+        console.agc_reset = self
+            .console_get("get agc.reset.interval")
+            .await
+            .as_deref()
+            .and_then(number_said);
+        console.rx_gain = self
+            .console_get("get radio.rxgain")
+            .await
+            .as_deref()
+            .and_then(switch_said);
+        if gps {
+            console.gps_period = self
+                .console_get("gps period")
+                .await
+                .as_deref()
+                .and_then(number_said);
+            console.gps_first_fix = self
+                .console_get("gps firstfix")
+                .await
+                .as_deref()
+                .and_then(number_said);
+        }
+        console.buzzer = self
+            .console_get("get buzzer")
+            .await
+            .as_deref()
+            .and_then(switch_said);
+        console.adc_multiplier = self
+            .console_get("get adc.multiplier")
+            .await
+            .as_deref()
+            .and_then(thousandths_said);
+        console.ble_name = self.console_get("get ble.name").await;
+        console
+    }
+
+    /// What a console's `get` says, without its `> `; none if it says
+    /// anything else.
+    async fn console_get(&self, command: &str) -> Option<String> {
+        let reply = self.console_says(command).await?;
+        said(&reply).map(str::to_owned)
     }
 
     pub async fn device(&self) -> Option<DeviceInfo> {
@@ -1757,6 +1983,18 @@ impl Mesh {
                 ))
                 .await?;
         }
+        if let (Some(pin), true) = (wanted.pin, wanted.pin != current.pin) {
+            client.done(command::set_device_pin(pin)).await?;
+        }
+        let gps_on = wanted.gps == Some(true);
+        for line in wanted.console.commands(&current.console, gps_on) {
+            let reply = self.meshcore_console(&line).await?;
+            // It takes them saying OK, or what it is now; anything else is
+            // why not.
+            if !(reply.starts_with("OK") || reply.starts_with("> ")) {
+                return Err(AdminError::Refused(reply));
+            }
+        }
         // Its GPS last: on, it says where the radio is from then on.
         if let (Some(on), true) = (wanted.gps, wanted.gps != current.gps) {
             client
@@ -2466,6 +2704,38 @@ impl Mesh {
                 .await;
         }
         Ok(())
+    }
+
+    /// Has the radio itself reboot, shut down or go back to the factory's
+    /// settings. None of them answers: its link goes for a moment, or, shut
+    /// down, until someone switches it on. Forgetting its nodes is not
+    /// among them.
+    pub async fn meshcore_act(&self, action: crate::radio::NodeAction) -> Result<(), AdminError> {
+        use crate::radio::NodeAction as A;
+        let session = self.meshcore_session()?;
+        // In the settings' turn: no change is cut short by it.
+        let _changing = session.settings.lock().await;
+        let command = match action {
+            A::Reboot => command::reboot(),
+            A::Shutdown => command::run_command("poweroff"),
+            A::FactoryReset => command::factory_reset(),
+            A::ForgetNodes => return Err(AdminError::Unsupported),
+        };
+        // A moment is waited, and whatever happens is as expected, its link
+        // closing above all; an error said at once is not.
+        match session
+            .client
+            .ask(command, |_| false, Duration::from_secs(1))
+            .await
+        {
+            Ok(answers) => match answers.last() {
+                Some(Response::Error(code)) => {
+                    Err(AdminError::Refused(error_name(*code).to_owned()))
+                }
+                _ => Ok(()),
+            },
+            Err(_) => Ok(()),
+        }
     }
 
     /// Sends a command to the console of a node the radio logged in to as
@@ -3473,6 +3743,73 @@ fn channel(state: &mut MeshState, message: &ChannelMessage) -> Vec<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_only_the_console_takes_goes_by_its_lines_only_if_changed() {
+        let now = Console {
+            tx_delay: Some(500),
+            direct_tx_delay: Some(300),
+            cad: Some(false),
+            interference: Some(0),
+            agc_reset: Some(0),
+            rx_gain: Some(true),
+            gps_period: Some(0),
+            gps_first_fix: Some(0),
+            buzzer: None,
+            adc_multiplier: Some(2_000),
+            ble_name: Some("MeshCore-Casa".to_owned()),
+        };
+        assert!(now.commands(&now, true).is_empty());
+        let wanted = Console {
+            tx_delay: Some(1_250),
+            direct_tx_delay: Some(0),
+            cad: Some(true),
+            interference: Some(14),
+            agc_reset: Some(240),
+            rx_gain: Some(false),
+            gps_period: Some(600),
+            gps_first_fix: Some(300),
+            adc_multiplier: Some(1_875),
+            ble_name: Some(String::new()),
+            ..now.clone()
+        };
+        assert_eq!(
+            wanted.commands(&now, true),
+            [
+                "set txdelay 1.25",
+                "set direct.txdelay 0",
+                "set cad on",
+                "set int.thresh 14",
+                "set agc.reset.interval 240",
+                "set radio.rxgain off",
+                "gps period 600",
+                "gps firstfix 300",
+                "set adc.multiplier 1.875",
+                "set ble.name",
+            ]
+        );
+        // Its period would turn its GPS on.
+        assert!(
+            !wanted
+                .commands(&now, false)
+                .iter()
+                .any(|line| line.starts_with("gps period"))
+        );
+    }
+
+    #[test]
+    fn the_console_says_its_numbers_as_it_prints_them() {
+        assert_eq!(said("> 0.5"), Some("0.5"));
+        assert_eq!(said("Error: unsupported"), None);
+        assert_eq!(thousandths_said("0.5"), Some(500));
+        assert_eq!(thousandths_said("2.000"), Some(2_000));
+        assert_eq!(number_said::<u32>("0 (continuous)"), Some(0));
+        assert_eq!(number_said::<u32>("600"), Some(600));
+        assert_eq!(switch_said("on"), Some(true));
+        assert_eq!(decimal(1_000), "1");
+        assert_eq!(decimal(1_200), "1.2");
+        assert_eq!(decimal(5), "0.005");
+    }
 
     #[test]
     fn a_try_waits_a_little_more_than_reckoned_and_the_last_twice() {

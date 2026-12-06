@@ -93,7 +93,10 @@ pub mod command {
     const RESET_PATH: u8 = 0x0d;
     const SET_ADVERT_LATLON: u8 = 0x0e;
     const REMOVE_CONTACT: u8 = 0x0f;
+    const REBOOT: u8 = 0x13;
     const GET_BATT_AND_STORAGE: u8 = 0x14;
+    const SET_DEVICE_PIN: u8 = 0x25;
+    const FACTORY_RESET: u8 = 0x33;
     const DEVICE_QUERY: u8 = 0x16;
     const GET_CONTACT_BY_KEY: u8 = 0x1e;
     const GET_CHANNEL: u8 = 0x1f;
@@ -318,6 +321,30 @@ pub mod command {
     /// the whole mesh.
     pub fn send_advert(flood: bool) -> Vec<u8> {
         vec![SEND_SELF_ADVERT, u8::from(flood)]
+    }
+
+    /// The radio starts again, saving its contacts first: it answers
+    /// nothing, and its link goes for a moment.
+    pub fn reboot() -> Vec<u8> {
+        let mut payload = vec![REBOOT];
+        payload.extend_from_slice(b"reboot");
+        payload
+    }
+
+    /// The radio forgets everything, its identity too, and starts again as
+    /// it came: its link goes before it can answer, as a rule.
+    pub fn factory_reset() -> Vec<u8> {
+        let mut payload = vec![FACTORY_RESET];
+        payload.extend_from_slice(b"reset");
+        payload
+    }
+
+    /// Sets the PIN its Bluetooth pairs with: six digits, or 0 for the one
+    /// it is built with. Answered with `Ok`.
+    pub fn set_device_pin(pin: u32) -> Vec<u8> {
+        let mut payload = vec![SET_DEVICE_PIN];
+        payload.extend_from_slice(&pin.to_le_bytes());
+        payload
     }
 
     /// Sets a channel's slot: its name, up to 31 bytes, and its 128-bit
@@ -563,6 +590,10 @@ pub struct DeviceInfo {
     pub repeat: Option<bool>,
     /// How many bytes each hop's hash takes, less one (v10+).
     pub path_hash_mode: Option<u8>,
+    /// The PIN its Bluetooth pairs with, as kept: 0 for the one it is
+    /// built with, as on a radio without Bluetooth, which says nothing else
+    /// of it.
+    pub pin: Option<u32>,
 }
 
 /// The radio's figures, by kind.
@@ -970,6 +1001,7 @@ fn device_info(data: &[u8]) -> DeviceInfo {
         // Halved to fit a byte.
         max_contacts: data.get(1).map(|&n| u16::from(n) * 2),
         max_channels: data.get(2).copied(),
+        pin: bytes_at(data, 3).map(u32::from_le_bytes),
         build: text(7, 12),
         model: text(19, 40),
         version: text(59, 20),
@@ -1393,7 +1425,7 @@ mod tests {
             })
         );
 
-        let mut device = vec![0x0d, 9, 175, 40, 0, 0, 0, 0];
+        let mut device = vec![0x0d, 9, 175, 40, 0x40, 0xe2, 0x01, 0];
         let field = |text: &str, len: usize| {
             let mut field = vec![0u8; len];
             field[..text.len()].copy_from_slice(text.as_bytes());
@@ -1410,6 +1442,7 @@ mod tests {
         assert_eq!(info.model.as_deref(), Some("Heltec V3"));
         assert_eq!(info.version.as_deref(), Some("v1.18.0"));
         assert_eq!(info.build.as_deref(), Some("15 Oct 2026"));
+        assert_eq!(info.pin, Some(123_456));
     }
 
     #[test]

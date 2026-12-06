@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
 
-//! What a Meshtastic node can be told to do, as its admin: the radio
+//! What a node can be told to do, as its admin: the radio
 //! itself, or a node administered over the mesh. Reboot, shut down, forget
 //! the nodes it knows, or go back to its factory settings; each asked
 //! first, the last more firmly, and said once the node took it.
@@ -15,7 +15,12 @@ use meshctl_api::NodeAction;
 
 /// The section with what the node can be told to do.
 #[component]
-pub fn ActionsPanel() -> impl IntoView {
+pub fn ActionsPanel(
+    /// A MeshCore radio's own: it forgets no nodes, and its factory reset
+    /// takes its identity too.
+    #[prop(optional)]
+    meshcore: bool,
+) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
     let node = crate::settings::node_of();
@@ -26,7 +31,7 @@ pub fn ActionsPanel() -> impl IntoView {
         let Some(radio) = live.selected.get_untracked() else {
             return;
         };
-        let (what, hint) = untrack(|| words(i18n, node, action));
+        let (what, hint) = untrack(|| words(i18n, node, meshcore, action));
         let mut asked = format!("{what}: {hint}");
         if node.is_some() && action == NodeAction::FactoryReset {
             asked.push_str("\n\n");
@@ -50,8 +55,8 @@ pub fn ActionsPanel() -> impl IntoView {
     };
     let row = move |action: NodeAction| {
         // In the language shown, as it changes.
-        let what = move || words(i18n, node, action).0;
-        let hint = move || words(i18n, node, action).1;
+        let what = move || words(i18n, node, meshcore, action).0;
+        let hint = move || words(i18n, node, meshcore, action).1;
         let danger = action == NodeAction::FactoryReset;
         view! {
             <div class="pref-row">
@@ -77,7 +82,7 @@ pub fn ActionsPanel() -> impl IntoView {
         <div class="preferences node-actions">
             {row(NodeAction::Reboot)}
             {row(NodeAction::Shutdown)}
-            {row(NodeAction::ForgetNodes)}
+            {(!meshcore).then(|| row(NodeAction::ForgetNodes))}
             {row(NodeAction::FactoryReset)}
         </div>
         <p class="dim admin-waiting" class:gone=move || sending.get().is_none()>
@@ -94,6 +99,10 @@ pub fn ActionsPanel() -> impl IntoView {
             outcome
                 .get()
                 .map(|done| match done {
+                    // A MeshCore radio answers none of them.
+                    Ok(_) if meshcore => {
+                        view! { <p class="note">{t!(i18n, mc_action_done)}</p> }.into_any()
+                    }
                     Ok(_) => view! { <p class="note">{t!(i18n, action_done)}</p> }.into_any(),
                     Err(failure) => view! {
                         <p class="note bad">{move || crate::node_admin::failed(i18n, &failure)}</p>
@@ -108,8 +117,15 @@ pub fn ActionsPanel() -> impl IntoView {
 fn words(
     i18n: leptos_i18n::I18nContext<crate::i18n::Locale>,
     node: Option<u32>,
+    meshcore: bool,
     action: NodeAction,
 ) -> (&'static str, &'static str) {
+    if meshcore && action == NodeAction::FactoryReset {
+        return (
+            t_string!(i18n, action_factory),
+            t_string!(i18n, mc_action_factory_hint),
+        );
+    }
     match action {
         NodeAction::Reboot => (
             t_string!(i18n, action_reboot),

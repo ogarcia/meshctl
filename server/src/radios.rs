@@ -4143,13 +4143,25 @@ impl Radios {
     ) -> Result<(), SettingsFailure> {
         use meshctl_api::NodeAction as A;
         use meshctl_core::radio::NodeAction as N;
-        let mesh = self.configurable(id)?;
         let action = match action {
             A::Reboot => N::Reboot,
             A::Shutdown => N::Shutdown,
             A::ForgetNodes => N::ForgetNodes,
             A::FactoryReset => N::FactoryReset,
         };
+        // A MeshCore radio does its own, as its firmware lets it.
+        if self.protocol(id) == Some(Protocol::Meshcore) {
+            let Whose::Radio = whose else {
+                return Err(SettingsFailure::Unsupported);
+            };
+            self.meshcore(id)?
+                .meshcore_act(action)
+                .await
+                .map_err(admin_failure)?;
+            tracing::info!(radio = id, ?action, "MeshCore radio told to act");
+            return Ok(());
+        }
+        let mesh = self.configurable(id)?;
         match whose {
             Whose::Radio => mesh.act(None, action).await.map_err(admin_failure)?,
             Whose::Node(node) => {

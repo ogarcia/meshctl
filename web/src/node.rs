@@ -1361,6 +1361,7 @@ fn Shortcuts() -> impl IntoView {
                 MeshcoreTab::Radio => t_string!(i18n, mc_tab_radio),
                 MeshcoreTab::Wifi => t_string!(i18n, mc_wifi),
                 MeshcoreTab::Channels => t_string!(i18n, settings_tab_channels),
+                MeshcoreTab::Device => t_string!(i18n, settings_tab_device),
                 MeshcoreTab::Advanced => t_string!(i18n, mc_tab_advanced),
             };
             view! {
