@@ -259,7 +259,7 @@ pub fn SectionsTab(
     // read again, and says it still.
     provide_context(SectionNotices(RwSignal::new(BTreeMap::new())));
     provide_context(sections);
-    let failed = RwSignal::new(None::<(String, Failure)>);
+    let failed = RwSignal::new(BTreeMap::<String, Failure>::new());
     let unread =
         move || node.is_some() && current.with(|c| c.as_ref().is_some_and(|c| c.fields.is_empty()));
     Effect::new(move |_| {
@@ -290,11 +290,11 @@ pub fn SectionsTab(
                         }
                     });
                 }
+                // Still asked, not to be asked again at once, which a
+                // refusal would answer as fast, over and over: only as
+                // its retry says.
                 Err(failure) => {
-                    let _ = asked.try_update(|a| {
-                        a.remove(&id);
-                    });
-                    let _ = failed.try_set(Some((id, failure)));
+                    let _ = failed.try_update(|f| f.insert(id, failure));
                 }
             }
         });
@@ -302,9 +302,20 @@ pub fn SectionsTab(
     let waiting = move || {
         unread().then(|| {
             let id = current_id().unwrap_or_default();
-            match failed.get().filter(|(at, _)| *at == id) {
-                Some((_, failure)) => view! {
-                    <crate::node_admin::Failed failure retry=Callback::new(move |()| failed.set(None)) />
+            match failed.with(|f| f.get(&id).cloned()) {
+                Some(failure) => view! {
+                    <crate::node_admin::Failed
+                        failure
+                        retry=Callback::new(move |()| {
+                            let id = current_id().unwrap_or_default();
+                            asked.update(|a| {
+                                a.remove(&id);
+                            });
+                            failed.update(|f| {
+                                f.remove(&id);
+                            });
+                        })
+                    />
                 }
                 .into_any(),
                 None => view! {
