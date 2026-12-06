@@ -17,7 +17,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
     AccessChange, ActionRequest, AdminKeys, ChannelHistory, ChannelOrder, ChannelSecret, Contact,
-    Error, NodeDbChange, NodeSettings, NodeSettingsChange, NodeStatusMessage, RadioId,
+    Error, NodeDbChange, NodeRegions, NodeSettings, NodeSettingsChange, NodeStatusMessage, RadioId,
     SectionChange, SectionSecret, SettingsApplied,
 };
 use serde::Deserialize;
@@ -34,6 +34,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(admin_keys, change_admin_keys))
         .routes(routes!(act))
         .routes(routes!(change_access, remove_access))
+        .routes(routes!(regions, change_regions))
         .routes(routes!(reorder_channels))
         .routes(routes!(remove_channel))
         .routes(routes!(channel_link))
@@ -309,6 +310,84 @@ async fn act(
         .await
     {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// A MeshCore node's regions
+///
+/// The regions a MeshCore repeater, room or sensor knows, as a tree, which
+/// it floods in, its home and its default, asked of its console (`region`,
+/// `region default`) as its admin: seconds. A tree too long for a reply to
+/// hold is refused rather than read cut.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/nodes/{node}/regions",
+    tag = "settings",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = u32, Path, description = "The node's number"),
+    ),
+    responses(
+        (status = 200, description = "Its regions", body = NodeRegions),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 403, description = "The radio is not logged in to it as its admin: `not_admin`", body = Error),
+        (status = 404, description = "There is no such radio, or node: `invalid_node`", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Not a MeshCore node: `unsupported_kind`", body = Error),
+        (status = 502, description = "The node said what is not a tree, or one cut: `radio_refused`", body = Error),
+        (status = 504, description = "The node did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn regions(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, u32)>,
+) -> Response {
+    match state.radios.meshcore_node_regions(radio, node).await {
+        Ok(regions) => Json(regions).into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Change a MeshCore node's regions
+///
+/// Takes a MeshCore node's regions to the tree given, by its console as its
+/// admin: each region put where it goes, parents first, those left out
+/// removed, which flood, its home and its default set, then `region save`;
+/// what it has after, read again. A region in its default floods, as the
+/// firmware has it. Each command is seconds over the air; one the node
+/// refuses stops the rest, unsaved.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/nodes/{node}/regions",
+    tag = "settings",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = u32, Path, description = "The node's number"),
+    ),
+    request_body = NodeRegions,
+    responses(
+        (status = 200, description = "Changed and saved: its regions now", body = NodeRegions),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 403, description = "The radio is not logged in to it as its admin: `not_admin`", body = Error),
+        (status = 404, description = "There is no such radio, or node: `invalid_node`", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "A tree it cannot have (a name, a parent it does not have, a home or a default not among them, more than 32): `invalid_settings`; not a MeshCore node: `unsupported_kind`", body = Error),
+        (status = 502, description = "The node would not: `radio_refused`", body = Error),
+        (status = 504, description = "The node did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn change_regions(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, u32)>,
+    Json(wanted): Json<NodeRegions>,
+) -> Response {
+    match state
+        .radios
+        .change_meshcore_regions(radio, node, &wanted)
+        .await
+    {
+        Ok(regions) => Json(regions).into_response(),
         Err(failure) => refused(failure),
     }
 }

@@ -106,6 +106,7 @@ fn said(node: &mut Contact, neighbours: &str, clock: u32, command: &str) -> Opti
         // A repeater's alone.
         "discover.neighbors" if node.kind == 2 => "OK - Discover sent".to_owned(),
         "setperm" => setperm(node, rest).to_owned(),
+        "region" => region(node, rest),
         "password" if !rest.is_empty() => {
             if rest == node.ways.guest_password || rest == node.ways.read_only_password {
                 "Error, must differ from guest and ro passwords".to_owned()
@@ -155,6 +156,177 @@ fn get(node: &Contact, key: &str) -> String {
         },
     };
     format!("> {value}")
+}
+
+/// A region's name as the firmware finds it by: with no `#` before.
+fn bare(name: &str) -> &str {
+    name.strip_prefix('#').unwrap_or(name)
+}
+
+/// The `region` commands, as `CommonCLI::handleRegionCmd` answers them, on
+/// the regions it keeps, those `regions` lists to begin with; saved, the
+/// names it floods in are those it tells when asked.
+fn region(node: &mut Contact, rest: &str) -> String {
+    let listed = node.ways.regions.clone();
+    let map = node.ways.region_map.get_or_insert_with(|| {
+        let mut map = crate::radio::RegionMap::default();
+        for name in listed.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            if name == "*" {
+                map.wildcard_flood = true;
+            } else {
+                map.regions.push((name.to_owned(), None, true));
+            }
+        }
+        map
+    });
+    // By as much of its name as given, a whole one first; the wildcard
+    // none of them.
+    let find = |map: &crate::radio::RegionMap, prefix: &str| -> Option<Option<usize>> {
+        if prefix == "*" {
+            return Some(None);
+        }
+        let prefix = bare(prefix);
+        map.regions
+            .iter()
+            .position(|(n, ..)| bare(n) == prefix)
+            .or_else(|| {
+                map.regions
+                    .iter()
+                    .rposition(|(n, ..)| bare(n).starts_with(prefix))
+            })
+            .map(Some)
+    };
+    let name_of = |map: &crate::radio::RegionMap, at: Option<usize>| {
+        at.map_or_else(|| "*".to_owned(), |at| map.regions[at].0.clone())
+    };
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    match words.as_slice() {
+        [] => export(map),
+        ["save"] => {
+            let mut allowed: Vec<String> = Vec::new();
+            if map.wildcard_flood {
+                allowed.push("*".to_owned());
+            }
+            allowed.extend(
+                map.regions
+                    .iter()
+                    .filter(|(_, _, flood)| *flood)
+                    .map(|(n, ..)| bare(n).to_owned()),
+            );
+            node.ways.regions = allowed.join(",");
+            "OK".to_owned()
+        }
+        [how @ ("allowf" | "denyf"), name, ..] => match find(map, name) {
+            Some(at) => {
+                let flood = *how == "allowf";
+                match at {
+                    Some(at) => map.regions[at].2 = flood,
+                    None => map.wildcard_flood = flood,
+                }
+                "OK".to_owned()
+            }
+            None => "Err - unknown region".to_owned(),
+        },
+        ["home"] => format!(" home is {}", map.home.as_deref().map_or("*", bare)),
+        ["home", name, ..] => match find(map, name) {
+            Some(at) => {
+                let name = name_of(map, at);
+                map.home = at.map(|_| name.clone());
+                format!(" home is now {name}")
+            }
+            None => "Err - unknown region".to_owned(),
+        },
+        ["default"] => format!(
+            " default scope is {}",
+            map.default.as_deref().map_or("<null>", bare)
+        ),
+        ["default", "<null>", ..] => {
+            map.default = None;
+            " default scope is now <null>".to_owned()
+        }
+        ["default", name, ..] => {
+            let at = match find(map, name) {
+                Some(Some(at)) => at,
+                _ => {
+                    map.regions.push(((*name).to_owned(), None, true));
+                    map.regions.len() - 1
+                }
+            };
+            map.regions[at].2 = true;
+            map.default = Some(map.regions[at].0.clone());
+            format!(" default scope is now {}", map.regions[at].0)
+        }
+        ["put", name, parent @ ..] => {
+            let parent = match parent.first() {
+                Some(parent) => match find(map, parent) {
+                    Some(at) => at.map(|at| map.regions[at].0.clone()),
+                    None => return "Err - unknown parent".to_owned(),
+                },
+                None => None,
+            };
+            let fine = name.len() <= 30
+                && name.bytes().all(|c| {
+                    c == b'-' || c == b'$' || c == b'#' || c.is_ascii_digit() || c >= b'A'
+                });
+            let had = map.regions.iter().position(|(n, ..)| bare(n) == bare(name));
+            match had {
+                _ if !fine => return "Err - unable to put".to_owned(),
+                Some(_) if parent.as_deref().map(bare) == Some(bare(name)) => {
+                    return "Err - unable to put".to_owned();
+                }
+                Some(at) => {
+                    map.regions[at].1 = parent;
+                    map.regions[at].2 = true;
+                }
+                None if map.regions.len() >= 32 => return "Err - unable to put".to_owned(),
+                None => map.regions.push(((*name).to_owned(), parent, true)),
+            }
+            "OK - (flood allowed)".to_owned()
+        }
+        ["remove", name, ..] => {
+            let Some(at) = map.regions.iter().position(|(n, ..)| bare(n) == bare(name)) else {
+                return "Err - not found".to_owned();
+            };
+            let own = map.regions[at].0.clone();
+            if map
+                .regions
+                .iter()
+                .any(|(_, parent, _)| parent.as_deref().map(bare) == Some(bare(&own)))
+            {
+                return "Err - not empty".to_owned();
+            }
+            map.regions.remove(at);
+            "OK".to_owned()
+        }
+        _ => "Err - ??".to_owned(),
+    }
+}
+
+/// The tree `region` says: a line each, as deep as so many spaces, `^`
+/// after its home, ` F` after one it floods in; cut at 159, as a reply is.
+fn export(map: &crate::radio::RegionMap) -> String {
+    fn under(map: &crate::radio::RegionMap, parent: Option<&str>, depth: usize, out: &mut String) {
+        for (name, above, flood) in &map.regions {
+            if above.as_deref().map(bare) == parent {
+                let home = map.home.as_deref().map(bare) == Some(bare(name));
+                out.push_str(&" ".repeat(depth));
+                out.push_str(bare(name));
+                out.push_str(if home { "^" } else { "" });
+                out.push_str(if *flood { " F\n" } else { "\n" });
+                under(map, Some(bare(name)), depth + 1, out);
+            }
+        }
+    }
+    let mut out = String::from("*");
+    out.push_str(if map.home.is_none() { "^" } else { "" });
+    out.push_str(if map.wildcard_flood { " F\n" } else { "\n" });
+    under(map, None, 1, &mut out);
+    let mut cut = out.len().min(159);
+    while !out.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    out.truncate(cut);
+    out
 }
 
 /// `setperm <key> <bits>`, as `ClientACL::applyPermissions` takes it: a
@@ -480,5 +652,26 @@ mod tests {
             Some("Err - invalid params")
         );
         assert_eq!(node.ways.acl, Some(vec![]));
+    }
+
+    #[test]
+    fn its_regions_are_a_tree_it_changes_and_saves() {
+        let mut node = repeater();
+        node.ways.regions = "*,galicia".into();
+        let mut ask = |command: &str| answer(&mut node, "", 0, command).unwrap_or_default();
+        assert_eq!(ask("a1|region"), "a1|*^ F\n galicia F\n");
+        assert_eq!(ask("region put #coruna galicia"), "OK - (flood allowed)");
+        assert_eq!(ask("region put lugo nowhere"), "Err - unknown parent");
+        assert_eq!(ask("region denyf coru"), "OK");
+        assert_eq!(ask("region home galicia"), " home is now galicia");
+        assert_eq!(ask("region default"), " default scope is <null>");
+        assert_eq!(ask("region default iberia"), " default scope is now iberia");
+        assert_eq!(ask("region"), "* F\n galicia^ F\n  coruna\n iberia F\n");
+        assert_eq!(ask("region remove galicia"), "Err - not empty");
+        assert_eq!(ask("region remove coruna"), "OK");
+        assert_eq!(ask("region remove coruna"), "Err - not found");
+        assert_eq!(ask("region denyf *"), "OK");
+        assert_eq!(ask("region save"), "OK");
+        assert_eq!(node.ways.regions, "galicia,iberia");
     }
 }

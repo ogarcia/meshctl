@@ -14,6 +14,7 @@ mod link_previews;
 mod links;
 mod lora;
 mod meshcore;
+mod meshcore_regions;
 mod meshcore_remote;
 mod notifications;
 mod packets;

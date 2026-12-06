@@ -615,7 +615,11 @@ few.
   companion it keeps to read (a sensor's, told its low alerts), its admin
   is told it by request, and `setperm` changes it as the firmware does: in
   by a whole key, out by a guest's bits and any start of one, `Err - …`
-  otherwise. Logged in to read at least, it takes a
+  otherwise. Its regions, those in `regions` under the wildcard to begin
+  with, are a tree its console's `region` commands read and change as the
+  firmware's do (`put`, `remove`, `allowf`, `denyf`, `home`, `default`),
+  the tree said cut at 159 characters; `region save` makes those it floods
+  in the ones it tells when asked. Logged in to read at least, it takes a
   subscription to its telemetry, as 1.19 does, for an hour at most and only
   with a region to send it in, its first in `regions` that is not `*`; then
   it reads its sensors once a minute, its voltage and temperature moving

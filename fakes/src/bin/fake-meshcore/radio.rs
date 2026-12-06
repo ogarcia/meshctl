@@ -131,6 +131,21 @@ pub struct Ways {
     /// and its bits; none until first asked, then the radio as its admin
     /// and a companion to read (a sensor's, told its low alerts too).
     pub acl: Option<Vec<([u8; 32], u8)>>,
+    /// A repeater's, a room's or a sensor's regions, as its console keeps
+    /// them; none until first asked, then those `regions` lists, each
+    /// under the wildcard.
+    pub region_map: Option<RegionMap>,
+}
+
+/// The regions a node's console keeps, as `RegionMap` does.
+#[derive(Debug, Clone, Default)]
+pub struct RegionMap {
+    /// Each by its name as put, `#` and all, its parent's (none for the
+    /// wildcard), and whether it floods in it.
+    pub regions: Vec<(String, Option<String>, bool)>,
+    pub wildcard_flood: bool,
+    pub home: Option<String>,
+    pub default: Option<String>,
 }
 
 /// A subscription to a repeater's or a sensor's telemetry, as firmware 1.19

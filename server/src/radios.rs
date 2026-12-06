@@ -4766,6 +4766,72 @@ impl Radios {
             .await
     }
 
+    /// The regions a MeshCore repeater, room or sensor knows, asked of its
+    /// console as its admin.
+    pub async fn meshcore_node_regions(
+        &self,
+        id: RadioId,
+        node: u32,
+    ) -> Result<meshctl_api::NodeRegions, SettingsFailure> {
+        if self.protocol(id) != Some(Protocol::Meshcore) {
+            return Err(SettingsFailure::Unsupported);
+        }
+        let mesh = self.meshcore_admin(id, node).await?;
+        self.read_meshcore_regions(&mesh, node).await
+    }
+
+    async fn read_meshcore_regions(
+        &self,
+        mesh: &Mesh,
+        node: u32,
+    ) -> Result<meshctl_api::NodeRegions, SettingsFailure> {
+        use crate::meshcore_regions as regions;
+        let said = mesh
+            .meshcore_remote(node, "region", true)
+            .await
+            .map_err(node_admin_failure)?;
+        let Some(mut read) = regions::tree(&said) else {
+            return Err(SettingsFailure::Refused(said));
+        };
+        let said = mesh
+            .meshcore_remote(node, "region default", true)
+            .await
+            .map_err(node_admin_failure)?;
+        read.default = regions::default(&said).ok_or(SettingsFailure::Refused(said))?;
+        Ok(read)
+    }
+
+    /// Takes a MeshCore node's regions to those wanted, by its console as
+    /// its admin, and saves them there; what it has after, read again.
+    pub async fn change_meshcore_regions(
+        &self,
+        id: RadioId,
+        node: u32,
+        wanted: &meshctl_api::NodeRegions,
+    ) -> Result<meshctl_api::NodeRegions, SettingsFailure> {
+        use crate::meshcore_regions as regions;
+        if self.protocol(id) != Some(Protocol::Meshcore) {
+            return Err(SettingsFailure::Unsupported);
+        }
+        if let Some(why) = regions::invalid(wanted) {
+            return Err(SettingsFailure::Invalid(why));
+        }
+        let mesh = self.meshcore_admin(id, node).await?;
+        let had = self.read_meshcore_regions(&mesh, node).await?;
+        for command in regions::commands(&had, wanted) {
+            let reply = mesh
+                .meshcore_remote(node, &command, false)
+                .await
+                .map_err(node_admin_failure)?;
+            if !regions::took(&reply) {
+                tracing::info!(radio = id, node, command, reply, "region change refused");
+                return Err(SettingsFailure::Refused(reply));
+            }
+        }
+        tracing::info!(radio = id, node, "MeshCore node's regions changed");
+        self.read_meshcore_regions(&mesh, node).await
+    }
+
     async fn meshcore_setperm(
         &self,
         id: RadioId,

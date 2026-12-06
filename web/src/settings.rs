@@ -19,7 +19,8 @@ use crate::names;
 use crate::preferences::pills;
 use crate::radios::Switch;
 use crate::sections::{
-    ACCESS_LIST, ACTIONS, NODES, SECURITY, SaveBar, SectionEdits, SectionsTab, clear_when_synced,
+    ACCESS_LIST, ACTIONS, NODES, REGIONS, SECURITY, SaveBar, SectionEdits, SectionsTab,
+    clear_when_synced,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -806,6 +807,7 @@ fn AdminMenu(
                         ACCESS_LIST.to_owned(),
                         Signal::derive(move || t_string!(i18n, acl_title).to_owned()),
                     )}
+                    {item(REGIONS.to_owned(), named("regions"))}
                     {item(ACTIONS.to_owned(), named("actions"))}
                 </div>
             </nav>

@@ -1187,6 +1187,26 @@ pub async fn send_waypoint(
 }
 
 /// Deletes a waypoint, for everyone or in meshctl alone.
+/// The regions a MeshCore node knows, asked of its console.
+pub async fn node_regions(radio: RadioId, node: u32) -> Result<meshctl_api::NodeRegions, Failure> {
+    get(&format!("/radios/{radio}/nodes/{node}/regions")).await
+}
+
+/// Takes a MeshCore node's regions to those given; what it has after.
+pub async fn change_node_regions(
+    radio: RadioId,
+    node: u32,
+    wanted: &meshctl_api::NodeRegions,
+) -> Result<meshctl_api::NodeRegions, Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/nodes/{node}/regions"
+    ))))
+    .json(wanted)
+    .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
 /// Lets a node the radio knows log in to a MeshCore node as the bits say.
 pub async fn change_access(
     radio: RadioId,

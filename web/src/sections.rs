@@ -59,6 +59,8 @@ pub(crate) const LOG: &str = "log";
 pub(crate) const BACKUPS: &str = "backups";
 /// A MeshCore node's access list, administered over the mesh.
 pub(crate) const ACCESS_LIST: &str = "access_list";
+/// A MeshCore node's regions, administered over the mesh.
+pub(crate) const REGIONS: &str = "regions";
 
 /// How saving each section went, by its id, kept by the tab.
 #[derive(Debug, Clone, Copy)]
@@ -216,6 +218,10 @@ pub fn SectionsTab(
     let access_list = move || {
         !module && crate::settings::meshcore_node() && picked.get().as_deref() == Some(ACCESS_LIST)
     };
+    // And its regions.
+    let regions = move || {
+        !module && crate::settings::meshcore_node() && picked.get().as_deref() == Some(REGIONS)
+    };
     // And, of a node administered over the mesh, its own list of nodes.
     let nodes = move || {
         !module && crate::settings::node_of().is_some() && picked.get().as_deref() == Some(NODES)
@@ -225,7 +231,7 @@ pub fn SectionsTab(
         let picked = picked.get();
         if matches!(
             picked.as_deref(),
-            Some(SECURITY | ACTIONS | NODES | LOG | BACKUPS | ACCESS_LIST)
+            Some(SECURITY | ACTIONS | NODES | LOG | BACKUPS | ACCESS_LIST | REGIONS)
         ) {
             return None;
         }
@@ -433,6 +439,7 @@ pub fn SectionsTab(
                 {move || log().then(|| view! { <crate::radio_log::RadioLogPanel /> })}
                 {move || backups().then(|| view! { <crate::backups::BackupsPanel /> })}
                 {move || access_list().then(|| view! { <crate::access_list::AccessListPanel /> })}
+                {move || regions().then(|| view! { <crate::node_regions::NodeRegionsPanel /> })}
             </div>
         </div>
     }

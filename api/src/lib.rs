@@ -2204,6 +2204,38 @@ pub struct AccessChange {
     pub bits: u8,
 }
 
+/// The regions a MeshCore repeater or room knows, as a tree under the
+/// wildcard `*` (any region, or none): which it floods in, its home, and the
+/// one it sends its own in when none is said.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NodeRegions {
+    /// Each one, parents before their children.
+    pub regions: Vec<NodeRegion>,
+    /// Whether it floods packets in no region, as the wildcard is let to.
+    pub wildcard_flood: bool,
+    /// Its home region, if not the wildcard.
+    #[cfg_attr(feature = "openapi", schema(example = "galicia"))]
+    pub home: Option<String>,
+    /// The region it sends its own packets in, if any.
+    pub default: Option<String>,
+}
+
+/// A region a MeshCore node knows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NodeRegion {
+    /// Its name, as the node says it: with no `#` before, which it drops; a
+    /// private one's `$` kept. Up to 30 letters, digits, `-`, `$` or `#`.
+    #[cfg_attr(feature = "openapi", schema(example = "coruna"))]
+    pub name: String,
+    /// The region it is in, none for the wildcard.
+    #[cfg_attr(feature = "openapi", schema(example = "galicia"))]
+    pub parent: Option<String>,
+    /// Whether it floods packets in this region.
+    pub flood: bool,
+}
+
 /// A command for the console of a MeshCore node the radio is logged in to
 /// as its admin, as its firmware's CLI takes them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
