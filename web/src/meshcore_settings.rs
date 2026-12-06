@@ -24,25 +24,68 @@ pub enum MeshcoreTab {
     User,
     /// How it transmits.
     Radio,
-    /// Its Wi-Fi, saved on its own; on a radio with none, said so.
-    Wifi,
     /// Its channels, each saved on its own.
     Channels,
-    /// Its Bluetooth, buzzer and battery reading, and what it can be told
-    /// to do.
+    /// The rest, by sections, as a Meshtastic radio's device settings.
     Device,
-    /// The rest.
-    Advanced,
 }
 
-pub const TABS: [MeshcoreTab; 6] = [
+pub const TABS: [MeshcoreTab; 4] = [
     MeshcoreTab::User,
     MeshcoreTab::Radio,
-    MeshcoreTab::Wifi,
     MeshcoreTab::Channels,
     MeshcoreTab::Device,
-    MeshcoreTab::Advanced,
 ];
+
+/// A section of the device tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DevicePart {
+    /// Its Bluetooth, buzzer and battery reading.
+    Device,
+    /// Its Wi-Fi, saved on its own; on a radio with none, said so.
+    Wifi,
+    /// Which nodes it adds to its contacts.
+    Contacts,
+    /// What it tells others of itself: where it is, its telemetry.
+    Sharing,
+    /// How it paces and hears what it sends and passes on.
+    Advanced,
+    /// What it can be told to do.
+    Actions,
+}
+
+pub const PARTS: [DevicePart; 6] = [
+    DevicePart::Device,
+    DevicePart::Wifi,
+    DevicePart::Contacts,
+    DevicePart::Sharing,
+    DevicePart::Advanced,
+    DevicePart::Actions,
+];
+
+/// Whether a section's settings differ between two.
+fn part_differs(part: DevicePart, a: &MeshcoreSettings, b: &MeshcoreSettings) -> bool {
+    match part {
+        DevicePart::Device => {
+            a.bluetooth != b.bluetooth
+                || a.buzzer != b.buzzer
+                || a.adc_multiplier != b.adc_multiplier
+        }
+        DevicePart::Wifi | DevicePart::Actions => false,
+        DevicePart::Contacts => {
+            a.manual_add_contacts != b.manual_add_contacts || a.auto_add != b.auto_add
+        }
+        DevicePart::Sharing => a.share_position != b.share_position || a.telemetry != b.telemetry,
+        DevicePart::Advanced => {
+            a.multi_acks != b.multi_acks
+                || a.path_hash_bytes != b.path_hash_bytes
+                || a.tuning != b.tuning
+                || (a.tx_delay, a.direct_tx_delay) != (b.tx_delay, b.direct_tx_delay)
+                || (a.cad, a.interference, a.agc_reset, a.rx_gain)
+                    != (b.cad, b.interference, b.agc_reset, b.rx_gain)
+        }
+    }
+}
 
 /// The bandwidths MeshCore radios use, in Hz.
 const BANDWIDTHS: [u32; 10] = [
@@ -64,24 +107,8 @@ fn differs(tab: MeshcoreTab, a: &MeshcoreSettings, b: &MeshcoreSettings) -> bool
                 || a.repeat != b.repeat
                 || a.default_scope != b.default_scope
         }
-        MeshcoreTab::Wifi | MeshcoreTab::Channels => false,
-        MeshcoreTab::Device => {
-            a.bluetooth != b.bluetooth
-                || a.buzzer != b.buzzer
-                || a.adc_multiplier != b.adc_multiplier
-        }
-        MeshcoreTab::Advanced => {
-            a.manual_add_contacts != b.manual_add_contacts
-                || a.share_position != b.share_position
-                || a.telemetry != b.telemetry
-                || a.multi_acks != b.multi_acks
-                || a.path_hash_bytes != b.path_hash_bytes
-                || a.auto_add != b.auto_add
-                || a.tuning != b.tuning
-                || (a.tx_delay, a.direct_tx_delay) != (b.tx_delay, b.direct_tx_delay)
-                || (a.cad, a.interference, a.agc_reset, a.rx_gain)
-                    != (b.cad, b.interference, b.agc_reset, b.rx_gain)
-        }
+        MeshcoreTab::Channels => false,
+        MeshcoreTab::Device => PARTS.iter().any(|&part| part_differs(part, a, b)),
     }
 }
 
@@ -412,10 +439,8 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
             let label = move || match this {
                 MeshcoreTab::User => t_string!(i18n, settings_tab_user).to_string(),
                 MeshcoreTab::Radio => t_string!(i18n, mc_tab_radio).to_string(),
-                MeshcoreTab::Wifi => t_string!(i18n, mc_wifi).to_string(),
                 MeshcoreTab::Channels => t_string!(i18n, settings_tab_channels).to_string(),
                 MeshcoreTab::Device => t_string!(i18n, settings_tab_device).to_string(),
-                MeshcoreTab::Advanced => t_string!(i18n, mc_tab_advanced).to_string(),
             };
             view! {
                 <button
@@ -439,6 +464,48 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
     let strip = NodeRef::<leptos::html::Div>::new();
     let pill = crate::preferences::slide(strip, at);
 
+    // The device tab's sections, as a Meshtastic radio's.
+    let part = live.meshcore_part;
+    let part_edited = move |this: DevicePart| {
+        loaded.with(|l| {
+            draft.with(|d| matches!((l, d), (Some(l), Some(d)) if part_differs(this, l, d)))
+        })
+    };
+    let parts = move || {
+        PARTS
+            .into_iter()
+            .map(|this| {
+                let label = move || {
+                    let locale = i18n.get_locale();
+                    match this {
+                        DevicePart::Device => crate::names::section(locale, "device"),
+                        DevicePart::Wifi => t_string!(i18n, mc_wifi).to_string(),
+                        DevicePart::Contacts => t_string!(i18n, mc_section_contacts).to_string(),
+                        DevicePart::Sharing => t_string!(i18n, mc_section_sharing).to_string(),
+                        DevicePart::Advanced => t_string!(i18n, mc_tab_advanced).to_string(),
+                        DevicePart::Actions => crate::names::section(locale, "actions"),
+                    }
+                };
+                view! {
+                    <button
+                        type="button"
+                        class:on=move || part.get() == this
+                        on:click=move |_| {
+                            part.set(this);
+                            notice.set(None);
+                        }
+                    >
+                        <span class="state none"></span>
+                        <span class="label">{label}</span>
+                        <span class="edited" class:gone=move || !part_edited(this)>
+                            "✎"
+                        </span>
+                    </button>
+                }
+            })
+            .collect_view()
+    };
+
     // Built again only as the tab changes, not as anything in it is typed.
     let has_draft = Memo::new(move |_| draft.with(Option::is_some));
     let body = move || {
@@ -446,30 +513,44 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
         if !has_draft.get() {
             return ().into_any();
         }
-        let bar = view! {
-            <SaveBar
-                dirty
-                busy=Signal::derive(move || busy.get())
-                save=save
-                undo=undo
-            />
+        let bar = move || {
+            view! {
+                <SaveBar
+                    dirty
+                    busy=Signal::derive(move || busy.get())
+                    save=save
+                    undo=undo
+                />
+            }
         };
         match this {
-            MeshcoreTab::User => view! { <UserTab draft /> {bar} }.into_any(),
-            MeshcoreTab::Radio => view! { <RadioTab draft /> {bar} }.into_any(),
-            // Saved on its own, as its console takes it.
-            MeshcoreTab::Wifi => view! { <crate::meshcore_wifi::MeshcoreWifiTab /> }.into_any(),
+            MeshcoreTab::User => view! { <UserTab draft /> {bar()} }.into_any(),
+            MeshcoreTab::Radio => view! { <RadioTab draft /> {bar()} }.into_any(),
             // Each channel saved on its own, as it is edited.
             MeshcoreTab::Channels => {
                 view! { <crate::meshcore_channels::MeshcoreChannelsTab /> }.into_any()
             }
             MeshcoreTab::Device => view! {
-                <DeviceTab draft />
-                {bar}
-                <crate::node_actions::ActionsPanel meshcore=true />
+                <div class="sections-tab">
+                    <nav class="section-list">{parts()}</nav>
+                    // Drawn anew for each section.
+                    <div class="section-panel">
+                        {move || match part.get() {
+                            DevicePart::Device => view! { <DeviceTab draft /> {bar()} }.into_any(),
+                            // Saved on its own, as its console takes it.
+                            DevicePart::Wifi => {
+                                view! { <crate::meshcore_wifi::MeshcoreWifiTab /> }.into_any()
+                            }
+                            DevicePart::Actions => view! {
+                                <crate::node_actions::ActionsPanel meshcore=true />
+                            }
+                            .into_any(),
+                            this => view! { <AdvancedTab draft part=this /> {bar()} }.into_any(),
+                        }}
+                    </div>
+                </div>
             }
             .into_any(),
-            MeshcoreTab::Advanced => view! { <AdvancedTab draft /> {bar} }.into_any(),
         }
     };
 
@@ -912,7 +993,7 @@ fn RadioTab(draft: Draft) -> impl IntoView {
 }
 
 #[component]
-fn AdvancedTab(draft: Draft) -> impl IntoView {
+fn AdvancedTab(draft: Draft, part: DevicePart) -> impl IntoView {
     let i18n = use_i18n();
     let (manual, set_manual) = field(
         draft,
@@ -1035,6 +1116,7 @@ fn AdvancedTab(draft: Draft) -> impl IntoView {
     };
     view! {
         <div class="preferences">
+            <div class:gone=part != DevicePart::Contacts>
             <Row title=t!(i18n, mc_manual_add).into_any() hint=t!(i18n, mc_manual_add_hint).into_any()>
                 <div class="pref-control switch-control">
                     <Switch
@@ -1097,6 +1179,8 @@ fn AdvancedTab(draft: Draft) -> impl IntoView {
                     </div>
                 </Row>
             </div>
+            </div>
+            <div class:gone=part != DevicePart::Sharing>
             <Row title=t!(i18n, mc_share_position).into_any() hint=t!(i18n, mc_share_position_hint).into_any()>
                 <div class="pref-control switch-control">
                     <Switch
@@ -1115,6 +1199,8 @@ fn AdvancedTab(draft: Draft) -> impl IntoView {
             <Row title=t!(i18n, mc_telemetry_environment).into_any() hint=t!(i18n, mc_telemetry_environment_hint).into_any()>
                 {telemetry(|d| d.telemetry.environment, |d, v| d.telemetry.environment = v)}
             </Row>
+            </div>
+            <div class:gone=part != DevicePart::Advanced>
             <Row title=t!(i18n, mc_multi_acks).into_any() hint=t!(i18n, mc_multi_acks_hint).into_any()>
                 <div class="pref-control switch-control">
                     <Switch
@@ -1221,6 +1307,7 @@ fn AdvancedTab(draft: Draft) -> impl IntoView {
                 |d| d.rx_gain,
                 |d, v| d.rx_gain = Some(v),
             )}
+            </div>
         </div>
     }
 }

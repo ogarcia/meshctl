@@ -407,7 +407,9 @@ pub fn open_full(live: Live, radio: RadioId) {
         live.select(radio);
     }
     live.meshcore_tab
-        .set(crate::meshcore_settings::MeshcoreTab::Advanced);
+        .set(crate::meshcore_settings::MeshcoreTab::Device);
+    live.meshcore_part
+        .set(crate::meshcore_settings::DevicePart::Contacts);
     live.go(crate::app::Page::RadioSettings);
 }
 

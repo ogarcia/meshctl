@@ -170,6 +170,8 @@ pub struct Live {
     pub node_screen: RwSignal<Option<String>>,
     /// The same, for a MeshCore radio, whose tabs are its own.
     pub meshcore_tab: RwSignal<crate::meshcore_settings::MeshcoreTab>,
+    /// The section of a MeshCore radio's device tab shown.
+    pub meshcore_part: RwSignal<crate::meshcore_settings::DevicePart>,
     /// What the radios' editor is open on.
     pub radio_editing: RwSignal<Editing>,
     /// The automatic replies, in order, once read.
@@ -354,6 +356,7 @@ impl Live {
             settings_tab: RwSignal::new(crate::settings::Tab::User),
             node_screen: RwSignal::new(None),
             meshcore_tab: RwSignal::new(crate::meshcore_settings::MeshcoreTab::User),
+            meshcore_part: RwSignal::new(crate::meshcore_settings::DevicePart::Device),
             radio_editing: RwSignal::new(Editing::Closed),
             auto_replies: RwSignal::new(None),
             reply_editing: RwSignal::new(crate::auto_replies::ReplyEditing::Closed),
