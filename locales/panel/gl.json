@@ -1385,7 +1385,7 @@
   "telemetry_access_location": "Posición",
   "telemetry_access_unread": "Sen ler: a radio non está conectada, ou non o ten como contacto.",
   "telemetry_access_hint": "O que este contacto pode pedirlle á túa radio da súa telemetría. Conta para o que a túa radio comparte con «Contactos con permiso», nos seus axustes de MeshCore; sen telemetría, non se lle contesta nada.",
-  "telemetry_access_console": "A súa consola",
+  "telemetry_access_console": "Consola",
   "telemetry_access_console_hint": "Pode mandar comandos á consola da túa radio pola malla, como os seus axustes: radio, potencia, GPS, reiniciar (firmware 1.19 ou posterior).",
   "node_regions": "Rexións",
   "regions_unscoped": "Sen rexión",

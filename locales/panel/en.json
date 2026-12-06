@@ -1385,7 +1385,7 @@
   "telemetry_access_location": "Position",
   "telemetry_access_unread": "Not read: the radio is not connected, or does not keep it as a contact.",
   "telemetry_access_hint": "What this contact may ask your radio for of its telemetry. It counts for what your radio shares with “Contacts allowed to”, in its MeshCore settings; without telemetry, it is told nothing.",
-  "telemetry_access_console": "Its console",
+  "telemetry_access_console": "Console",
   "telemetry_access_console_hint": "It may run commands on your radio's console from the mesh, as its settings: radio, power, GPS, reboot (firmware 1.19 on).",
   "node_regions": "Regions",
   "regions_unscoped": "No region",
