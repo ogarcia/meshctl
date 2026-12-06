@@ -152,15 +152,16 @@ pub fn node_status(node: &Contact, room: bool) -> Vec<u8> {
 }
 
 /// What a node's sensors read, in Cayenne LPP: its voltage and temperature,
-/// and to its admin a sensor's humidity and pressure as well.
-pub fn node_telemetry(admin: bool) -> Vec<u8> {
+/// and to one logged in above a guest (to read, in a room to write, or as
+/// its admin) its sensors' humidity and pressure as well.
+pub fn node_telemetry(beyond_guest: bool) -> Vec<u8> {
     let volts = 395 + u16::try_from(random(20)).unwrap_or(0);
     let tenths = 180 + i16::try_from(random(60)).unwrap_or(0);
     let mut data = vec![1, 116];
     data.extend(volts.to_be_bytes());
     data.extend([1, 103]);
     data.extend(tenths.to_be_bytes());
-    if admin {
+    if beyond_guest {
         data.extend([2, 104, 130]);
         data.extend([2, 115]);
         data.extend(10_132u16.to_be_bytes());

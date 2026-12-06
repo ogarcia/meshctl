@@ -279,7 +279,7 @@ pub fn answer(
                 to.name,
                 if flood { "flooded" } else { "direct" }
             );
-            if owner && !flood && matches!(to.kind, 2 | 3) {
+            if owner && !flood && to.kind == 2 {
                 let events = events.clone();
                 let said = format!("{}\nmeshctl, A Coruña", to.name);
                 let heard = heard_from(&to, PAYLOAD_RESPONSE, &tag, 8 + said.len());
@@ -293,7 +293,7 @@ pub fn answer(
                     let _ = events.send(Event::Push(answer));
                 });
             }
-            if regions && !flood && matches!(to.kind, 2 | 3) {
+            if regions && !flood && to.kind == 2 {
                 let events = events.clone();
                 // Each its own, and its clock as far behind as it is.
                 let said = to.ways.regions.clone().into_bytes();
@@ -373,15 +373,15 @@ pub fn answer(
             let answer = match (acl.filter(|_| to.ways.answers), what) {
                 _ if to.kind == 1 => companion,
                 (None, _) => None,
-                (Some(_), 0x01) => Some(node_status(&to, to.kind == 3)),
-                (Some(acl), 0x03) => Some(node_telemetry(acl == 3)),
-                (Some(_), 0x06) => Some(node_neighbours(&radio, &to)),
+                (Some(_), 0x01) if matches!(to.kind, 2 | 3) => Some(node_status(&to, to.kind == 3)),
+                (Some(acl), 0x03) => Some(node_telemetry(acl & 3 >= 1)),
+                (Some(_), 0x06) if to.kind == 2 => Some(node_neighbours(&radio, &to)),
                 // A sensor's kept readings, over the seconds asked.
-                (Some(_), 0x04) if to.kind == 4 => {
+                (Some(acl), 0x04) if to.kind == 4 && acl & 3 >= 1 => {
                     let seconds = u32_in(data, 33).unwrap_or(86_400);
                     Some(node_series(radio.clock(), seconds))
                 }
-                (Some(_), 0x07) => {
+                (Some(_), 0x07) if to.kind == 2 => {
                     Some(format!("v1.19.0-fake\n{}\nmeshctl, A Coruña", to.name).into_bytes())
                 }
                 // Its access list, as its admin changes it: by the first six
