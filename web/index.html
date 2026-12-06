@@ -2279,6 +2279,18 @@
       .acl-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
       .acl-alert { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
       .regions-default { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .acl-pick { display: flex; gap: 8px; flex: 1 1 220px; min-width: 0; }
+      .acl-pick select { flex: 1 1 auto; min-width: 0; }
+      .remote-link { flex-wrap: wrap; }
+      .remote-link input { flex: 1 1 180px; }
+      .remote-link select { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+      @media (max-width: 835px) {
+        .acl-who { flex-basis: 100%; }
+        .acl-controls { width: 100%; }
+        .acl-controls select { flex: 1 1 auto; min-width: 0; }
+        .remote-link select, .remote-link button { flex: 1 1 auto; }
+        .regions-default select { flex: 1 1 auto; min-width: 0; }
+      }
       /* Many nodes at once: which, then each way, and how far it got. */
       .sweep-pick h3 { margin: 0 0 10px; font-size: 15px; }
       .sweep-pick p { margin: 10px 0 0; font-size: 13px; }

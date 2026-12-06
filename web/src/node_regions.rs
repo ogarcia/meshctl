@@ -266,19 +266,21 @@ pub fn NodeRegionsPanel() -> impl IntoView {
                         />
                         {t!(i18n, regions_home)}
                     </label>
-                    <select on:change=move |ev| {
-                        let parent = event_target_value(&ev);
-                        set_parent(parent_name.clone(), Some(parent).filter(|p| !p.is_empty()));
-                    }>
-                        {parent_options(Some(name.clone()), region.parent.clone())}
-                    </select>
-                    <button
-                        type="button"
-                        class="danger-outline"
-                        on:click=move |_| remove(remove_name.clone())
-                    >
-                        {t!(i18n, acl_remove)}
-                    </button>
+                    <div class="acl-pick">
+                        <select on:change=move |ev| {
+                            let parent = event_target_value(&ev);
+                            set_parent(parent_name.clone(), Some(parent).filter(|p| !p.is_empty()));
+                        }>
+                            {parent_options(Some(name.clone()), region.parent.clone())}
+                        </select>
+                        <button
+                            type="button"
+                            class="danger-outline"
+                            on:click=move |_| remove(remove_name.clone())
+                        >
+                            {t!(i18n, acl_remove)}
+                        </button>
+                    </div>
                 </div>
             </li>
         }
