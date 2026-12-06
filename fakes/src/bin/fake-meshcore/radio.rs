@@ -124,6 +124,9 @@ pub struct Ways {
     pub run: Option<u32>,
     /// One of the crowd's, which `crowd` makes again.
     pub crowd: bool,
+    /// A repeater's, a room's or a sensor's settings, as its console reads
+    /// them: by their names there, its factory's until first asked.
+    pub settings: std::collections::BTreeMap<String, String>,
 }
 
 /// A subscription to a repeater's or a sensor's telemetry, as firmware 1.19

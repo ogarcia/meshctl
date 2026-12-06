@@ -605,7 +605,13 @@ few.
   **repeater** or a **sensor** takes its `admin_password`, its
   `read_only_password` (none, by default) to read, as firmware 1.19 has, and
   its `guest_password` (none, by default) as a guest's, and logged in as its
-  admin, its console answers. Logged in to read at least, it takes a
+  admin, its console answers, a room's too: its settings kept and changed
+  for real from a factory repeater's (`get`/`set` of its name, where it is,
+  its owner, adverts, radio, repeating and passwords, `password`,
+  `powersaving`), errors as the firmware words them, its local adverts
+  turned off below an hour by any change, nothing said to `reboot`, and the
+  `xx|` prefix a companion sends a command with said back before its
+  answer. Logged in to read at least, it takes a
   subscription to its telemetry, as 1.19 does, for an hour at most and only
   with a region to send it in, its first in `regions` that is not `*`; then
   it reads its sensors once a minute, its voltage and temperature moving

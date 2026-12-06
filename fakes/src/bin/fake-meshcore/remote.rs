@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+//! The console of a repeater, a room or a sensor, to its admin over the
+//! mesh: its settings kept and changed for real, read back as its firmware
+//! says them (`CommonCLI`, `CommonRadioPrefs`), errors and all; and the
+//! prefix a command comes with said back before its answer, as a companion
+//! sends one to tell the answers apart.
+
+use crate::radio::Contact;
+
+/// What a node's console says to a command, prefix and all; none for one
+/// it says nothing to, as a reboot.
+pub fn answer(node: &mut Contact, neighbours: &str, clock: u32, command: &str) -> Option<String> {
+    let command = command.trim_start();
+    let (prefix, command) = if command.len() > 4 && command.as_bytes().get(2) == Some(&b'|') {
+        command.split_at(3)
+    } else {
+        ("", command)
+    };
+    said(node, neighbours, clock, command).map(|said| format!("{prefix}{said}"))
+}
+
+/// Its settings as a factory repeater has them, by the name its console
+/// reads each by; its name, where it is and its passwords are its own.
+fn defaults(node: &Contact) -> Vec<(&'static str, String)> {
+    let repeats = matches!(node.kind, 2 | 3);
+    vec![
+        ("owner.info", String::new()),
+        ("advert.loc", "prefs".to_owned()),
+        ("advert.interval", "2".to_owned()),
+        ("flood.advert.interval", "47".to_owned()),
+        ("radio", "869.618,62.5,8,8".to_owned()),
+        ("tx", "22".to_owned()),
+        ("af", "1.0".to_owned()),
+        ("rxdelay", "0.0".to_owned()),
+        ("txdelay", "0.5".to_owned()),
+        ("direct.txdelay", "0.3".to_owned()),
+        ("int.thresh", "0".to_owned()),
+        ("agc.reset.interval", "0".to_owned()),
+        ("multi.acks", "0".to_owned()),
+        ("path.hash.mode", "0".to_owned()),
+        ("cad", "off".to_owned()),
+        ("radio.rxgain", "off".to_owned()),
+        ("repeat", if repeats { "on" } else { "off" }.to_owned()),
+        ("flood.max", "64".to_owned()),
+        ("flood.max.advert", "8".to_owned()),
+        ("flood.max.unscoped", "64".to_owned()),
+        ("loop.detect", "minimal".to_owned()),
+        ("allow.read.only", "off".to_owned()),
+        ("powersaving", "off".to_owned()),
+    ]
+}
+
+fn role(node: &Contact) -> &'static str {
+    match node.kind {
+        3 => "room_server",
+        4 => "sensor",
+        _ => "repeater",
+    }
+}
+
+/// A number as the firmware's `ftoa` writes it: one decimal at least.
+fn number(n: f64) -> String {
+    let text = format!("{n:.6}");
+    let text = text.trim_end_matches('0');
+    if text.ends_with('.') {
+        format!("{text}0")
+    } else {
+        text.to_owned()
+    }
+}
+
+fn said(node: &mut Contact, neighbours: &str, clock: u32, command: &str) -> Option<String> {
+    if node.ways.settings.is_empty() {
+        let defaults = defaults(node);
+        node.ways.settings = defaults
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect();
+    }
+    let mut words = command.splitn(2, ' ');
+    let head = words.next().unwrap_or_default();
+    let rest = words.next().unwrap_or_default();
+    Some(match head {
+        "reboot" | "poweroff" | "shutdown" => return None,
+        "ver" => "v1.19.0-fake (Build: 3-Dec-2026)".to_owned(),
+        "board" => "Fake Board".to_owned(),
+        "clock" if rest == "sync" => {
+            node.ways.behind = 0;
+            let at = clock;
+            format!(
+                "OK - clock set: {:02}:{:02} - fake UTC",
+                at / 3600 % 24,
+                at / 60 % 60
+            )
+        }
+        "clock" => {
+            let at = clock.saturating_sub(node.ways.behind);
+            format!("{:02}:{:02} - fake clock UTC", at / 3600 % 24, at / 60 % 60)
+        }
+        "neighbors" => neighbours.to_owned(),
+        "advert.zerohop" => "OK - zerohop advert sent".to_owned(),
+        "advert" => "OK - Advert sent".to_owned(),
+        "clear" if rest == "stats" => "(OK - stats reset)".to_owned(),
+        "password" if !rest.is_empty() => {
+            if rest == node.ways.guest_password || rest == node.ways.read_only_password {
+                "Error, must differ from guest and ro passwords".to_owned()
+            } else {
+                node.ways.admin_password = rest.to_owned();
+                saved(node);
+                format!("password now: {rest}")
+            }
+        }
+        "powersaving" => match rest {
+            "on" => {
+                node.ways.settings.insert("powersaving".into(), "on".into());
+                saved(node);
+                "on - After 2 minutes".to_owned()
+            }
+            "off" => {
+                node.ways
+                    .settings
+                    .insert("powersaving".into(), "off".into());
+                saved(node);
+                "off".to_owned()
+            }
+            _ => node.ways.settings["powersaving"].clone(),
+        },
+        "gps" => "Error, gps provider not found".to_owned(),
+        "get" => get(node, rest),
+        "set" => set(node, rest),
+        _ => "Unknown command".to_owned(),
+    })
+}
+
+fn get(node: &Contact, key: &str) -> String {
+    let value = match key {
+        "name" => node.name.clone(),
+        "lat" => number(f64::from(node.lat) / 1e6),
+        "lon" => number(f64::from(node.lon) / 1e6),
+        "guest.password" => node.ways.guest_password.clone(),
+        "ro.password" => node.ways.read_only_password.clone(),
+        "role" => role(node).to_owned(),
+        "public.key" => node.key.iter().map(|b| format!("{b:02X}")).collect(),
+        "adc.multiplier" => return "Error: unsupported".to_owned(),
+        "owner.info" => node.ways.settings[key].replace('\n', "|"),
+        "powersaving" => return format!("??: {key}"),
+        _ => match node.ways.settings.get(key) {
+            Some(value) => value.clone(),
+            None => return format!("??: {key}"),
+        },
+    };
+    format!("> {value}")
+}
+
+/// Its settings saved, as the firmware does each time: its local adverts,
+/// at less than an hour, turned off by it, as set by hand now.
+fn saved(node: &mut Contact) {
+    let local = node
+        .ways
+        .settings
+        .get("advert.interval")
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(0);
+    if local > 0 && local < 60 {
+        node.ways
+            .settings
+            .insert("advert.interval".into(), "0".into());
+    }
+}
+
+fn set(node: &mut Contact, config: &str) -> String {
+    let (key, value) = config.split_once(' ').unwrap_or((config, ""));
+    let number = |low: f64, high: f64| {
+        value
+            .parse::<f64>()
+            .ok()
+            .filter(|n| (low..=high).contains(n))
+    };
+    let whole = |low: i64, high: i64| {
+        value
+            .parse::<i64>()
+            .ok()
+            .filter(|n| (low..=high).contains(n))
+    };
+    let keep = |node: &mut Contact, text: String| {
+        node.ways.settings.insert(key.to_owned(), text);
+    };
+    let answer = match key {
+        "name" if !value.is_empty() && !value.contains(['[', ']', '\\', ':', ',', '?', '*']) => {
+            node.name = value.to_owned();
+            "OK".to_owned()
+        }
+        "name" => "Error, bad chars".to_owned(),
+        "lat" | "lon" => {
+            let degrees = value.parse::<f64>().unwrap_or(0.0);
+            #[allow(clippy::cast_possible_truncation)]
+            let millionths = (degrees * 1e6).round() as i32;
+            if key == "lat" {
+                node.lat = millionths;
+            } else {
+                node.lon = millionths;
+            }
+            "OK".to_owned()
+        }
+        "owner.info" => {
+            keep(node, value.replace('|', "\n"));
+            "OK".to_owned()
+        }
+        "advert.loc" if matches!(value, "none" | "share" | "prefs") => {
+            keep(node, value.to_owned());
+            "OK".to_owned()
+        }
+        "advert.loc" => "Error, invalid policy".to_owned(),
+        "advert.interval" => match whole(0, 240) {
+            Some(mins) if mins == 0 || mins >= 60 => {
+                keep(node, (mins / 2 * 2).to_string());
+                "OK".to_owned()
+            }
+            _ => "Error: interval range is 60-240 minutes".to_owned(),
+        },
+        "flood.advert.interval" => match whole(0, 168) {
+            Some(hours) if hours == 0 || hours >= 3 => {
+                keep(node, hours.to_string());
+                "OK".to_owned()
+            }
+            _ => "Error: interval range is 3-168 hours".to_owned(),
+        },
+        "radio" => {
+            let parts: Vec<&str> = value.split(',').map(str::trim).collect();
+            let ok = parts.len() == 4
+                && parts[0]
+                    .parse::<f64>()
+                    .is_ok_and(|f| (150.0..=2500.0).contains(&f))
+                && parts[1]
+                    .parse::<f64>()
+                    .is_ok_and(|b| (7.0..=500.0).contains(&b))
+                && parts[2].parse::<u8>().is_ok_and(|s| (5..=12).contains(&s))
+                && parts[3].parse::<u8>().is_ok_and(|c| (5..=8).contains(&c));
+            if ok {
+                keep(node, parts.join(","));
+                "OK - reboot to apply".to_owned()
+            } else {
+                "Error, invalid radio params".to_owned()
+            }
+        }
+        "tx" => match whole(-9, 30) {
+            Some(dbm) => {
+                keep(node, dbm.to_string());
+                "OK".to_owned()
+            }
+            None => "Error, invalid power".to_owned(),
+        },
+        "af" => match number(0.0, 9.0) {
+            Some(n) => {
+                keep(node, self::number(n));
+                "OK".to_owned()
+            }
+            None => "ERROR: af must be 0-9".to_owned(),
+        },
+        "rxdelay" => match number(0.0, 20.0) {
+            Some(n) => {
+                keep(node, self::number(n));
+                "OK".to_owned()
+            }
+            None => "Error, must be 0-20".to_owned(),
+        },
+        "txdelay" | "direct.txdelay" => match number(0.0, 2.0) {
+            Some(n) => {
+                keep(node, self::number(n));
+                "OK".to_owned()
+            }
+            None => "Error, must be 0-2".to_owned(),
+        },
+        "int.thresh" | "multi.acks" => match whole(0, 255) {
+            Some(n) => {
+                keep(node, n.to_string());
+                "OK".to_owned()
+            }
+            None => "Error".to_owned(),
+        },
+        "agc.reset.interval" => match whole(0, 1020) {
+            Some(n) => {
+                let rounded = n / 4 * 4;
+                keep(node, rounded.to_string());
+                format!("OK - interval rounded to {rounded}")
+            }
+            None => "Error".to_owned(),
+        },
+        "path.hash.mode" => match whole(0, 2) {
+            Some(n) => {
+                keep(node, n.to_string());
+                "OK".to_owned()
+            }
+            None => "Error, must be 0,1, or 2".to_owned(),
+        },
+        "cad" | "radio.rxgain" | "allow.read.only" => {
+            keep(
+                node,
+                if value.starts_with("on") { "on" } else { "off" }.to_owned(),
+            );
+            "OK".to_owned()
+        }
+        "repeat" => {
+            let on = !value.starts_with("off");
+            keep(node, if on { "on" } else { "off" }.to_owned());
+            if on {
+                "OK - repeat is now ON".to_owned()
+            } else {
+                "OK - repeat is now OFF".to_owned()
+            }
+        }
+        "flood.max" | "flood.max.advert" | "flood.max.unscoped" => match whole(0, 64) {
+            Some(n) => {
+                keep(node, n.to_string());
+                "OK".to_owned()
+            }
+            None => "Error, max 64".to_owned(),
+        },
+        "loop.detect" if matches!(value, "off" | "minimal" | "moderate" | "strict") => {
+            keep(node, value.to_owned());
+            "OK".to_owned()
+        }
+        "loop.detect" => "Error, must be: off, minimal, moderate, or strict".to_owned(),
+        "guest.password" => {
+            if !value.is_empty()
+                && (value == node.ways.admin_password || value == node.ways.read_only_password)
+            {
+                "Error, must differ from admin and ro passwords".to_owned()
+            } else {
+                node.ways.guest_password = value.to_owned();
+                "OK".to_owned()
+            }
+        }
+        "ro.password" => {
+            if !value.is_empty()
+                && (value == node.ways.admin_password || value == node.ways.guest_password)
+            {
+                "Error, must differ from admin and guest passwords".to_owned()
+            } else {
+                node.ways.read_only_password = value.to_owned();
+                "OK".to_owned()
+            }
+        }
+        _ => return format!("unknown config: {config}"),
+    };
+    if answer.starts_with("OK") {
+        saved(node);
+    }
+    answer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repeater() -> Contact {
+        let mut ways = crate::radio::Ways::of_kind(2);
+        ways.admin_password = "admin".into();
+        Contact {
+            key: [7; 32],
+            kind: 2,
+            flags: 0,
+            out_path_len: 0,
+            out_path: [0; 64],
+            name: "Tower".into(),
+            last_advert: 0,
+            lat: 0,
+            lon: 0,
+            last_modified: 0,
+            ways,
+        }
+    }
+
+    #[test]
+    fn its_console_keeps_what_is_set_and_says_back_the_prefix() {
+        let mut node = repeater();
+        let mut ask = |command: &str| answer(&mut node, "", 0, command);
+        assert_eq!(ask("a1|get name").as_deref(), Some("a1|> Tower"));
+        assert_eq!(ask("get tx").as_deref(), Some("> 22"));
+        assert_eq!(ask("zz|set tx 10").as_deref(), Some("zz|OK"));
+        assert_eq!(ask("get tx").as_deref(), Some("> 10"));
+        assert_eq!(
+            ask("set radio 869.525,250,11,5").as_deref(),
+            Some("OK - reboot to apply")
+        );
+        assert_eq!(ask("get radio").as_deref(), Some("> 869.525,250,11,5"));
+        assert_eq!(ask("set flood.max 65").as_deref(), Some("Error, max 64"));
+        assert_eq!(ask("get foo").as_deref(), Some("??: foo"));
+        assert_eq!(ask("b2|reboot"), None);
+        // Any change turns its local adverts off below an hour.
+        assert_eq!(ask("get advert.interval").as_deref(), Some("> 0"));
+        assert_eq!(ask("set name Torre").as_deref(), Some("OK"));
+        assert_eq!(ask("password x").as_deref(), Some("password now: x"));
+        assert_eq!(
+            ask("set guest.password x").as_deref(),
+            Some("Error, must differ from admin and ro passwords")
+        );
+        assert_eq!(
+            ask("powersaving on").as_deref(),
+            Some("on - After 2 minutes")
+        );
+        assert_eq!(ask("powersaving").as_deref(), Some("on"));
+        assert_eq!(node.name, "Torre");
+        assert_eq!(node.ways.admin_password, "x");
+    }
+}

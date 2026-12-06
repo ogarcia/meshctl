@@ -1309,6 +1309,9 @@ pub struct Radios {
     /// What other nodes answered each radio of their settings, asked as
     /// their admin. In memory only, secrets and all, as the radio's own.
     remote: Arc<Mutex<HashMap<(RadioId, u32), meshctl_core::mesh::Settings>>>,
+    /// What other MeshCore nodes' consoles said of their settings, read as
+    /// their admin: by the command that reads each.
+    meshcore_said: Arc<Mutex<HashMap<(RadioId, u32), crate::meshcore_remote::Said>>>,
     /// Held while a radio's settings, or another node's, are changed, from
     /// reading them to sending them: a section goes whole to the node, and
     /// another change, read from before this one is sent, would put back
@@ -1352,6 +1355,7 @@ impl Radios {
             login_failed: Arc::default(),
             busy: Arc::default(),
             remote: Arc::default(),
+            meshcore_said: Arc::default(),
             settings_turns: Arc::default(),
             statusless: Arc::default(),
             host: Arc::default(),
@@ -4418,12 +4422,163 @@ impl Radios {
     /// asked of it on its own as it is wanted. Those it said it has not, if
     /// it said, left out.
     pub fn node_sections(&self, id: RadioId, node: u32) -> Result<Vec<String>, SettingsFailure> {
+        if self.protocol(id) == Some(Protocol::Meshcore) {
+            let mesh = self.mesh(id).ok_or(SettingsFailure::NoSuchRadio)?;
+            let role = mesh.read(|state| {
+                state
+                    .nodes
+                    .get(&node)
+                    .and_then(|n| n.user.as_ref())
+                    .map(|u| u.role.clone())
+            });
+            return match role.as_deref() {
+                Some("REPEATER" | "ROOM" | "SENSOR") => Ok(crate::meshcore_remote::offered(
+                    role.as_deref().unwrap_or_default(),
+                )),
+                Some(_) => Err(SettingsFailure::Unsupported),
+                None => Err(SettingsFailure::UnknownNode),
+            };
+        }
         self.configurable(id)?;
         let remote = self.remote.lock().unwrap_or_else(|e| e.into_inner());
         let none = meshctl_core::mesh::Settings::default();
         Ok(crate::sections::offered(
             remote.get(&(id, node)).unwrap_or(&none),
         ))
+    }
+
+    /// A MeshCore node the radio is logged in to as its admin, logged in to
+    /// first with the password kept if it is not yet: its mesh.
+    async fn meshcore_admin(&self, id: RadioId, node: u32) -> Result<Mesh, SettingsFailure> {
+        let failed = |failure: LoginFailure| match failure {
+            LoginFailure::NoSuchRadio => SettingsFailure::NoSuchRadio,
+            LoginFailure::NoLogin | LoginFailure::NotOnRadio => SettingsFailure::UnknownNode,
+            LoginFailure::NotConnected => SettingsFailure::NotConnected,
+            LoginFailure::WrongPassword | LoginFailure::NotAdmin => SettingsFailure::NotAdmin,
+            LoginFailure::NoAnswer => SettingsFailure::NoAnswer,
+            LoginFailure::Invalid => SettingsFailure::Invalid("node".to_owned()),
+            LoginFailure::Refused(why) => SettingsFailure::Refused(why),
+            LoginFailure::Failed(err) => SettingsFailure::Failed(err),
+        };
+        let mesh = self.login_mesh(id, node).map_err(failed)?;
+        if self.link(id) != LinkState::Ready {
+            return Err(SettingsFailure::NotConnected);
+        }
+        let held = |radios: &Self| {
+            radios
+                .logins
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&(id, node))
+                .map(|(access, _)| *access)
+        };
+        if held(self).is_none() {
+            self.log_in_once(id, node, std::time::Instant::now())
+                .await
+                .map_err(failed)?;
+        }
+        if held(self) != Some(NodeAccess::Admin) {
+            return Err(SettingsFailure::NotAdmin);
+        }
+        Ok(mesh)
+    }
+
+    /// One section of a MeshCore node's settings, read by its console as
+    /// its admin, a command each: only what meshctl has not yet, unless
+    /// `fresh`. [`SettingsFailure::Unsupported`] if it knows none of it.
+    pub async fn meshcore_node_section(
+        &self,
+        id: RadioId,
+        node: u32,
+        section: &str,
+        fresh: bool,
+    ) -> Result<SettingsSection, SettingsFailure> {
+        use crate::meshcore_remote as remote;
+        if !self.node_sections(id, node)?.iter().any(|s| s == section) {
+            return Err(SettingsFailure::Invalid(section.to_owned()));
+        }
+        let mesh = self.meshcore_admin(id, node).await?;
+        for get in remote::reads(section) {
+            let have = self
+                .meshcore_said
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&(id, node))
+                .is_some_and(|said| said.contains_key(get));
+            if have && !fresh {
+                continue;
+            }
+            let reply = mesh
+                .meshcore_remote(node, get, true)
+                .await
+                .map_err(node_admin_failure)?;
+            self.meshcore_said
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .entry((id, node))
+                .or_default()
+                .insert(get.to_owned(), remote::said(get, &reply));
+        }
+        let said = self
+            .meshcore_said
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(id, node))
+            .cloned()
+            .unwrap_or_default();
+        remote::section(section, &said).ok_or(SettingsFailure::Unsupported)
+    }
+
+    /// Changes some settings of a MeshCore node's section by its console, a
+    /// command each, as its admin, and reads them back. One it does not
+    /// take stops there, with what it said. Its radio's parameters take
+    /// effect once it reboots, which is said, not done.
+    async fn change_meshcore_node(
+        &self,
+        id: RadioId,
+        node: u32,
+        section: &str,
+        values: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<SettingsApplied, SettingsFailure> {
+        use crate::meshcore_remote as remote;
+        // As it is, read first if not yet.
+        self.meshcore_node_section(id, node, section, false).await?;
+        let mesh = self.meshcore_admin(id, node).await?;
+        let said = self
+            .meshcore_said
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(id, node))
+            .cloned()
+            .unwrap_or_default();
+        let commands = remote::commands(section, values, &said)
+            .map_err(|why| SettingsFailure::Invalid(why.0))?;
+        let mut reboots = false;
+        for command in &commands {
+            let reply = mesh
+                .meshcore_remote(node, command, true)
+                .await
+                .map_err(node_admin_failure)?;
+            if !remote::took(command, &reply) {
+                return Err(SettingsFailure::Refused(reply));
+            }
+            reboots |= remote::reboots(&reply);
+        }
+        tracing::info!(
+            radio = id,
+            node,
+            section,
+            ?commands,
+            "MeshCore node changed"
+        );
+        // What it has now, as it says; a change may undo another, as one
+        // turns its local adverts off below an hour.
+        self.meshcore_said
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&(id, node));
+        let _ = self.meshcore_node_section(id, node, section, true).await;
+        Ok(SettingsApplied { reboots })
     }
 
     /// One section of a node's settings, asked of it over the mesh as its
@@ -4433,7 +4588,11 @@ impl Radios {
         id: RadioId,
         node: u32,
         section: &str,
+        fresh: bool,
     ) -> Result<SettingsSection, SettingsFailure> {
+        if self.protocol(id) == Some(Protocol::Meshcore) {
+            return self.meshcore_node_section(id, node, section, fresh).await;
+        }
         let mesh = self.configurable(id)?;
         let offered = crate::sections::offered(&meshctl_core::mesh::Settings::default());
         let request = offered
@@ -4640,6 +4799,9 @@ impl Radios {
     ) -> Result<SettingsApplied, SettingsFailure> {
         if values.is_empty() && at.is_none() {
             return Err(SettingsFailure::Invalid(section.to_owned()));
+        }
+        if let (Some(Protocol::Meshcore), Whose::Node(node)) = (self.protocol(id), whose) {
+            return self.change_meshcore_node(id, node, section, values).await;
         }
         let _turn = self.settings_turn(id, whose).await;
         let change = self

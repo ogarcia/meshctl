@@ -313,11 +313,25 @@ async fn node_sections(
     }
 }
 
+/// Whether to read anew what meshctl read before.
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct Fresh {
+    /// Of a MeshCore node, ask it again for what meshctl read of it before;
+    /// a Meshtastic node is always asked.
+    #[serde(default)]
+    fresh: bool,
+}
+
 /// A node's section
 ///
 /// One section of another node's settings, read from it over the mesh as
 /// its admin, as the radio's own are shown. Each is asked of it as it is
 /// wanted: a few seconds, up to a minute.
+///
+/// A MeshCore repeater's, room's or sensor's, by its console, logged in to
+/// as its admin with the password kept: a command for each setting, only
+/// those meshctl has not read yet unless `fresh`.
 #[utoipa::path(
     get,
     path = "/radios/{radio}/nodes/{node}/sections/{section}",
@@ -326,6 +340,7 @@ async fn node_sections(
         ("radio" = RadioId, Path, description = "The radio's id"),
         ("node" = u32, Path, description = "The node's number"),
         ("section" = String, Path, description = "The section's id", example = "module.telemetry"),
+        Fresh,
     ),
     responses(
         (status = 200, description = "The section", body = SettingsSection),
@@ -341,8 +356,13 @@ async fn node_sections(
 async fn node_section(
     State(state): State<AppState>,
     Path((radio, node, section)): Path<(RadioId, u32, String)>,
+    Query(fresh): Query<Fresh>,
 ) -> Response {
-    match state.radios.node_section(radio, node, &section).await {
+    match state
+        .radios
+        .node_section(radio, node, &section, fresh.fresh)
+        .await
+    {
         Ok(section) => Json(section).into_response(),
         Err(failure) => refused(failure),
     }

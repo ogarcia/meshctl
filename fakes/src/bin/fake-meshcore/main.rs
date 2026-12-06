@@ -23,6 +23,7 @@ mod link;
 mod made;
 mod nodes;
 mod radio;
+mod remote;
 mod scenarios;
 mod talk;
 

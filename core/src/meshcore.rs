@@ -1190,6 +1190,45 @@ pub(crate) struct Session {
     /// The tags nodes send their telemetry by, of their own accord, as each
     /// was asked to: by tag, the node.
     pushes: Arc<Mutex<HashMap<[u8; 4], u32>>>,
+    /// Commands sent to nodes' consoles waiting for their answers, by the
+    /// node and the prefix each went with, which the node says back.
+    remote: Arc<Mutex<RemoteWaits>>,
+    /// Held while a command to a node's console waits for its answer: one
+    /// at a time, not to crowd the mesh, nor have answers cross.
+    remote_turn: Arc<tokio::sync::Mutex<()>>,
+    /// The last prefix a command to a node's console went with.
+    remote_tag: Arc<Mutex<u16>>,
+}
+
+/// The commands to nodes' consoles waiting for their answers, by node and
+/// prefix.
+type RemoteWaits = HashMap<(u32, [u8; 2]), RemoteWait>;
+
+/// Where the answer of a node's console to a command is told.
+type RemoteWait = tokio::sync::oneshot::Sender<String>;
+
+/// The least a command to a node's console waits for its answer, and the
+/// most: flooded far off, a while.
+const REMOTE_WAIT: Duration = Duration::from_secs(10);
+const REMOTE_WAIT_MOST: Duration = Duration::from_secs(45);
+
+/// A prefix for a command to a node's console, which it says back before
+/// its answer: two characters of 36, taken in turn.
+fn remote_tag(last: &mut u16) -> [u8; 2] {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    *last = (*last + 1) % (36 * 36);
+    [
+        DIGITS[usize::from(*last / 36)],
+        DIGITS[usize::from(*last % 36)],
+    ]
+}
+
+/// An answer of a node's console split into the prefix it says back, and
+/// the rest; none if it says none.
+fn prefixed(text: &str) -> Option<([u8; 2], &str)> {
+    let bytes = text.as_bytes();
+    (bytes.len() >= 3 && bytes[2] == b'|' && bytes[..2].iter().all(u8::is_ascii_alphanumeric))
+        .then(|| ([bytes[0], bytes[1]], &text[3..]))
 }
 
 /// Where a login's answer is told: what the node let in as, or none.
@@ -2783,6 +2822,71 @@ impl Mesh {
         }
     }
 
+    /// Runs a command on the console of a node the radio logged in to as its
+    /// admin, and waits for its answer, told to no one else: with a prefix
+    /// of its own, which the node says back (firmware 1.10 on), to tell its
+    /// answer from any other. One at a time. Nothing says it arrived: sent
+    /// again once if `again`, for a command that does the same twice, as a
+    /// `get` or a `set`, under a new prefix; [`AdminError::NoAnswer`] if
+    /// nothing comes.
+    pub async fn meshcore_remote(
+        &self,
+        num: u32,
+        command: &str,
+        again: bool,
+    ) -> Result<String, AdminError> {
+        let session = self.meshcore_session()?;
+        let key = self.meshcore_key(&session, num)?;
+        let mut prefix = [0u8; 6];
+        prefix.copy_from_slice(&key[..6]);
+        let _turn = Arc::clone(&session.remote_turn).lock_owned().await;
+        for _ in 0..if again { 2 } else { 1 } {
+            let tag = remote_tag(&mut session.remote_tag.lock().unwrap_or_else(|e| e.into_inner()));
+            let (tell, told) = tokio::sync::oneshot::channel();
+            session
+                .remote
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert((num, tag), tell);
+            let forget = || {
+                session
+                    .remote
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&(num, tag));
+            };
+            let text = format!("{}{}|{command}", char::from(tag[0]), char::from(tag[1]));
+            let answer = session
+                .client
+                .ask_one(command::send_command(&prefix, &text), |r| {
+                    matches!(r, Response::MessageSent { .. })
+                })
+                .await;
+            let wait = match answer {
+                Ok(Response::MessageSent { timeout_ms, .. }) => {
+                    Duration::from_millis(u64::from(timeout_ms) * 2)
+                        .clamp(REMOTE_WAIT, REMOTE_WAIT_MOST)
+                }
+                failed => {
+                    forget();
+                    return Err(match failed {
+                        Ok(Response::Error(code)) => {
+                            AdminError::Refused(error_name(code).to_owned())
+                        }
+                        Ok(_) => AdminError::Refused("UNEXPECTED".to_owned()),
+                        Err("the radio did not answer") => AdminError::NoAnswer,
+                        Err(_) => AdminError::NotConnected,
+                    });
+                }
+            };
+            match tokio::time::timeout(wait, told).await {
+                Ok(Ok(said)) => return Ok(said),
+                _ => forget(),
+            }
+        }
+        Err(AdminError::NoAnswer)
+    }
+
     /// Pings a repeater, a room or a sensor: a trace to it and back, which
     /// needs no login. It goes straight, a single hop, whatever the route
     /// kept to it, which it leaves as it was: it comes back only from one
@@ -3265,6 +3369,9 @@ async fn session(
         adverts: Arc::default(),
         logins: Arc::default(),
         pushes: Arc::default(),
+        remote: Arc::default(),
+        remote_turn: Arc::default(),
+        remote_tag: Arc::default(),
     };
     let me_node = Node {
         last_heard: Some(now()),
@@ -3470,6 +3577,19 @@ async fn drain(mesh: &Mesh, client: &Client, session: &Session) -> Result<(), &'
             // A node's console answering: no message, out of the chat.
             Response::ContactMessage(message) if message.text_type == 1 => {
                 let from = num_of(&message.prefix);
+                // The answer to a command that waits for it, by the prefix
+                // it says back: to it alone.
+                if let Some((tag, rest)) = prefixed(&message.text) {
+                    let waiting = session
+                        .remote
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&(from, tag));
+                    if let Some(tell) = waiting {
+                        let _ = tell.send(rest.to_owned());
+                        continue;
+                    }
+                }
                 mesh.update(|_| {
                     vec![Event::Console {
                         from,
@@ -3915,6 +4035,20 @@ fn channel(state: &mut MeshState, message: &ChannelMessage) -> Vec<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_console_answer_is_told_by_the_prefix_it_says_back() {
+        let mut last = 0;
+        let first = remote_tag(&mut last);
+        assert_eq!(&first, b"01");
+        last = 36 * 36 - 1;
+        assert_eq!(&remote_tag(&mut last), b"00");
+        assert_eq!(prefixed("a1|> Tower"), Some((*b"a1", "> Tower")));
+        assert_eq!(prefixed("01|"), Some((*b"01", "")));
+        assert_eq!(prefixed("> Tower"), None);
+        assert_eq!(prefixed("OK - rebooting"), None);
+        assert_eq!(prefixed("a |x"), None);
+    }
 
     #[test]
     fn what_only_the_console_takes_goes_by_its_lines_only_if_changed() {
