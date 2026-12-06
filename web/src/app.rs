@@ -175,6 +175,9 @@ pub struct Live {
     /// How far down their menu was scrolled as one of its screens opened, to
     /// come back to it there.
     node_menu_top: StoredValue<i32>,
+    /// The MeshCore node the radio is logged in to as its admin, as its
+    /// page last read it: by radio and node, the one administered.
+    pub node_admin: RwSignal<Option<(RadioId, u32)>>,
     /// The same, for a MeshCore radio, whose tabs are its own.
     pub meshcore_tab: RwSignal<crate::meshcore_settings::MeshcoreTab>,
     /// The section of a MeshCore radio's device tab shown.
@@ -363,6 +366,7 @@ impl Live {
             settings_tab: RwSignal::new(crate::settings::Tab::User),
             node_screen: RwSignal::new(None),
             node_menu_top: StoredValue::new(0),
+            node_admin: RwSignal::new(None),
             meshcore_tab: RwSignal::new(crate::meshcore_settings::MeshcoreTab::User),
             meshcore_part: RwSignal::new(crate::meshcore_settings::DevicePart::Device),
             radio_editing: RwSignal::new(Editing::Closed),
@@ -3407,12 +3411,26 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                 });
                 // Another node's settings, as its admin.
                 let can_admin = page == Page::Node && !local && administered;
+                // A MeshCore one only once logged in to as its admin: its
+                // screens take nothing less.
+                let may_admin = move || {
+                    kind != Some(RadioKind::Meshcore)
+                        || live.node_admin.get() == live.selected.get().map(|radio| (radio, node))
+                };
+                let admin_words = move || {
+                    if may_admin() {
+                        t_string!(i18n, admin_title)
+                    } else {
+                        t_string!(i18n, admin_needs_login)
+                    }
+                };
                 let admin = can_admin.then(|| {
                     view! {
                         <button
                             class="icon-button spare"
-                            title=move || t_string!(i18n, admin_title)
-                            aria-label=move || t_string!(i18n, admin_title)
+                            title=admin_words
+                            aria-label=admin_words
+                            disabled=move || !may_admin()
                             inner_html=GEAR
                             on:click=move |_| live.go(Page::NodeSettings)
                         ></button>
@@ -3460,6 +3478,7 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                                     can_history
                                     can_remove
                                     can_admin
+                                    may_admin=Signal::derive(may_admin)
                                     export=can_export
                                     favor
                                     ignore
@@ -3605,6 +3624,10 @@ fn HeadingMore(
     /// Whether the node's settings can be read from it, as its admin.
     #[prop(optional)]
     can_admin: bool,
+    /// Whether it may be administered now, as a MeshCore node only once
+    /// logged in to as its admin.
+    #[prop(optional, into)]
+    may_admin: Option<Signal<bool>>,
     /// The conversation to silence from it, if any.
     #[prop(optional)]
     mute: Option<Peer>,
@@ -3715,12 +3738,22 @@ fn HeadingMore(
                     {can_admin
                         .then(|| {
                             view! {
-                                <button role="menuitem" on:click=move |_| {
-                                    open.set(false);
-                                    live.go(Page::NodeSettings);
-                                }>
+                                <button
+                                    role="menuitem"
+                                    disabled=move || !may_admin.is_none_or(|m| m.get())
+                                    on:click=move |_| {
+                                        open.set(false);
+                                        live.go(Page::NodeSettings);
+                                    }
+                                >
                                     <span class="icon" inner_html=GEAR></span>
-                                    {t!(i18n, admin_title)}
+                                    {move || {
+                                        if may_admin.is_none_or(|m| m.get()) {
+                                            t_string!(i18n, admin_title)
+                                        } else {
+                                            t_string!(i18n, admin_needs_login)
+                                        }
+                                    }}
                                 </button>
                             }
                         })}

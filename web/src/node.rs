@@ -103,7 +103,20 @@ fn NodePage(num: u32) -> impl IntoView {
         on_cleanup(move || ticking.clear());
     }
     provide_context(Asking { num, clock });
-    provide_context(NodeLoginState(RwSignal::new(None)));
+    let login = RwSignal::new(None::<meshctl_api::NodeLogin>);
+    provide_context(NodeLoginState(login));
+    // Told to the bar above, whose button to administer it waits for it.
+    Effect::new(move |_| {
+        let admin = login
+            .with(|l| l.as_ref().and_then(|l| l.access) == Some(meshctl_api::NodeAccess::Admin));
+        let here = live.selected.get_untracked().map(|radio| (radio, num));
+        let now = live.node_admin.get_untracked();
+        if admin && now != here {
+            live.node_admin.set(here);
+        } else if !admin && now.is_some() && now == here {
+            live.node_admin.set(None);
+        }
+    });
     // One channel menu open at a time, closed by a click anywhere else.
     let menu = RwSignal::new(None::<ButtonId>);
     provide_context(OpenMenu(menu));
@@ -160,7 +173,6 @@ fn NodePage(num: u32) -> impl IntoView {
                     {serves.then(|| view! { <Regions /> })}
                     <RemoteOwner />
                     <NodeAccessSection />
-                    <AccessListSection />
                 </div>
             }
             .into_any();
@@ -4203,72 +4215,6 @@ fn NodeAccessSection() -> impl IntoView {
                 </button>
             </Show>
         </Section>
-    }
-}
-
-/// Whether the radio is logged in to the node of the page as its admin.
-fn admin_here() -> bool {
-    expect_context::<NodeLoginState>()
-        .0
-        .with(|l| l.as_ref().and_then(|l| l.access))
-        == Some(meshctl_api::NodeAccess::Admin)
-}
-
-/// Who may log in to a MeshCore node, and as what: its admin's to ask.
-#[component]
-fn AccessListSection() -> impl IntoView {
-    let i18n = use_i18n();
-    let live = expect_context::<Live>();
-    let asking = expect_context::<Asking>();
-    let last = move || last_reply(live, asking.num, RequestKind::AccessList);
-    let at = Signal::derive(move || last().map(|(_, at)| at));
-    let body = move || {
-        let Some((meshctl_api::RequestReply::AccessList { nodes }, _)) = last() else {
-            return view! { <p class="nothing">{t!(i18n, access_list_none)}</p> }.into_any();
-        };
-        view! {
-            <ul class="neighbours">
-                {nodes
-                    .into_iter()
-                    .map(|listed| {
-                        let node = listed.node;
-                        let known = live.nodes.with_untracked(|nodes| nodes.contains_key(&node));
-                        let access = match listed.access {
-                            meshctl_api::NodeAccess::Admin => t_string!(i18n, access_admin),
-                            meshctl_api::NodeAccess::ReadWrite => t_string!(i18n, access_read_write),
-                            meshctl_api::NodeAccess::ReadOnly => t_string!(i18n, access_guest),
-                        };
-                        view! {
-                            <li>
-                                <button
-                                    type="button"
-                                    class="link"
-                                    disabled=!known
-                                    on:click=move |_| live.open_node(node)
-                                >
-                                    {crate::chat::node_name(live, node)}
-                                </button>
-                                <span class="snr">{access}</span>
-                            </li>
-                        }
-                    })
-                    .collect_view()}
-            </ul>
-        }
-        .into_any()
-    };
-    move || {
-        admin_here().then(|| {
-            view! {
-                <Section
-                    title=t!(i18n, access_list).into_any()
-                    at=at.get()
-                    asked=Some(Asked::Request(RequestKind::AccessList))
-                >
-                    {body}
-                </Section>
-            }
-        })
     }
 }
 
