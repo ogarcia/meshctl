@@ -72,98 +72,81 @@ fn within(regions: &NodeRegions, name: &str, above: &str) -> bool {
     false
 }
 
-/// The icons of its actions.
+/// The icons of its actions and marks.
 const PLUS: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/plus.svg");
+const PENCIL: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/pencil.svg");
 const MOVE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/arrow-right.svg");
+const LOCK: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/lock.svg");
+const LOCK_OPEN: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/lock-open.svg");
 const TRASH: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/trash.svg");
 
-/// What the actions' header has open under it, if anything.
+/// The dialog the header has open, if any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     None,
     /// A name for a new region under the one picked.
     Add,
+    /// Another name for the one picked.
+    Rename,
     /// Where to move the one picked.
     Move,
 }
 
-/// What a row edits: the one picked, what the header has open, and the
-/// regions.
+/// What a row edits: the one picked, the dialog open, and the regions.
 #[derive(Clone, Copy)]
 struct Editing {
     picked: RwSignal<Option<String>>,
     tool: RwSignal<Tool>,
-    draft: RwSignal<NodeRegions>,
 }
 
 /// The words a row needs, said once for every row.
 #[derive(Debug, Clone)]
 struct Words {
-    repeats: String,
     home: String,
     default: String,
+    closed: String,
 }
 
-/// A row of the tree: a region to pick, with what it is, and whether it
-/// repeats in it. The wildcard's, none.
+/// A row of the tree: a region to pick, with what it is. The wildcard's,
+/// none.
 fn region_row(
     name: Option<String>,
     shown: AnyView,
-    tags: (bool, bool),
-    repeats: bool,
-    // Its default always repeats, as the firmware has it.
-    fixed: bool,
+    marks: (bool, bool, bool),
     editing: Editing,
     words: &Words,
 ) -> AnyView {
-    let (home, default) = tags;
-    let Editing {
-        picked,
-        tool,
-        draft,
-    } = editing;
+    let (home, default, closed) = marks;
+    let Editing { picked, tool } = editing;
     let is_picked = {
         let name = name.clone();
         move || picked.with(|p| *p == name)
     };
     let row_picked = is_picked.clone();
-    let pick = name.clone();
-    let flip_name = name.clone();
-    let flip = move |_| {
-        draft.update(|d| match &flip_name {
-            None => d.wildcard_flood = !d.wildcard_flood,
-            Some(name) => {
-                if let Some(r) = d.regions.iter_mut().find(|r| r.name == *name) {
-                    r.flood = !r.flood;
-                }
-            }
-        });
-    };
-    let label = words.repeats.clone();
     let home_tag = words.home.clone();
     let default_tag = words.default.clone();
+    let closed_tag = words.closed.clone();
     view! {
-        <div class="region-row" class:picked=row_picked>
-            <button
-                type="button"
-                class="region-pick"
-                aria-pressed=move || is_picked().to_string()
-                on:click=move |_| {
-                    picked.set(pick.clone());
-                    tool.set(Tool::None);
-                }
-            >
-                {shown}
-                {home.then(|| view! { <span class="tag">{home_tag}</span> })}
-                {default.then(|| view! { <span class="tag">{default_tag}</span> })}
-            </button>
-            <crate::radios::Switch
-                on=Signal::derive(move || repeats)
-                label=Signal::derive(move || label.clone())
-                flip=flip
-                disabled=Signal::derive(move || fixed)
-            />
-        </div>
+        <button
+            type="button"
+            class="region-row"
+            class:picked=row_picked
+            aria-pressed=move || is_picked().to_string()
+            on:click=move |_| {
+                picked.set(name.clone());
+                tool.set(Tool::None);
+            }
+        >
+            {shown}
+            {home.then(|| view! { <span class="tag">{home_tag}</span> })}
+            {default.then(|| view! { <span class="tag">{default_tag}</span> })}
+            {closed.then(|| view! {
+                <span class="tag closed">
+                    <span class="icon" inner_html=LOCK></span>
+                    {closed_tag}
+                </span>
+            })}
+        </button>
     }
     .into_any()
 }
@@ -199,9 +182,7 @@ fn branch(
                     {region_row(
                         Some(name),
                         shown,
-                        (home, default),
-                        region.flood || default,
-                        default,
+                        (home, default, !region.flood && !default),
                         editing,
                         words,
                     )}
@@ -228,9 +209,9 @@ fn region_options(d: &NodeRegions, current: Option<&str>, none: AnyView) -> Vec<
     options
 }
 
-/// The node's regions, as its admin edits them: those it repeats in, each
-/// with its switch, in a tree that only orders them, under a header of what
-/// is done to the one picked; and its default and where it is, apart.
+/// The node's regions, as its admin edits them: a tree of them, under a
+/// header of what is done to the one picked and what it being open means;
+/// and its default and where it is, apart.
 #[component]
 pub fn NodeRegionsPanel() -> impl IntoView {
     let i18n = use_i18n();
@@ -245,7 +226,10 @@ pub fn NodeRegionsPanel() -> impl IntoView {
     // The region picked, by its name; none, the wildcard.
     let picked = RwSignal::new(None::<String>);
     let tool = RwSignal::new(Tool::None);
+    // What the dialog open has in it: a name, or where to.
     let new_name = RwSignal::new(String::new());
+    let target = RwSignal::new(String::new());
+    let name_input = NodeRef::<leptos::html::Input>::new();
 
     let read = move || {
         let Some(radio) = live.selected.get_untracked() else {
@@ -283,6 +267,19 @@ pub fn NodeRegionsPanel() -> impl IntoView {
             picked.set(None);
         }
     });
+    // A dialog's name at hand as it opens; closed by Escape.
+    Effect::new(move |_| {
+        if let Some(input) = name_input.get() {
+            let _ = input.focus();
+            input.select();
+        }
+    });
+    let escaping = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" && tool.get_untracked() != Tool::None {
+            tool.set(Tool::None);
+        }
+    });
+    on_cleanup(move || escaping.remove());
 
     let dirty = Signal::derive(move || had.with(|h| h.as_ref().is_some_and(|h| *h != draft.get())));
     let save = move || {
@@ -316,7 +313,34 @@ pub fn NodeRegionsPanel() -> impl IntoView {
         problem.set(None);
     };
 
+    // What the one picked is.
     let is_region = move || picked.with(Option::is_some);
+    let is_default = move || {
+        picked
+            .get()
+            .is_some_and(|name| draft.with(|d| d.default.as_deref().map(bare) == Some(bare(&name))))
+    };
+    let is_open = move || {
+        is_default()
+            || draft.with(|d| match picked.get() {
+                None => d.wildcard_flood,
+                Some(name) => d.regions.iter().any(|r| r.name == name && r.flood),
+            })
+    };
+    let picked_name = move || picked.get().unwrap_or_else(|| "*".to_owned());
+
+    // What is done to it.
+    let toggle_open = move || {
+        let open = !is_open();
+        draft.update(|d| match picked.get_untracked() {
+            None => d.wildcard_flood = open,
+            Some(name) => {
+                if let Some(r) = d.regions.iter_mut().find(|r| r.name == name) {
+                    r.flood = open;
+                }
+            }
+        });
+    };
     // One taken out leaves those under it where it was, and its parent
     // picked.
     let remove = move || {
@@ -348,37 +372,18 @@ pub fn NodeRegionsPanel() -> impl IntoView {
             });
         });
         picked.set(above);
-        tool.set(Tool::None);
     };
-    let move_to = move |parent: Option<String>| {
-        let Some(name) = picked.get_untracked() else {
-            return;
-        };
-        draft.update(|d| {
-            if let Some(r) = d.regions.iter_mut().find(|r| r.name == name) {
-                r.parent = parent;
-            }
-        });
-        tool.set(Tool::None);
-    };
-    let taken =
-        move |name: &str| draft.with(|d| d.regions.iter().any(|r| bare(&r.name) == bare(name)));
-    let add = move || {
-        let name = new_name.get_untracked().trim().to_owned();
-        if !fine_name(&name) || taken(&name) {
-            return;
-        }
-        let parent = picked.get_untracked();
-        draft.update(|d| {
-            d.regions.push(NodeRegion {
-                name: name.clone(),
-                parent,
-                flood: true,
-            });
-        });
-        new_name.set(String::new());
-        picked.set(Some(name));
-        tool.set(Tool::None);
+    // Taken by another than the one renamed.
+    let taken = move |name: &str| {
+        let renaming = (tool.get() == Tool::Rename).then(|| picked.get()).flatten();
+        draft.with(|d| {
+            d.regions.iter().any(|r| {
+                bare(&r.name) == bare(name)
+                    && renaming
+                        .as_deref()
+                        .is_none_or(|own| bare(own) != bare(&r.name))
+            })
+        })
     };
     let name_problem = move || {
         let name = new_name.get();
@@ -393,12 +398,106 @@ pub fn NodeRegionsPanel() -> impl IntoView {
             None
         }
     };
-    let picked_name = move || picked.get().unwrap_or_else(|| "*".to_owned());
+    let add = move || {
+        let name = new_name.get_untracked().trim().to_owned();
+        let parent = Some(target.get_untracked()).filter(|p| !p.is_empty());
+        draft.update(|d| {
+            d.regions.push(NodeRegion {
+                name: name.clone(),
+                parent,
+                flood: true,
+            });
+        });
+        picked.set(Some(name));
+    };
+    // Another name: those under it, its home and its default go with it.
+    let rename = move || {
+        let Some(old) = picked.get_untracked() else {
+            return;
+        };
+        let name = new_name.get_untracked().trim().to_owned();
+        draft.update(|d| {
+            for r in &mut d.regions {
+                if r.name == old {
+                    r.name.clone_from(&name);
+                }
+                if r.parent.as_deref().map(bare) == Some(bare(&old)) {
+                    r.parent = Some(name.clone());
+                }
+            }
+            for kept in [&mut d.home, &mut d.default] {
+                if kept.as_deref().map(bare) == Some(bare(&old)) {
+                    *kept = Some(name.clone());
+                }
+            }
+        });
+        picked.set(Some(name));
+    };
+    let move_to = move || {
+        let Some(name) = picked.get_untracked() else {
+            return;
+        };
+        let parent = Some(target.get_untracked()).filter(|p| !p.is_empty());
+        draft.update(|d| {
+            if let Some(r) = d.regions.iter_mut().find(|r| r.name == name) {
+                r.parent = parent;
+            }
+        });
+    };
+    let can_apply = move || match tool.get() {
+        Tool::None => false,
+        Tool::Add | Tool::Rename => {
+            let name = new_name.get();
+            let name = name.trim();
+            !name.is_empty()
+                && name_problem().is_none()
+                && (tool.get() == Tool::Add || picked.get().as_deref() != Some(name))
+        }
+        Tool::Move => true,
+    };
+    let apply = move || {
+        if !can_apply() {
+            return;
+        }
+        match tool.get_untracked() {
+            Tool::Add => add(),
+            Tool::Rename => rename(),
+            Tool::Move => move_to(),
+            Tool::None => {}
+        }
+        tool.set(Tool::None);
+    };
+    // Opens a dialog with what it starts from.
+    let open_tool = move |which: Tool| {
+        Callback::new(move |()| {
+            match which {
+                Tool::Add => {
+                    new_name.set(String::new());
+                    target.set(picked.get_untracked().unwrap_or_default());
+                }
+                Tool::Rename => new_name.set(picked.get_untracked().unwrap_or_default()),
+                Tool::Move => {
+                    let parent = picked.get_untracked().and_then(|name| {
+                        draft.with_untracked(|d| {
+                            d.regions
+                                .iter()
+                                .find(|r| r.name == name)
+                                .and_then(|r| r.parent.clone())
+                        })
+                    });
+                    target.set(parent.unwrap_or_default());
+                }
+                Tool::None => {}
+            }
+            tool.set(which);
+        })
+    };
 
-    // A button of the header: an icon, its words under on a phone.
-    let tool_button = move |icon: &'static str,
-                            label: AnyView,
-                            open: Option<Tool>,
+    // A button of the header: an icon, its words beside it, or under on a
+    // phone.
+    let tool_button = move |icon: Signal<&'static str>,
+                            label: Signal<String>,
+                            on: Option<Signal<bool>>,
                             enabled: Signal<bool>,
                             danger: bool,
                             click: Callback<()>| {
@@ -407,43 +506,61 @@ pub fn NodeRegionsPanel() -> impl IntoView {
                 type="button"
                 class="region-tool"
                 class:danger=danger
-                class:on=move || open.is_some_and(|o| tool.get() == o)
-                aria-expanded=move || open.map(|o| (tool.get() == o).to_string())
+                class:on=move || on.is_some_and(|o| o.get())
+                aria-pressed=move || on.map(|o| o.get().to_string())
                 disabled=move || !enabled.get()
                 on:click=move |_| click.run(())
             >
-                <span class="icon" inner_html=icon></span>
-                <span>{label}</span>
+                <span class="icon" inner_html=move || icon.get()></span>
+                <span>{move || label.get()}</span>
             </button>
         }
-    };
-    let opens = move |which: Tool| {
-        Callback::new(move |()| {
-            tool.update(|t| *t = if *t == which { Tool::None } else { which });
-        })
     };
     let header = move || {
         view! {
             <div class="region-tools">
                 {tool_button(
-                    PLUS,
-                    t!(i18n, regions_sub).into_any(),
-                    Some(Tool::Add),
+                    Signal::derive(|| PLUS),
+                    Signal::derive(move || t_string!(i18n, regions_sub).to_owned()),
+                    None,
                     Signal::derive(|| true),
                     false,
-                    opens(Tool::Add),
+                    open_tool(Tool::Add),
                 )}
                 {tool_button(
-                    MOVE,
-                    t!(i18n, regions_move).into_any(),
-                    Some(Tool::Move),
+                    Signal::derive(|| PENCIL),
+                    Signal::derive(move || t_string!(i18n, regions_rename).to_owned()),
+                    None,
                     Signal::derive(is_region),
                     false,
-                    opens(Tool::Move),
+                    open_tool(Tool::Rename),
                 )}
                 {tool_button(
-                    TRASH,
-                    t!(i18n, acl_remove).into_any(),
+                    Signal::derive(|| MOVE),
+                    Signal::derive(move || t_string!(i18n, regions_move).to_owned()),
+                    None,
+                    Signal::derive(is_region),
+                    false,
+                    open_tool(Tool::Move),
+                )}
+                {tool_button(
+                    Signal::derive(move || if is_open() { LOCK_OPEN } else { LOCK }),
+                    Signal::derive(move || {
+                        if is_open() {
+                            t_string!(i18n, regions_open).to_owned()
+                        } else {
+                            t_string!(i18n, regions_closed).to_owned()
+                        }
+                    }),
+                    Some(Signal::derive(is_open)),
+                    // Its default is always open, as the firmware has it.
+                    Signal::derive(move || !is_default()),
+                    false,
+                    Callback::new(move |()| toggle_open()),
+                )}
+                {tool_button(
+                    Signal::derive(|| TRASH),
+                    Signal::derive(move || t_string!(i18n, acl_remove).to_owned()),
                     None,
                     Signal::derive(is_region),
                     true,
@@ -452,69 +569,50 @@ pub fn NodeRegionsPanel() -> impl IntoView {
             </div>
         }
     };
+    // What the one picked being open, or not, means.
+    let about = move || {
+        let sentence = match (picked.get().is_some(), is_default(), is_open()) {
+            (_, true, _) => t_string!(i18n, regions_open_default),
+            (true, _, true) => t_string!(i18n, regions_open_on),
+            (true, _, false) => t_string!(i18n, regions_open_off),
+            (false, _, true) => t_string!(i18n, regions_any_on),
+            (false, _, false) => t_string!(i18n, regions_any_off),
+        };
+        view! {
+            <p class="region-about">
+                <strong>{picked_name()}</strong>
+                " · "
+                {sentence}
+            </p>
+        }
+    };
 
-    // What the header has open under it.
-    let tool_row = move || {
-        match tool.get() {
-        Tool::None => None,
-        Tool::Add => Some(
-            view! {
-                <form
-                    class="region-tool-row"
-                    on:submit=move |ev| {
-                        ev.prevent_default();
-                        add();
-                    }
-                >
-                    <span class="dim">
-                        {move || t_string!(i18n, regions_add_under).replace("{r}", &picked_name())}
-                    </span>
-                    <div class="remote-link">
-                        <input
-                            type="text"
-                            maxlength="30"
-                            autocapitalize="off"
-                            placeholder=move || t_string!(i18n, regions_add_name)
-                            prop:value=move || new_name.get()
-                            on:input=move |ev| new_name.set(event_target_value(&ev))
-                        />
-                        <button
-                            type="submit"
-                            disabled=move || {
-                                let name = new_name.get();
-                                name.trim().is_empty() || name_problem().is_some()
-                            }
-                        >
-                            {t!(i18n, acl_add)}
-                        </button>
-                        <button type="button" on:click=move |_| tool.set(Tool::None)>
-                            {t!(i18n, regions_cancel)}
-                        </button>
-                    </div>
-                    {move || name_problem().map(|why| view! { <p class="remote-outcome bad">{why}</p> })}
-                </form>
-            }
-            .into_any(),
-        ),
-        Tool::Move => {
-            let name = picked.get_untracked()?;
-            let current = draft.with_untracked(|d| {
-                d.regions
-                    .iter()
-                    .find(|r| r.name == name)
-                    .and_then(|r| r.parent.clone())
-            });
-            // The top, or under any not under it.
+    // The dialog open, over it all.
+    let dialog = move || {
+        let which = tool.get();
+        if which == Tool::None {
+            return None;
+        }
+        let title = match which {
+            Tool::Add => t_string!(i18n, regions_add_title).to_owned(),
+            Tool::Rename => t_string!(i18n, regions_rename_title).replace("{r}", &picked_name()),
+            _ => t_string!(i18n, regions_move_under).replace("{r}", &picked_name()),
+        };
+        // Where it goes: at the top, or under any region but, moving one,
+        // itself and those under it.
+        let parent_select = move |moving: Option<String>| {
             let options = draft.with_untracked(|d| {
                 let mut options = vec![view! {
-                    <option value="" selected=current.is_none()>{t!(i18n, regions_wildcard)}</option>
+                    <option value="" selected=target.get_untracked().is_empty()>
+                        {t!(i18n, regions_wildcard)}
+                    </option>
                 }
                 .into_any()];
                 for (region, depth) in in_order(d) {
-                    if within(d, &region.name, &name) {
+                    if moving.as_deref().is_some_and(|name| within(d, &region.name, name)) {
                         continue;
                     }
-                    let selected = current.as_deref().map(bare) == Some(bare(&region.name));
+                    let selected = bare(&target.get_untracked()) == bare(&region.name);
                     let shown = format!("{}{}", "\u{a0}\u{a0}".repeat(depth + 1), region.name);
                     options.push(
                         view! { <option value=region.name.clone() selected=selected>{shown}</option> }
@@ -523,40 +621,78 @@ pub fn NodeRegionsPanel() -> impl IntoView {
                 }
                 options
             });
-            Some(
-                view! {
-                    <div class="region-tool-row">
-                        <span class="dim">
-                            {move || t_string!(i18n, regions_move_under).replace("{r}", &picked_name())}
-                        </span>
-                        <div class="remote-link">
-                            <select on:change=move |ev| {
-                                let parent = event_target_value(&ev);
-                                move_to(Some(parent).filter(|p| !p.is_empty()));
-                            }>{options}</select>
-                            <button type="button" on:click=move |_| tool.set(Tool::None)>
-                                {t!(i18n, regions_cancel)}
-                            </button>
-                        </div>
+            view! {
+                <select on:change=move |ev| target.set(event_target_value(&ev))>{options}</select>
+            }
+        };
+        let name_field = move || {
+            view! {
+                <input
+                    node_ref=name_input
+                    type="text"
+                    maxlength="30"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    placeholder=move || t_string!(i18n, regions_add_name)
+                    prop:value=move || new_name.get()
+                    on:input=move |ev| new_name.set(event_target_value(&ev))
+                />
+                {move || name_problem().map(|why| view! { <p class="error">{why}</p> })}
+            }
+        };
+        let field = match which {
+            Tool::Move => parent_select(picked.get_untracked()).into_any(),
+            Tool::Rename => name_field().into_any(),
+            _ => view! {
+                {name_field()}
+                <label class="region-under">
+                    <span class="dim">{t!(i18n, regions_under)}</span>
+                    {parent_select(None)}
+                </label>
+            }
+            .into_any(),
+        };
+        let ok = match which {
+            Tool::Add => t_string!(i18n, acl_add),
+            Tool::Rename => t_string!(i18n, regions_rename),
+            _ => t_string!(i18n, regions_move),
+        };
+        Some(view! {
+            <div class="modal-back" on:click=move |_| tool.set(Tool::None)>
+                <form
+                    class="card contact-modal region-dialog"
+                    role="dialog"
+                    aria-modal="true"
+                    on:click=|ev| ev.stop_propagation()
+                    on:submit=move |ev| {
+                        ev.prevent_default();
+                        apply();
+                    }
+                >
+                    <header>
+                        <h2>{title}</h2>
+                    </header>
+                    <div class="modal-body">{field}</div>
+                    <div class="buttons">
+                        <button type="button" on:click=move |_| tool.set(Tool::None)>
+                            {t!(i18n, regions_cancel)}
+                        </button>
+                        <button type="submit" class="primary" disabled=move || !can_apply()>
+                            {ok}
+                        </button>
                     </div>
-                }
-                .into_any(),
-            )
-        }
-    }
+                </form>
+            </div>
+        })
     };
 
     let tree = move || {
         let d = draft.get();
-        let editing = Editing {
-            picked,
-            tool,
-            draft,
-        };
+        let editing = Editing { picked, tool };
         let words = Words {
-            repeats: t_string!(i18n, regions_flood).to_owned(),
             home: t_string!(i18n, regions_home_tag).to_owned(),
             default: t_string!(i18n, regions_default_tag).to_owned(),
+            closed: t_string!(i18n, regions_closed_tag).to_owned(),
         };
         let wildcard = view! {
             <span class="region-name">"*"</span>
@@ -566,15 +702,7 @@ pub fn NodeRegionsPanel() -> impl IntoView {
         view! {
             <ul class="region-tree">
                 <li>
-                    {region_row(
-                        None,
-                        wildcard,
-                        (false, false),
-                        d.wildcard_flood,
-                        false,
-                        editing,
-                        &words,
-                    )}
+                    {region_row(None, wildcard, (false, false, !d.wildcard_flood), editing, &words)}
                     {branch(&d, None, 0, editing, &words)}
                 </li>
             </ul>
@@ -638,7 +766,7 @@ pub fn NodeRegionsPanel() -> impl IntoView {
                         <div class="region-editor">
                             <div class="region-head">
                                 {header}
-                                {tool_row}
+                                {about}
                             </div>
                             {tree}
                         </div>
@@ -662,6 +790,7 @@ pub fn NodeRegionsPanel() -> impl IntoView {
                     .into_any(),
                 )
             }}
+            {dialog}
         </div>
     }
 }
