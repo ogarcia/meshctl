@@ -706,6 +706,14 @@ pub fn answer(
             meshctl_fakes::reboot(REBOOT_DOWN + std::time::Duration::from_secs(1));
             Vec::new()
         }
+        // SET_DEVICE_PIN: 0, the one it is built with, or six digits.
+        0x25 => match u32_in(data, 0) {
+            Some(pin) if pin == 0 || (100_000..=999_999).contains(&pin) => {
+                radio.ble_pin = pin;
+                ok()
+            }
+            _ => error(6),
+        },
         // GET_BATT_AND_STORAGE
         0x14 => {
             let mut frame = vec![0x0c];
@@ -1093,6 +1101,21 @@ mod as_the_firmware {
         frame.extend((-8_000_000i32).to_le_bytes());
         frame.extend(1_700_000_123u32.to_le_bytes());
         frame
+    }
+
+    #[test]
+    fn its_bluetooth_pin_is_six_digits_or_none_and_said_as_kept() {
+        let (radio, events) = radio();
+        let pin = |pin: u32| {
+            let mut frame = vec![0x25];
+            frame.extend(pin.to_le_bytes());
+            answer(&frame, &radio, &events)[0].clone()
+        };
+        assert_eq!(pin(42), vec![0x01, 6]);
+        assert_eq!(pin(654_321), vec![0x00]);
+        let info = answer(&[0x16, 8], &radio, &events)[0].clone();
+        assert_eq!(info[4..8], 654_321u32.to_le_bytes());
+        assert_eq!(pin(0), vec![0x00]);
     }
 
     #[tokio::test]

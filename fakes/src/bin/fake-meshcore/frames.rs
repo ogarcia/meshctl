@@ -42,8 +42,8 @@ pub fn device_info(radio: &Radio) -> Vec<u8> {
         u8::try_from(MAX_CONTACTS / 2).unwrap_or(0),
         MAX_CHANNELS,
     ];
-    // The BLE pin.
-    frame.extend([0, 0, 0, 0]);
+    // The BLE pin, as kept.
+    frame.extend(radio.ble_pin.to_le_bytes());
     frame.extend(field("23 Nov 2026", 12));
     // A model of those it could be, as the panel shows it.
     frame.extend(field(&radio.model, 40));
