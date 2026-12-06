@@ -96,8 +96,8 @@ pub fn ActionsPanel(
             <h2>{move || crate::names::section(i18n.get_locale(), "actions")}</h2>
         </div>
         <div class="preferences node-actions">
-            {row(NodeAction::Reboot)}
-            {row(NodeAction::Shutdown)}
+            // A console's harmless ones first, and what leaves it out of
+            // service last.
             {console.then(|| view! {
                 {row(NodeAction::Advert)}
                 {row(NodeAction::AdvertZeroHop)}
@@ -105,6 +105,8 @@ pub fn ActionsPanel(
                 {repeater.then(|| row(NodeAction::DiscoverNeighbors))}
                 {row(NodeAction::ClearStats)}
             })}
+            {row(NodeAction::Reboot)}
+            {row(NodeAction::Shutdown)}
             {(!meshcore && !console).then(|| row(NodeAction::ForgetNodes))}
             {(!console).then(|| row(NodeAction::FactoryReset))}
         </div>
