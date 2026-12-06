@@ -3236,6 +3236,14 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                 // Written to only once a MeshCore radio keeps it.
                 let unkept = kind == Some(RadioKind::Meshcore)
                     && known().is_some_and(|n| n.on_radio == Some(false));
+                // A MeshCore repeater, room or sensor, administered by its
+                // console; a Meshtastic node by its admin keys.
+                let administered = match kind {
+                    Some(RadioKind::Meshcore) => known().is_some_and(|n| {
+                        matches!(n.role.as_deref(), Some("REPEATER" | "ROOM" | "SENSOR"))
+                    }),
+                    _ => true,
+                };
                 (
                     live.page.get(),
                     local(),
@@ -3243,11 +3251,13 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                     unmessagable(),
                     live.talks(node),
                     kind,
+                    administered,
                     can_favor(),
                 )
             });
             let action = move || {
-                let (page, local, unkept, unmessagable, talks, kind, favorable) = shape.get();
+                let (page, local, unkept, unmessagable, talks, kind, administered, favorable) =
+                    shape.get();
                 // Its own node takes no messages from it: its settings instead.
                 let settings = (page == Page::Node && local).then(|| {
                     view! {
@@ -3333,8 +3343,8 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                         ></button>
                     }
                 });
-                // Another Meshtastic node's settings, as its admin.
-                let can_admin = page == Page::Node && !local && kind == Some(RadioKind::Meshtastic);
+                // Another node's settings, as its admin.
+                let can_admin = page == Page::Node && !local && administered;
                 let admin = can_admin.then(|| {
                     view! {
                         <button

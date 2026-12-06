@@ -43,10 +43,10 @@ pub struct Field {
 /// The sections, by their ids, and their names, as the codes' catalog has
 /// them under `section.`.
 pub const SECTIONS: &[(&str, &str)] = &[
-    (NODE, "mc_node"),
-    (RADIO, "mc_radio"),
-    (REPEAT, "mc_repeat"),
-    (ACCESS, "mc_access"),
+    (NODE, "node"),
+    (RADIO, "radio"),
+    (REPEAT, "repeat"),
+    (ACCESS, "access"),
     (POWER, "power"),
 ];
 
@@ -156,7 +156,7 @@ pub const FIELDS: &[Field] = &[
         NODE,
         "owner_info",
         "Owner",
-        "Who looks after it and how to reach them, as anyone may ask it.",
+        "Who looks after it and how to reach them, as anyone may ask it; | starts a new line.",
         Text,
         "get owner.info",
         "set owner.info",
@@ -187,7 +187,7 @@ pub const FIELDS: &[Field] = &[
             0.0,
             240.0,
         ),
-        "minutes",
+        "min",
     ),
     unit(
         within(
@@ -203,7 +203,7 @@ pub const FIELDS: &[Field] = &[
             0.0,
             168.0,
         ),
-        "hours",
+        "h",
     ),
     unit(
         within(
@@ -361,7 +361,7 @@ pub const FIELDS: &[Field] = &[
             "get agc.reset.interval",
             "set agc.reset.interval",
         ),
-        "seconds",
+        "s",
     ),
     within(
         field(
@@ -540,7 +540,7 @@ pub const FIELDS: &[Field] = &[
             "gps period",
             "gps period",
         ),
-        "seconds",
+        "s",
     ),
     unit(
         field(
@@ -552,7 +552,7 @@ pub const FIELDS: &[Field] = &[
             "gps firstfix",
             "gps firstfix",
         ),
-        "seconds",
+        "s",
     ),
     field(
         POWER,
@@ -641,8 +641,6 @@ fn value(field: &Field, said: &str) -> Option<Json> {
             .parse::<f64>()
             .ok()
             .and_then(|n| serde_json::Number::from_f64(n).map(Json::Number)),
-        // Its lines, which its console says apart by `|`.
-        Text if field.name == "owner_info" => Some(Json::String(said.replace('|', "\n"))),
         Text => Some(Json::String(said.to_owned())),
         Choice => field
             .choices

@@ -29,11 +29,21 @@ pub fn failed(i18n: leptos_i18n::I18nContext<crate::i18n::Locale>, failure: &Fai
 pub fn Failed(failure: Failure, retry: Callback<()>) -> impl IntoView {
     let i18n = use_i18n();
     let not_admin = failure == Failure::Rejected(ErrorCode::NotAdmin);
+    // A MeshCore node takes its admin's password, not keys.
+    let meshcore = crate::settings::meshcore_node();
     let label = move || t_string!(i18n, admin_retry);
     view! {
         <div class="node-admin">
             <div class="note bad admin-failed">
-                <span class="what">{move || failed(i18n, &failure)}</span>
+                <span class="what">
+                    {move || {
+                        if not_admin && meshcore {
+                            t_string!(i18n, mc_admin_not_admin).to_owned()
+                        } else {
+                            failed(i18n, &failure)
+                        }
+                    }}
+                </span>
                 <button
                     type="button"
                     class="with-icon retry"
@@ -45,7 +55,7 @@ pub fn Failed(failure: Failure, retry: Callback<()>) -> impl IntoView {
                     <span class="label">{label}</span>
                 </button>
             </div>
-            {not_admin.then(|| view! { <NotAdmin /> })}
+            {(not_admin && !meshcore).then(|| view! { <NotAdmin /> })}
         </div>
     }
 }

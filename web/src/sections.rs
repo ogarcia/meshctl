@@ -39,6 +39,12 @@ use std::collections::BTreeMap;
 /// back loses nothing.
 pub type SectionEdits = RwSignal<BTreeMap<String, BTreeMap<String, Json>>>;
 
+/// A node's sections to be read anew, rather than as meshctl read them
+/// before, the next time they are: a MeshCore node's, whose reading meshctl
+/// keeps.
+#[derive(Debug, Clone, Copy)]
+pub struct FreshReads(pub RwSignal<std::collections::BTreeSet<String>>);
+
 /// The radio's admin keys, as a section among the configuration's.
 pub(crate) const SECURITY: &str = "security";
 /// What the radio can be told to do, as a section among the
@@ -250,9 +256,12 @@ pub fn SectionsTab(
         asked.update(|a| {
             a.insert(id.clone());
         });
+        let fresh = use_context::<FreshReads>()
+            .and_then(|FreshReads(ids)| ids.try_update(|ids| ids.remove(&id)))
+            .unwrap_or(false);
         // Over the mesh, a while: the page may be gone by the time it comes.
         spawn_local(async move {
-            match daemon::node_section(radio, node, &id).await {
+            match daemon::node_section(radio, node, &id, fresh).await {
                 Ok(read) => {
                     let _ = asked.try_update(|a| {
                         a.remove(&read.id);
@@ -508,8 +517,14 @@ pub(crate) fn SectionForm(
                 return;
             }
             // Moving where it is alone reboots nothing; anything goes to
-            // another node over the mesh, asked first.
-            if (!values.is_empty() || node.is_some()) && !crate::settings::sure(i18n, node, false) {
+            // another node over the mesh, asked first: a MeshCore node's
+            // radio, louder.
+            let asked = if crate::settings::meshcore_node() {
+                crate::settings::sure_meshcore(i18n, id == "meshcore.radio")
+            } else {
+                (values.is_empty() && node.is_none()) || crate::settings::sure(i18n, node, false)
+            };
+            if !asked {
                 return;
             }
             let id = id.clone();
@@ -550,6 +565,11 @@ pub(crate) fn SectionForm(
 
     let notice_view = move || {
         notice.get().map(|outcome| match outcome {
+            // A MeshCore node's radio, once it reboots, which is left to
+            // whoever changed it.
+            Ok(true) if crate::settings::meshcore_node() => {
+                view! { <p class="note">{t!(i18n, mc_admin_applied_reboot)}</p> }.into_any()
+            }
             Ok(true) if node.is_some() => {
                 view! { <p class="note">{t!(i18n, admin_applied_reboot)}</p> }.into_any()
             }

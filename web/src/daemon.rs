@@ -550,13 +550,18 @@ pub async fn node_sections(radio: RadioId, node: u32) -> Result<Vec<String>, Fai
     get(&format!("/radios/{radio}/nodes/{node}/sections")).await
 }
 
-/// One section of another node's settings, asked of it over the mesh.
+/// One section of another node's settings, asked of it over the mesh; a
+/// MeshCore node's, as meshctl read it before unless `fresh`.
 pub async fn node_section(
     radio: RadioId,
     node: u32,
     section: &str,
+    fresh: bool,
 ) -> Result<SettingsSection, Failure> {
-    get(&format!("/radios/{radio}/nodes/{node}/sections/{section}")).await
+    get(&format!(
+        "/radios/{radio}/nodes/{node}/sections/{section}?fresh={fresh}"
+    ))
+    .await
 }
 
 pub async fn change_section(

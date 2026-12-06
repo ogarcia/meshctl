@@ -108,6 +108,28 @@ pub fn node_of() -> Option<u32> {
     use_context::<SettingsOf>().and_then(|of| of.0)
 }
 
+/// Whether the node whose settings are shown is a MeshCore node
+/// administered by its console.
+#[derive(Debug, Clone, Copy)]
+pub struct MeshcoreNode(pub bool);
+
+pub fn meshcore_node() -> bool {
+    use_context::<MeshcoreNode>().is_some_and(|m| m.0)
+}
+
+/// Whether to change a MeshCore node's settings by its console; its radio's
+/// said louder, as it could lose it to the mesh.
+pub fn sure_meshcore(i18n: leptos_i18n::I18nContext<crate::i18n::Locale>, radio: bool) -> bool {
+    let words = if radio {
+        t_string!(i18n, mc_admin_radio_confirm)
+    } else {
+        t_string!(i18n, mc_admin_confirm)
+    };
+    web_sys::window()
+        .and_then(|w| w.confirm_with_message(words).ok())
+        .unwrap_or(false)
+}
+
 /// The page's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -197,6 +219,12 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
     provide_context(SettingsOf(node));
+    // A MeshCore node's, by its console: its sections alone, read anew
+    // only when asked to.
+    let meshcore = node.is_some() && untrack(|| live.selected_kind()) == Some(RadioKind::Meshcore);
+    provide_context(MeshcoreNode(meshcore));
+    let fresh_reads = RwSignal::new(std::collections::BTreeSet::<String>::new());
+    provide_context(crate::sections::FreshReads(fresh_reads));
     // A node's: why they could not be read, and a turn to read them anew.
     let failed = RwSignal::new(None::<Failure>);
     let reread = RwSignal::new(0_u32);
@@ -239,7 +267,7 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
     // Still shown while the radio only syncs again, as after every change:
     // what is being edited elsewhere on the page must not vanish under it.
     let shown = move || {
-        live.selected_kind() != Some(RadioKind::Meshcore)
+        (meshcore || live.selected_kind() != Some(RadioKind::Meshcore))
             && live.status.with(|s| {
                 s.as_ref()
                     .is_some_and(|s| matches!(s.link, LinkState::Ready | LinkState::Syncing))
@@ -258,8 +286,8 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
             section_edits.set(BTreeMap::new());
             notice.set(None);
         }
-        // Not of a radio that has none of these, as MeshCore's yet.
-        if !ready() || live.selected_kind() == Some(RadioKind::Meshcore) {
+        // Not of a MeshCore radio, whose own are elsewhere.
+        if !ready() || live.selected_kind() == Some(RadioKind::Meshcore) && !meshcore {
             return radio;
         }
         let Some(id) = radio else { return radio };
@@ -321,6 +349,9 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
         let parts = parts_of(&at);
         if parts.is_empty() {
             if fresh {
+                fresh_reads.update(|ids| {
+                    ids.insert(at.clone());
+                });
                 sections.update(|all| {
                     if let Some(section) = all.iter_mut().find(|s| s.id == at) {
                         section.fields.clear();
@@ -544,7 +575,7 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
     });
     let node_body = move || {
         let Some(at) = screen.get() else {
-            return view! { <AdminMenu sections screen edited=menu_edited /> }.into_any();
+            return view! { <AdminMenu sections screen edited=menu_edited meshcore /> }.into_any();
         };
         let bar = move |this: Tab| {
             let dirty = Signal::derive(move || pending(this).is_some());
@@ -734,6 +765,8 @@ fn AdminMenu(
     sections: RwSignal<Vec<SettingsSection>>,
     screen: RwSignal<Option<String>>,
     edited: Callback<String, bool>,
+    /// A MeshCore node's: its console's sections alone.
+    meshcore: bool,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let item = move |id: String, label: Signal<String>| {
@@ -764,6 +797,14 @@ fn AdminMenu(
                 .collect_view()
         }
     };
+    if meshcore {
+        return view! {
+            <nav class="admin-menu">
+                <div class="group">{of(false)}</div>
+            </nav>
+        }
+        .into_any();
+    }
     view! {
         <nav class="admin-menu">
             <div class="group">
@@ -782,6 +823,7 @@ fn AdminMenu(
             <div class="group">{of(true)}</div>
         </nav>
     }
+    .into_any()
 }
 
 type Draft = RwSignal<Option<NodeSettings>>;
