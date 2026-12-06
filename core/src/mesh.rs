@@ -510,9 +510,9 @@ pub enum Answer {
     /// A MeshCore node stopped sending its telemetry of its own accord.
     Unsubscribed,
     /// Who may log in to a MeshCore node, as its admin is told: each by its
-    /// number, as far as the start of its key tells, and the access list's
-    /// bits it has.
-    AccessList(Vec<(u32, u8)>),
+    /// number, as far as the start of its key tells, that start, the first
+    /// six bytes, and the access list's bits it has.
+    AccessList(Vec<(u32, [u8; 6], u8)>),
     /// A MeshCore node heard straight, pinged: how long there and back, in
     /// milliseconds, the SNR it heard the radio at, and the SNR the radio
     /// heard it back at.

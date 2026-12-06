@@ -84,6 +84,7 @@ pub fn console(radio: &mut Radio, data: &[u8], events: &broadcast::Sender<Event>
         .collect::<Vec<_>>()
         .join("\n");
     let clock = radio.clock();
+    radio.seed_acl(at);
     // Its settings for real; a reboot answers nothing.
     let Some(answer) = crate::remote::answer(&mut radio.contacts[at], &neighbours, clock, &command)
     else {

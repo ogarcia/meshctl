@@ -383,14 +383,19 @@ pub fn answer(
                 (Some(_), 0x07) => {
                     Some(format!("v1.19.0-fake\n{}\nmeshctl, A Coruña", to.name).into_bytes())
                 }
+                // Its access list, as its admin changes it: by the first six
+                // bytes of each key, none with no bits.
                 (Some(3), 0x05) => {
+                    let at = radio.contacts.iter().position(|c| c.key == key);
                     let mut list = Vec::new();
-                    // The radio, its admin, and a companion it keeps, a guest.
-                    list.extend(&me()[..6]);
-                    list.push(3);
-                    if let Some(guest) = radio.first_of_kind(1) {
-                        list.extend(&radio.contacts[guest].key[..6]);
-                        list.push(0);
+                    if let Some(at) = at {
+                        radio.seed_acl(at);
+                        for (key, bits) in radio.contacts[at].ways.acl.iter().flatten() {
+                            if *bits != 0 {
+                                list.extend(&key[..6]);
+                                list.push(*bits);
+                            }
+                        }
                     }
                     Some(list)
                 }

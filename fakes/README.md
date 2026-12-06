@@ -611,7 +611,11 @@ few.
   `powersaving`), errors as the firmware words them, its local adverts
   turned off below an hour by any change, nothing said to `reboot`, and the
   `xx|` prefix a companion sends a command with said back before its
-  answer. Logged in to read at least, it takes a
+  answer. Its access list starts with the radio as its admin and a
+  companion it keeps to read (a sensor's, told its low alerts), its admin
+  is told it by request, and `setperm` changes it as the firmware does: in
+  by a whole key, out by a guest's bits and any start of one, `Err - …`
+  otherwise. Logged in to read at least, it takes a
   subscription to its telemetry, as 1.19 does, for an hour at most and only
   with a region to send it in, its first in `regions` that is not `*`; then
   it reads its sensors once a minute, its voltage and temperature moving

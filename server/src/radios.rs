@@ -872,13 +872,15 @@ fn reply_of(mesh: &Mesh, answer: &mesh::Answer) -> Option<meshctl_api::RequestRe
         mesh::Answer::AccessList(listed) => RequestReply::AccessList {
             nodes: listed
                 .iter()
-                .map(|(node, bits)| meshctl_api::ListedAccess {
+                .map(|(node, start, bits)| meshctl_api::ListedAccess {
                     node: *node,
                     access: match bits & 3 {
                         3 => NodeAccess::Admin,
                         2 => NodeAccess::ReadWrite,
                         _ => NodeAccess::ReadOnly,
                     },
+                    key_start: start.iter().map(|b| format!("{b:02x}")).collect(),
+                    bits: *bits,
                 })
                 .collect(),
         },
@@ -4715,6 +4717,74 @@ impl Radios {
                 .remove(&(id, node));
         }
         tracing::info!(radio = id, node, ?action, "MeshCore node told to act");
+        Ok(())
+    }
+
+    /// Puts a node the radio knows in a MeshCore node's access list, or
+    /// changes what it may log in as there, by its whole key, as its admin.
+    pub async fn change_meshcore_access(
+        &self,
+        id: RadioId,
+        node: u32,
+        member: u32,
+        bits: u8,
+    ) -> Result<(), SettingsFailure> {
+        // A guest's role takes one out, as the firmware has it.
+        if bits & 3 == 0 || bits & 0x3c != 0 {
+            return Err(SettingsFailure::Invalid("bits".to_owned()));
+        }
+        let mesh = self.mesh(id).ok_or(SettingsFailure::NoSuchRadio)?;
+        let key = mesh.read(|state| {
+            state
+                .nodes
+                .get(&member)
+                .and_then(|n| n.user.as_ref())
+                .map(|u| u.public_key.clone())
+        });
+        let Some(key) = key.filter(|k| k.len() == 32) else {
+            return Err(SettingsFailure::Invalid("member".to_owned()));
+        };
+        let key: String = key.iter().map(|b| format!("{b:02x}")).collect();
+        self.meshcore_setperm(id, node, &key, bits).await
+    }
+
+    /// Takes one out of a MeshCore node's access list, by as much of its key
+    /// as the list tells, as its admin.
+    pub async fn remove_meshcore_access(
+        &self,
+        id: RadioId,
+        node: u32,
+        key_start: &str,
+    ) -> Result<(), SettingsFailure> {
+        let fine = (2..=64).contains(&key_start.len())
+            && key_start.len().is_multiple_of(2)
+            && key_start.bytes().all(|b| b.is_ascii_hexdigit());
+        if !fine {
+            return Err(SettingsFailure::Invalid("key".to_owned()));
+        }
+        self.meshcore_setperm(id, node, &key_start.to_ascii_lowercase(), 0)
+            .await
+    }
+
+    async fn meshcore_setperm(
+        &self,
+        id: RadioId,
+        node: u32,
+        key: &str,
+        bits: u8,
+    ) -> Result<(), SettingsFailure> {
+        if self.protocol(id) != Some(Protocol::Meshcore) {
+            return Err(SettingsFailure::Unsupported);
+        }
+        let mesh = self.meshcore_admin(id, node).await?;
+        let reply = mesh
+            .meshcore_remote(node, &format!("setperm {key} {bits}"), false)
+            .await
+            .map_err(node_admin_failure)?;
+        if !reply.trim().eq_ignore_ascii_case("ok") {
+            return Err(SettingsFailure::Refused(reply));
+        }
+        tracing::info!(radio = id, node, key, bits, "MeshCore access list changed");
         Ok(())
     }
 

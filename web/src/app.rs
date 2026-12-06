@@ -1018,7 +1018,7 @@ impl Live {
     }
 
     /// Puts a request of the open node in its list, or where it was.
-    fn keep_request(self, request: Request) {
+    pub(crate) fn keep_request(self, request: Request) {
         if self.node.get_untracked() != Some(request.node) {
             return;
         }

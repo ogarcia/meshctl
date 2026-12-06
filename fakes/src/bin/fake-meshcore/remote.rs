@@ -105,6 +105,7 @@ fn said(node: &mut Contact, neighbours: &str, clock: u32, command: &str) -> Opti
         "clear" if rest == "stats" => "(OK - stats reset)".to_owned(),
         // A repeater's alone.
         "discover.neighbors" if node.kind == 2 => "OK - Discover sent".to_owned(),
+        "setperm" => setperm(node, rest).to_owned(),
         "password" if !rest.is_empty() => {
             if rest == node.ways.guest_password || rest == node.ways.read_only_password {
                 "Error, must differ from guest and ro passwords".to_owned()
@@ -154,6 +155,52 @@ fn get(node: &Contact, key: &str) -> String {
         },
     };
     format!("> {value}")
+}
+
+/// `setperm <key> <bits>`, as `ClientACL::applyPermissions` takes it: a
+/// guest's bits take one out, found by as much of its key as given; any
+/// other puts one in, or changes it, by its whole key.
+fn setperm(node: &mut Contact, rest: &str) -> &'static str {
+    let Some((hex, bits)) = rest.split_once(' ') else {
+        return "Err - bad params";
+    };
+    let hex = &hex[..hex.len().min(64)];
+    let key: Option<Vec<u8>> = hex
+        .len()
+        .is_multiple_of(2)
+        .then(|| {
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
+                .collect()
+        })
+        .flatten();
+    let Some(key) = key.filter(|k| !k.is_empty()) else {
+        return "Err - bad pubkey";
+    };
+    // As `atoi`, into a byte.
+    let digits: String = bits
+        .trim()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let bits = digits.parse::<u32>().unwrap_or(0).to_le_bytes()[0];
+    let acl = node.ways.acl.get_or_insert_with(Vec::new);
+    if bits & 3 == 0 {
+        let Some(at) = acl.iter().position(|(k, _)| k.starts_with(&key)) else {
+            return "Err - invalid params";
+        };
+        acl.remove(at);
+    } else {
+        let Ok(key) = <[u8; 32]>::try_from(key.as_slice()) else {
+            return "Err - invalid params";
+        };
+        match acl.iter_mut().find(|(k, _)| *k == key) {
+            Some(listed) => listed.1 = bits,
+            None => acl.push((key, bits)),
+        }
+    }
+    "OK"
 }
 
 /// Its settings saved, as the firmware does each time: its local adverts,
@@ -406,5 +453,32 @@ mod tests {
         assert_eq!(ask("powersaving").as_deref(), Some("on"));
         assert_eq!(node.name, "Torre");
         assert_eq!(node.ways.admin_password, "x");
+    }
+
+    #[test]
+    fn its_access_list_takes_whole_keys_in_and_any_start_out() {
+        let mut node = repeater();
+        let whole = "ab".repeat(32);
+        let mut ask = |command: &str| answer(&mut node, "", 0, command);
+        assert_eq!(
+            ask(&format!("a1|setperm {whole} 2")).as_deref(),
+            Some("a1|OK")
+        );
+        assert_eq!(ask(&format!("setperm {whole} 67")).as_deref(), Some("OK"));
+        // In by a start of its key, no.
+        assert_eq!(
+            ask("setperm cdcdcdcdcdcd 1").as_deref(),
+            Some("Err - invalid params")
+        );
+        assert_eq!(ask("setperm zz 1").as_deref(), Some("Err - bad pubkey"));
+        assert_eq!(ask("setperm abab").as_deref(), Some("Err - bad params"));
+        assert_eq!(node.ways.acl, Some(vec![([0xab; 32], 67)]));
+        let mut ask = |command: &str| answer(&mut node, "", 0, command);
+        assert_eq!(ask("setperm abababababab 0").as_deref(), Some("OK"));
+        assert_eq!(
+            ask("setperm abababababab 0").as_deref(),
+            Some("Err - invalid params")
+        );
+        assert_eq!(node.ways.acl, Some(vec![]));
     }
 }

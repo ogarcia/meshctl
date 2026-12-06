@@ -3212,7 +3212,11 @@ fn Regions() -> impl IntoView {
 }
 
 /// The last answer a node gave to a kind of request, and when.
-fn last_reply(live: Live, num: u32, kind: RequestKind) -> Option<(meshctl_api::RequestReply, i64)> {
+pub(crate) fn last_reply(
+    live: Live,
+    num: u32,
+    kind: RequestKind,
+) -> Option<(meshctl_api::RequestReply, i64)> {
     live.requests.with(|requests| {
         requests
             .iter()

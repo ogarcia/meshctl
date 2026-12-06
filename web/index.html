@@ -2270,6 +2270,14 @@
       .remote-outcome.good { color: var(--mc-ok); }
       .remote-outcome.warn { color: var(--mc-warn); }
       .remote-outcome.bad { color: var(--mc-danger); }
+      .acl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; }
+      .acl-row .remote-outcome { flex-basis: 100%; padding: 0; }
+      .acl-who { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 200px; }
+      .acl-who .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .acl-who .id { font-family: var(--mc-mono); font-size: 12px; color: var(--mc-muted); }
+      .acl-who .tag { font-size: 12px; color: var(--mc-primary); }
+      .acl-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .acl-alert { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
       /* Many nodes at once: which, then each way, and how far it got. */
       .sweep-pick h3 { margin: 0 0 10px; font-size: 15px; }
       .sweep-pick p { margin: 10px 0 0; font-size: 13px; }

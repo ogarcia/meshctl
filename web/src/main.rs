@@ -4,6 +4,7 @@
 include!(concat!(env!("OUT_DIR"), "/i18n/mod.rs"));
 
 mod about;
+mod access_list;
 mod admin_keys;
 mod app;
 mod auto_replies;

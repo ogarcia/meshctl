@@ -127,6 +127,10 @@ pub struct Ways {
     /// A repeater's, a room's or a sensor's settings, as its console reads
     /// them: by their names there, its factory's until first asked.
     pub settings: std::collections::BTreeMap<String, String>,
+    /// A repeater's, a room's or a sensor's access list: each by its key,
+    /// and its bits; none until first asked, then the radio as its admin
+    /// and a companion to read (a sensor's, told its low alerts too).
+    pub acl: Option<Vec<([u8; 32], u8)>>,
 }
 
 /// A subscription to a repeater's or a sensor's telemetry, as firmware 1.19
@@ -616,6 +620,20 @@ impl Radio {
     /// sensor.
     pub fn first_of_kind(&self, kind: u8) -> Option<usize> {
         self.contacts.iter().position(|c| c.kind == kind)
+    }
+
+    /// A contact's access list, as it starts the first time it is asked:
+    /// the radio as its admin, and a companion it keeps to read.
+    pub fn seed_acl(&mut self, at: usize) {
+        if self.contacts[at].ways.acl.is_some() {
+            return;
+        }
+        let mut acl = vec![(me(), 3)];
+        if let Some(companion) = self.first_of_kind(1) {
+            let alerts = if self.contacts[at].kind == 4 { 0x40 } else { 0 };
+            acl.push((self.contacts[companion].key, 1 | alerts));
+        }
+        self.contacts[at].ways.acl = Some(acl);
     }
 
     /// As it starts empty, but for its own settings, channels and where it

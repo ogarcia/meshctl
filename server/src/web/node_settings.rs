@@ -16,9 +16,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
-    ActionRequest, AdminKeys, ChannelHistory, ChannelOrder, ChannelSecret, Contact, Error,
-    NodeDbChange, NodeSettings, NodeSettingsChange, NodeStatusMessage, RadioId, SectionChange,
-    SectionSecret, SettingsApplied,
+    AccessChange, ActionRequest, AdminKeys, ChannelHistory, ChannelOrder, ChannelSecret, Contact,
+    Error, NodeDbChange, NodeSettings, NodeSettingsChange, NodeStatusMessage, RadioId,
+    SectionChange, SectionSecret, SettingsApplied,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -33,6 +33,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(change_section))
         .routes(routes!(admin_keys, change_admin_keys))
         .routes(routes!(act))
+        .routes(routes!(change_access, remove_access))
         .routes(routes!(reorder_channels))
         .routes(routes!(remove_channel))
         .routes(routes!(channel_link))
@@ -308,6 +309,83 @@ async fn act(
         .await
     {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Put a node in a MeshCore node's access list
+///
+/// Lets a node the radio knows log in to a MeshCore repeater, room or
+/// sensor as the bits say, or changes what it may log in as there, by its
+/// console (`setperm`) as its admin. A guest's role is not one to put in:
+/// taking one out is.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/nodes/{node}/access-list/{member}",
+    tag = "settings",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = u32, Path, description = "The node's number"),
+        ("member" = u32, Path, description = "The number of the node to let in"),
+    ),
+    request_body = AccessChange,
+    responses(
+        (status = 204, description = "Taken by the node"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 403, description = "The radio is not logged in to it as its admin: `not_admin`", body = Error),
+        (status = 404, description = "There is no such radio, or node: `invalid_node`", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Bits it cannot have, or a node whose key the radio does not know: `invalid_settings`; not a MeshCore node: `unsupported_kind`", body = Error),
+        (status = 502, description = "The node would not: `radio_refused`", body = Error),
+        (status = 504, description = "The node did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn change_access(
+    State(state): State<AppState>,
+    Path((radio, node, member)): Path<(RadioId, u32, u32)>,
+    Json(change): Json<AccessChange>,
+) -> Response {
+    match state
+        .radios
+        .change_meshcore_access(radio, node, member, change.bits)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Take a node out of a MeshCore node's access list
+///
+/// By the start of its key the list tells (`key_start`), or more of it, by
+/// the node's console (`setperm`) as its admin. One not in the list, the
+/// node refuses.
+#[utoipa::path(
+    delete,
+    path = "/radios/{radio}/nodes/{node}/access-list/{member}",
+    tag = "settings",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = u32, Path, description = "The node's number"),
+        ("member" = String, Path, description = "The start of the key of the one to take out, in hex"),
+    ),
+    responses(
+        (status = 204, description = "Taken out"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 403, description = "The radio is not logged in to it as its admin: `not_admin`", body = Error),
+        (status = 404, description = "There is no such radio, or node: `invalid_node`", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Not a key: `invalid_settings`; not a MeshCore node: `unsupported_kind`", body = Error),
+        (status = 502, description = "The node would not, as with no such one: `radio_refused`", body = Error),
+        (status = 504, description = "The node did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn remove_access(
+    State(state): State<AppState>,
+    Path((radio, node, key)): Path<(RadioId, u32, String)>,
+) -> Response {
+    match state.radios.remove_meshcore_access(radio, node, &key).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(failure) => refused(failure),
     }
 }

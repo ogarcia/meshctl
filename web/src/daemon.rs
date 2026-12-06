@@ -1187,6 +1187,29 @@ pub async fn send_waypoint(
 }
 
 /// Deletes a waypoint, for everyone or in meshctl alone.
+/// Lets a node the radio knows log in to a MeshCore node as the bits say.
+pub async fn change_access(
+    radio: RadioId,
+    node: u32,
+    member: u32,
+    bits: u8,
+) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/nodes/{node}/access-list/{member}"
+    ))))
+    .json(&meshctl_api::AccessChange { bits })
+    .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
+/// Takes one out of a MeshCore node's access list, by the start of its key.
+pub async fn remove_access(radio: RadioId, node: u32, key_start: &str) -> Result<(), Failure> {
+    let request = with_token(Request::delete(&url(&format!(
+        "/radios/{radio}/nodes/{node}/access-list/{key_start}"
+    ))));
+    answer(request.send().await).await.map(|_| ())
+}
+
 pub async fn delete_waypoint(radio: RadioId, id: u32, everyone: bool) -> Result<(), Failure> {
     let request = with_token(Request::delete(&url(&format!(
         "/radios/{radio}/waypoints/{id}?everyone={everyone}"

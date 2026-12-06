@@ -1662,7 +1662,11 @@ fn answer_of(asked: Asking, data: &[u8], room: bool) -> Option<crate::mesh::Answ
                 .as_chunks::<7>()
                 .0
                 .iter()
-                .map(|entry| (num_of(&entry[..6]), entry[6]))
+                .map(|entry| {
+                    let mut start = [0; 6];
+                    start.copy_from_slice(&entry[..6]);
+                    (num_of(&start), start, entry[6])
+                })
                 .collect();
             return Some(Answer::AccessList(listed));
         }
@@ -4293,8 +4297,8 @@ mod tests {
         assert_eq!(
             answer_of(Asking::LoggedIn(request::ACCESS_LIST), &listed, false),
             Some(crate::mesh::Answer::AccessList(vec![
-                (0xc0c0_c0c0, 3),
-                (0x4148_4f56, 0)
+                (0xc0c0_c0c0, [0xc0, 0xc0, 0xc0, 0xc0, 1, 2], 3),
+                (0x4148_4f56, [0x41, 0x48, 0x4f, 0x56, 5, 6], 0)
             ]))
         );
     }

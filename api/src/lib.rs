@@ -2180,6 +2180,28 @@ pub struct ListedAccess {
     /// The node its key starts with, known or not.
     pub node: u32,
     pub access: NodeAccess,
+    /// The start of its key the node tells, its first six bytes, in hex: to
+    /// take it out by.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = "c0ffee123456"))]
+    pub key_start: String,
+    /// Its bits in the access list, as the firmware keeps them: the lowest
+    /// two its role (0 a guest, 1 to read, 2 to read and write, 3 its
+    /// admin); a sensor's, 0x40 to be sent its low-priority alerts, 0x80
+    /// its high-priority ones.
+    #[serde(default)]
+    pub bits: u8,
+}
+
+/// What a node may log in to a MeshCore node as, put in its access list or
+/// changed there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AccessChange {
+    /// Its bits, as listed: a role other than a guest's (1 to 3), and a
+    /// sensor's alert bits, if any.
+    #[cfg_attr(feature = "openapi", schema(example = 2))]
+    pub bits: u8,
 }
 
 /// A command for the console of a MeshCore node the radio is logged in to
