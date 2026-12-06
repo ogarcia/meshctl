@@ -365,7 +365,7 @@ fn hardware_back(live: Live) -> bool {
     let page = live.page.get_untracked();
     // A node's settings' screen goes back to their menu.
     if page == Page::NodeSettings && live.node_screen.get_untracked().is_some() {
-        live.node_screen.set(None);
+        live.close_node_screen();
         return true;
     }
     // From their menu, to the node's page, as the heading's arrow goes.

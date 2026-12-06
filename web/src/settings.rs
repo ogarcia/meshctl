@@ -244,7 +244,7 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
     // A node's: its menu, where they open, or one of its screens.
     let screen = live.node_screen;
     if node.is_some() {
-        screen.set(None);
+        live.reset_node_screen();
     }
     // Settings read, taken in, what is being edited of them kept: reading
     // them again, or saving a tab, undoes no other.
@@ -576,7 +576,7 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
     });
     let node_body = move || {
         let Some(at) = screen.get() else {
-            return view! { <AdminMenu sections screen edited=menu_edited meshcore /> }.into_any();
+            return view! { <AdminMenu sections edited=menu_edited meshcore /> }.into_any();
         };
         let bar = move |this: Tab| {
             let dirty = Signal::derive(move || pending(this).is_some());
@@ -764,16 +764,16 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
 #[component]
 fn AdminMenu(
     sections: RwSignal<Vec<SettingsSection>>,
-    screen: RwSignal<Option<String>>,
     edited: Callback<String, bool>,
     /// A MeshCore node's: its console's sections alone.
     meshcore: bool,
 ) -> impl IntoView {
     let i18n = use_i18n();
+    let live = expect_context::<Live>();
     let item = move |id: String, label: Signal<String>| {
         let to = id.clone();
         view! {
-            <button type="button" on:click=move |_| screen.set(Some(to.clone()))>
+            <button type="button" on:click=move |_| live.open_node_screen(to.clone())>
                 <span class="label">{label}</span>
                 <span class="edited" class:gone=move || !edited.run(id.clone())>"✎"</span>
                 <span class="chevron" aria-hidden="true">"›"</span>

@@ -172,6 +172,9 @@ pub struct Live {
     /// The screen of a node's settings shown, administered over the mesh, by
     /// its id; none for their menu, where they open.
     pub node_screen: RwSignal<Option<String>>,
+    /// How far down their menu was scrolled as one of its screens opened, to
+    /// come back to it there.
+    node_menu_top: StoredValue<i32>,
     /// The same, for a MeshCore radio, whose tabs are its own.
     pub meshcore_tab: RwSignal<crate::meshcore_settings::MeshcoreTab>,
     /// The section of a MeshCore radio's device tab shown.
@@ -359,6 +362,7 @@ impl Live {
             kind,
             settings_tab: RwSignal::new(crate::settings::Tab::User),
             node_screen: RwSignal::new(None),
+            node_menu_top: StoredValue::new(0),
             meshcore_tab: RwSignal::new(crate::meshcore_settings::MeshcoreTab::User),
             meshcore_part: RwSignal::new(crate::meshcore_settings::DevicePart::Device),
             radio_editing: RwSignal::new(Editing::Closed),
@@ -518,6 +522,28 @@ impl Live {
             (Page::Node, Some(node)) => Back::Node(node),
             (page, _) => Back::Page(page),
         }
+    }
+
+    /// Opens a screen of a node's settings from their menu: at its top, the
+    /// menu's scroll kept to go back to.
+    pub fn open_node_screen(self, id: String) {
+        self.node_menu_top
+            .set_value(scroller().map_or(0, |main| main.scroll_top()));
+        self.node_screen.set(Some(id));
+        self.scroll_to(0);
+    }
+
+    /// Back to a node's settings' menu from one of its screens, scrolled as
+    /// it was left.
+    pub fn close_node_screen(self) {
+        self.node_screen.set(None);
+        self.scroll_to(self.node_menu_top.get_value());
+    }
+
+    /// A node's settings' menu, as they open: at its top.
+    pub fn reset_node_screen(self) {
+        self.node_screen.set(None);
+        self.node_menu_top.set_value(0);
     }
 
     /// Keeps how far down the page shown is scrolled, to come back to it
@@ -2977,7 +3003,7 @@ fn Topbar() -> impl IntoView {
                     }
                     on:click=move |_| {
                         if live.node_screen.get_untracked().is_some() {
-                            live.node_screen.set(None);
+                            live.close_node_screen();
                         } else {
                             live.go(Page::Node);
                         }
