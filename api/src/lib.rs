@@ -152,6 +152,10 @@ pub enum ErrorCode {
     /// cannot be removed: a favourite, or one ignored. The mark it has goes
     /// first.
     NodeMarked,
+    /// Not a copy of a radio meshctl reads, or one of the other mesh's: a
+    /// Meshtastic radio takes a `.cfg`, as its apps and this API make; a
+    /// MeshCore radio, the JSON this API makes.
+    InvalidBackup,
 }
 
 /// The body of every error the API answers with.
@@ -3131,6 +3135,79 @@ pub struct SettingsSection {
     /// Whether it is a module rather than the radio's own configuration.
     pub module: bool,
     pub fields: Vec<SettingsField>,
+}
+
+/// What putting a copy of a radio back on it would change, read before it
+/// does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct BackupPreview {
+    pub kind: RadioKind,
+    /// When the copy was made, if it says: one of a MeshCore radio does; a
+    /// Meshtastic `.cfg`, as its apps make it, does not.
+    pub made_at: Option<i64>,
+    /// The name of the node it is a copy of.
+    pub name: Option<String>,
+    pub identity: BackupIdentity,
+    /// Every setting it changes, those of a Meshtastic radio's sections by
+    /// their names in the protobufs, `owner` first; those of a MeshCore
+    /// radio, in section `meshcore`, by their names in its settings.
+    pub settings: Vec<SettingDifference>,
+    /// Every channel's slot it changes.
+    pub channels: Vec<ChannelDifference>,
+    /// On MeshCore, the favourite contacts it holds, each added as it was,
+    /// or written over if the radio has it.
+    pub favorites: u32,
+}
+
+/// Whose node a radio is after a copy is put back: its identity, its
+/// private key, and on MeshCore the node number made from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BackupIdentity {
+    /// The copy is of this very node.
+    Same,
+    /// The copy is of another node, or of this one before it was keyed
+    /// anew: put back with its identity, the radio is that node, and those
+    /// who knew it as it is now no longer reach it until it advertises.
+    Other,
+    /// The copy holds no private key, as a MeshCore radio built without
+    /// letting it out makes: the radio stays who it is.
+    Absent,
+}
+
+/// A setting a copy changes: what it is now, and in the copy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SettingDifference {
+    /// Its section's id, as in the sections' settings, `owner` for the
+    /// radio's names, or `meshcore`.
+    #[cfg_attr(feature = "openapi", schema(example = "config.lora"))]
+    pub section: String,
+    /// Its path in the section, with dots into what it nests.
+    #[cfg_attr(feature = "openapi", schema(example = "region"))]
+    pub field: String,
+    /// What the protobufs call it, in English, if they do.
+    pub label: Option<String>,
+    pub kind: FieldKind,
+    /// A password or a key: neither value said, only that it changes.
+    pub secret: bool,
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub now: Option<serde_json::Value>,
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub then: Option<serde_json::Value>,
+}
+
+/// A channel's slot a copy changes: its name now and in the copy, none for
+/// an empty slot, and whether its key changes. Keys are never said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ChannelDifference {
+    pub slot: u32,
+    pub now: Option<String>,
+    pub then: Option<String>,
+    pub key: bool,
 }
 
 /// New values for some settings of a section, by their names. What is not

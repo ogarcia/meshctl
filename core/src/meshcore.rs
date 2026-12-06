@@ -338,6 +338,28 @@ pub struct Channels {
     pub secrets: std::collections::BTreeMap<u32, [u8; 16]>,
 }
 
+/// What a MeshCore radio keeps that is worth a copy, as read from it: its
+/// identity, unless its firmware keeps it in; its settings; its channels, by
+/// slot; and its favourite contacts, whole.
+#[derive(Clone, PartialEq)]
+pub struct Backup {
+    pub private_key: Option<[u8; 64]>,
+    pub settings: Settings,
+    pub channels: Vec<(u8, String, [u8; 16])>,
+    pub favorites: Vec<Contact>,
+}
+
+impl std::fmt::Debug for Backup {
+    // Never printed whole, its key and secrets, into a log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Backup")
+            .field("private_key", &self.private_key.is_some())
+            .field("channels", &self.channels.len())
+            .field("favorites", &self.favorites.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// The secret of the channel every MeshCore radio comes with, `Public`.
 pub const PUBLIC_SECRET: [u8; 16] = [
     0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72,
@@ -3008,6 +3030,156 @@ impl Mesh {
             put_channels(state, slots, channels);
             vec![Event::Synced]
         });
+        Ok(())
+    }
+
+    /// Reads from the radio what a copy of it keeps: its private key, if
+    /// its firmware lets it out; its settings, as last read; its channels
+    /// and its favourite contacts, as it has them now.
+    pub async fn meshcore_backup(&self) -> Result<Backup, AdminError> {
+        let session = self.meshcore_session()?;
+        // Neither its settings nor its channels changing meanwhile.
+        let _changing = session.settings.lock().await;
+        let _channels = session.channels.lock().await;
+        let client = &session.client;
+        let settings = self
+            .read(|state| state.meshcore.clone())
+            .ok_or(AdminError::NotConnected)?;
+        let slots = self
+            .read(|state| state.meshcore_channels.as_ref().map(|c| c.slots))
+            .ok_or(AdminError::NotConnected)?;
+        let private_key = match client
+            .ask_one(command::export_private_key(), |r| {
+                matches!(r, Response::PrivateKey(_) | Response::Disabled)
+            })
+            .await
+        {
+            Ok(Response::PrivateKey(key)) => Some(key),
+            Ok(Response::Disabled) => None,
+            Ok(Response::Error(code)) => {
+                return Err(AdminError::Refused(error_name(code).to_owned()));
+            }
+            Ok(_) => return Err(AdminError::Refused("UNEXPECTED".to_owned())),
+            Err("the radio did not answer") => return Err(AdminError::NoAnswer),
+            Err(_) => return Err(AdminError::NotConnected),
+        };
+        let channels = client
+            .channel_slots(slots)
+            .await?
+            .into_iter()
+            .zip(0u8..)
+            .filter_map(|(slot, index)| slot.map(|(name, secret)| (index, name, secret)))
+            .collect();
+        let (contacts, _) = client.contacts(0).await.map_err(|_| AdminError::NoAnswer)?;
+        let favorites = contacts.into_iter().filter(|c| c.flags & 1 != 0).collect();
+        Ok(Backup {
+            private_key,
+            settings,
+            channels,
+            favorites,
+        })
+    }
+
+    /// Puts a copy back on the radio: its settings, each only if it
+    /// changes; its channels, slot by slot, the slots the copy has none in
+    /// emptied; its favourite contacts, as they were, added or written
+    /// over; and, with `identity`, its private key last, after which it
+    /// reboots, as it is another node now. A refusal stops there: what was
+    /// put back before it stays.
+    pub async fn meshcore_restore(
+        &self,
+        backup: &Backup,
+        identity: bool,
+    ) -> Result<(), AdminError> {
+        let session = self.meshcore_session()?;
+        if identity && backup.private_key.is_none() {
+            return Err(AdminError::Refused("NO_KEY".to_owned()));
+        }
+        self.meshcore_change(&backup.settings).await?;
+        let slots = self
+            .read(|state| state.meshcore_channels.as_ref().map(|c| c.slots))
+            .ok_or(AdminError::NotConnected)?;
+        {
+            let _changing = session.channels.lock().await;
+            let now = session.client.channel_slots(slots).await?;
+            let mut result = Ok(());
+            for (index, had) in (0u8..).zip(&now) {
+                let wanted = backup
+                    .channels
+                    .iter()
+                    .find(|(at, _, _)| *at == index)
+                    .map(|(_, name, secret)| (name.clone(), *secret));
+                if *had == wanted {
+                    continue;
+                }
+                let (name, secret) = wanted
+                    .as_ref()
+                    .map_or(("", &[0; 16]), |(n, s)| (n.as_str(), s));
+                result = session
+                    .client
+                    .done(command::set_channel(index, name, secret))
+                    .await;
+                if result.is_err() {
+                    break;
+                }
+            }
+            let channels = session.client.channels(slots).await;
+            self.update(|state| {
+                put_channels(state, slots, channels);
+                vec![Event::Synced]
+            });
+            result?;
+        }
+        for contact in &backup.favorites {
+            session.client.done(command::add_contact(contact)).await?;
+        }
+        remember_keys(&session, &backup.favorites);
+        self.update(|state| {
+            backup
+                .favorites
+                .iter()
+                .map(|contact| {
+                    let fresh = node_from(contact);
+                    // What was known of it before, where it is above all,
+                    // stays.
+                    let node = match state.nodes.get(&fresh.num) {
+                        Some(known) => Node {
+                            user: fresh.user,
+                            favorite: fresh.favorite,
+                            on_radio: Some(true),
+                            ..known.clone()
+                        },
+                        None => fresh,
+                    };
+                    state.nodes.insert(node.num, node.clone());
+                    Event::Node(node)
+                })
+                .collect()
+        });
+        if identity && let Some(key) = &backup.private_key {
+            let _changing = session.settings.lock().await;
+            match session
+                .client
+                .ask_one(command::import_private_key(key), |r| {
+                    matches!(r, Response::Ok | Response::Disabled)
+                })
+                .await
+            {
+                Ok(Response::Ok) => {}
+                Ok(Response::Disabled) => return Err(AdminError::Unsupported),
+                Ok(Response::Error(code)) => {
+                    return Err(AdminError::Refused(error_name(code).to_owned()));
+                }
+                Ok(_) => return Err(AdminError::Refused("UNEXPECTED".to_owned())),
+                Err("the radio did not answer") => return Err(AdminError::NoAnswer),
+                Err(_) => return Err(AdminError::NotConnected),
+            }
+            // Started again, it is met anew, as the node it is now.
+            let _ = session
+                .client
+                .ask(command::reboot(), |_| false, Duration::from_secs(1))
+                .await;
+        }
         Ok(())
     }
 }

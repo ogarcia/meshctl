@@ -65,6 +65,9 @@ pub(super) fn refused(failure: SettingsFailure) -> Response {
             tracing::debug!(%reason, "refused");
             error(StatusCode::BAD_GATEWAY, ErrorCode::RadioRefused)
         }
+        SettingsFailure::InvalidBackup => {
+            error(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::InvalidBackup)
+        }
         SettingsFailure::PortBusy(port) => {
             tracing::debug!(port, "syslog port busy");
             error(StatusCode::CONFLICT, ErrorCode::SyslogPortBusy)

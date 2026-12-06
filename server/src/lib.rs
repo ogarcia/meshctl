@@ -6,6 +6,7 @@
 //! window.
 
 mod auto_replies;
+mod backups;
 mod channels;
 mod export;
 mod keys;

@@ -327,6 +327,8 @@ pub enum SettingsFailure {
     Refused(String),
     /// The UDP port given to take logs on by syslog is something else's.
     PortBusy(u16),
+    /// Not a copy of a radio of its kind.
+    InvalidBackup,
 }
 
 /// The routes a traceroute answer tells, each from its first node to its last:
@@ -3409,6 +3411,154 @@ impl Radios {
         Ok(())
     }
 
+    /// The kind of a radio meshctl has.
+    fn kind_of(&self, id: RadioId) -> Result<RadioKind, SettingsFailure> {
+        match self.protocol(id) {
+            None => Err(SettingsFailure::NoSuchRadio),
+            Some(Protocol::Meshtastic) => Ok(RadioKind::Meshtastic),
+            Some(Protocol::Meshcore) => Ok(RadioKind::Meshcore),
+        }
+    }
+
+    /// A copy of a radio's own settings, as it has them now, to keep: the
+    /// name to save it as, its media type and its bytes.
+    pub async fn backup(
+        &self,
+        id: RadioId,
+    ) -> Result<(String, &'static str, Vec<u8>), SettingsFailure> {
+        let at = crate::store::now();
+        match self.kind_of(id)? {
+            RadioKind::Meshtastic => {
+                let _turn = self.settings_turn(id, Whose::Radio).await;
+                let mesh = self.configurable(id)?;
+                let (settings, fixed) = mesh.read(|state| {
+                    // Where it is, as it says, in what the protobufs carry.
+                    #[allow(clippy::cast_possible_truncation)]
+                    let fixed = state
+                        .local
+                        .as_ref()
+                        .and_then(|local| state.nodes.get(&local.num)?.position.as_ref())
+                        .map(|p| {
+                            (
+                                (p.latitude * 1e7).round() as i32,
+                                (p.longitude * 1e7).round() as i32,
+                                p.altitude,
+                            )
+                        });
+                    (state.settings.clone(), fixed)
+                });
+                let name = settings
+                    .owner
+                    .as_ref()
+                    .map(|o| o.long_name.clone())
+                    .unwrap_or_default();
+                let profile = crate::backups::meshtastic(&settings, fixed);
+                tracing::info!(radio = id, "backup made");
+                Ok((
+                    crate::backups::file_name(&name, RadioKind::Meshtastic, at),
+                    "application/octet-stream",
+                    prost::Message::encode_to_vec(&profile),
+                ))
+            }
+            RadioKind::Meshcore => {
+                let mesh = self.meshcore(id)?;
+                let backup = mesh.meshcore_backup().await.map_err(admin_failure)?;
+                let key = meshcore_own_key(&mesh).ok_or(SettingsFailure::NotConnected)?;
+                let copy = crate::backups::meshcore(&backup, &key, at);
+                let bytes = serde_json::to_vec_pretty(&copy)
+                    .map_err(|e| SettingsFailure::Failed(e.into()))?;
+                tracing::info!(radio = id, "backup made");
+                Ok((
+                    crate::backups::file_name(&copy.name, RadioKind::Meshcore, at),
+                    "application/json",
+                    bytes,
+                ))
+            }
+        }
+    }
+
+    /// What putting a copy back on a radio would change, as it has its
+    /// settings now.
+    pub async fn backup_preview(
+        &self,
+        id: RadioId,
+        bytes: &[u8],
+    ) -> Result<meshctl_api::BackupPreview, SettingsFailure> {
+        let copy =
+            crate::backups::read(self.kind_of(id)?, bytes).ok_or(SettingsFailure::InvalidBackup)?;
+        match copy {
+            crate::backups::Copy::Meshtastic(profile) => {
+                let mesh = self.configurable(id)?;
+                Ok(
+                    mesh.read(|state| {
+                        crate::backups::meshtastic_preview(&state.settings, &profile)
+                    }),
+                )
+            }
+            crate::backups::Copy::Meshcore(copy) => {
+                let mesh = self.meshcore(id)?;
+                let key = meshcore_own_key(&mesh).ok_or(SettingsFailure::NotConnected)?;
+                let (current, channels) = mesh
+                    .read(|state| {
+                        let secrets = &state.meshcore_channels.as_ref()?.secrets;
+                        let channels: Vec<_> = state
+                            .channels
+                            .values()
+                            .filter_map(|c| {
+                                let slot = u8::try_from(c.index).ok()?;
+                                Some((slot, c.name.clone(), *secrets.get(&c.index)?))
+                            })
+                            .collect();
+                        Some((state.meshcore.clone()?, channels))
+                    })
+                    .ok_or(SettingsFailure::NotConnected)?;
+                crate::backups::meshcore_preview(&current, &channels, &key, &copy)
+                    .map_err(SettingsFailure::Invalid)
+            }
+        }
+    }
+
+    /// Puts a copy back on a radio: everything it holds, and with
+    /// `identity` its private key, the radio the node the copy is of.
+    pub async fn restore(
+        &self,
+        id: RadioId,
+        bytes: &[u8],
+        identity: bool,
+    ) -> Result<(), SettingsFailure> {
+        let copy =
+            crate::backups::read(self.kind_of(id)?, bytes).ok_or(SettingsFailure::InvalidBackup)?;
+        match copy {
+            crate::backups::Copy::Meshtastic(profile) => {
+                let _turn = self.settings_turn(id, Whose::Radio).await;
+                let mesh = self.configurable(id)?;
+                let change = mesh.read(|state| {
+                    crate::backups::meshtastic_change(&state.settings, &profile, identity)
+                });
+                self.apply(id, Whose::Radio, change).await?;
+            }
+            crate::backups::Copy::Meshcore(copy) => {
+                if identity && copy.private_key.is_none() {
+                    return Err(SettingsFailure::Invalid("private_key".to_owned()));
+                }
+                let mesh = self.meshcore(id)?;
+                let current = mesh
+                    .read(|state| state.meshcore.clone())
+                    .ok_or(SettingsFailure::NotConnected)?;
+                let backup = crate::backups::meshcore_backup(&current, &copy)
+                    .map_err(SettingsFailure::Invalid)?;
+                mesh.meshcore_restore(&backup, identity)
+                    .await
+                    .map_err(|error| match error {
+                        AdminError::Refused(why) => SettingsFailure::Refused(why),
+                        other => admin_failure(other),
+                    })?;
+            }
+        }
+        tracing::info!(radio = id, identity, "backup put back");
+        Ok(())
+    }
+
     /// A MeshCore radio's Wi-Fi, as its console says it: none if its
     /// firmware has none, as it is built, or is before 14.
     pub async fn meshcore_wifi(
@@ -5822,6 +5972,15 @@ fn chemistry(chemistry: meshctl_api::Chemistry) -> meshctl_core::meshcore::Chemi
         meshctl_api::Chemistry::Lithium => meshctl_core::meshcore::Chemistry::Lithium,
         meshctl_api::Chemistry::Lifepo4 => meshctl_core::meshcore::Chemistry::Lifepo4,
     }
+}
+
+/// A MeshCore radio's own public key, as it said it.
+fn meshcore_own_key(mesh: &Mesh) -> Option<[u8; 32]> {
+    mesh.read(|state| {
+        let local = state.local.as_ref()?;
+        let user = state.nodes.get(&local.num)?.user.as_ref()?;
+        <[u8; 32]>::try_from(user.public_key.as_slice()).ok()
+    })
 }
 
 #[cfg(test)]

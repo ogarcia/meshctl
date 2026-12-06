@@ -96,6 +96,8 @@ pub mod command {
     const REBOOT: u8 = 0x13;
     const GET_BATT_AND_STORAGE: u8 = 0x14;
     const SET_DEVICE_PIN: u8 = 0x25;
+    const EXPORT_PRIVATE_KEY: u8 = 0x17;
+    const IMPORT_PRIVATE_KEY: u8 = 0x18;
     const FACTORY_RESET: u8 = 0x33;
     const DEVICE_QUERY: u8 = 0x16;
     const GET_CONTACT_BY_KEY: u8 = 0x1e;
@@ -328,6 +330,21 @@ pub mod command {
     pub fn reboot() -> Vec<u8> {
         let mut payload = vec![REBOOT];
         payload.extend_from_slice(b"reboot");
+        payload
+    }
+
+    /// Answered with `PrivateKey`, or `Disabled` by firmware built without
+    /// it.
+    pub fn export_private_key() -> Vec<u8> {
+        vec![EXPORT_PRIVATE_KEY]
+    }
+
+    /// Gives it another identity, by its private key: answered with `Ok`,
+    /// `Error` for a key that is not one, or `Disabled` by firmware built
+    /// without it. Its contacts stay.
+    pub fn import_private_key(key: &[u8; 64]) -> Vec<u8> {
+        let mut payload = vec![IMPORT_PRIVATE_KEY];
+        payload.extend_from_slice(key);
         payload
     }
 
@@ -696,6 +713,10 @@ pub enum Response {
     ChannelMessage(ChannelMessage),
     NoMoreMessages,
     DeviceInfo(DeviceInfo),
+    /// Its identity's private key, 64 bytes, as exported.
+    PrivateKey([u8; 64]),
+    /// What was asked is left out of its firmware, as built.
+    Disabled,
     /// A channel's slot, name and secret; both empty for an empty slot.
     ChannelInfo {
         index: u8,
@@ -831,6 +852,8 @@ impl Response {
             0x0d => Self::DeviceInfo(device_info(data)),
             0x10 => Self::ContactMessage(contact_message(data, true)?),
             0x11 => Self::ChannelMessage(channel_message(data, true)?),
+            0x0e => Self::PrivateKey(bytes_at(data, 0)?),
+            0x0f => Self::Disabled,
             0x12 => Self::ChannelInfo {
                 index: *data.first()?,
                 name: text_at(data, 1, 32),
@@ -1543,6 +1566,19 @@ mod tests {
         );
         assert_eq!(command::set_position(1, -1)[5..], (-1i32).to_le_bytes());
         assert_eq!(command::get_stats(2), [0x38, 2]);
+    }
+
+    #[test]
+    fn a_private_key_goes_out_and_in_whole_or_is_said_disabled() {
+        assert_eq!(command::export_private_key(), [0x17]);
+        let import = command::import_private_key(&[7; 64]);
+        assert_eq!(import.len(), 65);
+        assert_eq!(import[0], 0x18);
+        let mut out = vec![0x0e];
+        out.extend([9u8; 64]);
+        assert_eq!(Response::parse(&out), Some(Response::PrivateKey([9; 64])));
+        assert_eq!(Response::parse(&out[..40]), None);
+        assert_eq!(Response::parse(&[0x0f]), Some(Response::Disabled));
     }
 
     #[test]

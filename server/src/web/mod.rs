@@ -15,6 +15,7 @@ mod api;
 mod assets;
 mod auth;
 mod auto_replies;
+mod backups;
 pub mod convert;
 mod devices;
 mod events;
@@ -209,6 +210,7 @@ pub fn router(state: AppState) -> Router {
         .merge(link_previews::router())
         .merge(meshcore::router())
         .merge(settings::router())
+        .merge(backups::router())
         .merge(node_settings::router())
         .merge(secrets::router())
         .merge(preferences::router())

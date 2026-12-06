@@ -10,7 +10,7 @@
 //! Left out: what has a page of its own (LoRa, the role) and what could lock
 //! the owner out of their radio (security: keys, admin keys, managed mode).
 
-use meshctl_api::{FieldKind, FixedPosition, SettingsField, SettingsSection};
+use meshctl_api::{FieldKind, FixedPosition, SettingDifference, SettingsField, SettingsSection};
 use meshctl_core::mesh::Settings;
 use meshctl_core::radio::{self, SettingsChange};
 use meshctl_proto::descriptors;
@@ -38,6 +38,10 @@ const LEFT_OUT: &[&str] = &[
 /// Modules not offered here, being elsewhere: the status message, with the
 /// owner.
 const MODULES_LEFT_OUT: &[&str] = &["statusmessage"];
+
+/// Sections left out here that a copy put back changes all the same, and
+/// so compared with it.
+const COMPARED: &[&str] = &["lora", "security"];
 
 /// Single settings not offered here, as `section.field`.
 const FIELDS_LEFT_OUT: &[&str] = &[
@@ -309,13 +313,19 @@ fn address_number(json: &Json, name: &str) -> Result<Json, Invalid> {
 }
 
 /// Every setting of a message, nested ones by their dotted path.
-fn fields(message: &DynamicMessage, prefix: &str, section: &str, out: &mut Vec<SettingsField>) {
+fn fields(
+    message: &DynamicMessage,
+    prefix: &str,
+    section: &str,
+    reveal: bool,
+    out: &mut Vec<SettingsField>,
+) {
     for field in message.descriptor().fields() {
         let name = format!("{prefix}{}", field.name());
         if field.is_list() || field.is_map() {
             continue;
         }
-        if FIELDS_LEFT_OUT.contains(&format!("{section}.{name}").as_str()) {
+        if !reveal && FIELDS_LEFT_OUT.contains(&format!("{section}.{name}").as_str()) {
             continue;
         }
         let said = said(&field);
@@ -335,7 +345,7 @@ fn fields(message: &DynamicMessage, prefix: &str, section: &str, out: &mut Vec<S
             ),
             Kind::Message(_) => {
                 if let Value::Message(nested) = value.as_ref() {
-                    fields(nested, &format!("{name}."), section, out);
+                    fields(nested, &format!("{name}."), section, reveal, out);
                 }
                 continue;
             }
@@ -400,15 +410,21 @@ fn fields(message: &DynamicMessage, prefix: &str, section: &str, out: &mut Vec<S
             choices,
             secret: said.secret,
             diy_only: said.diy_only,
-            value: (!said.secret).then(|| to_json(&value, &kind)),
+            value: (reveal || !said.secret).then(|| to_json(&value, &kind)),
             set: is_set(&value),
         });
     }
 }
 
-fn section(id: String, name: &str, module: bool, message: &DynamicMessage) -> SettingsSection {
+fn section(
+    id: String,
+    name: &str,
+    module: bool,
+    message: &DynamicMessage,
+    reveal: bool,
+) -> SettingsSection {
     let mut out = Vec::new();
-    fields(message, "", &id, &mut out);
+    fields(message, "", &id, reveal, &mut out);
     SettingsSection {
         id,
         name: name.to_owned(),
@@ -499,17 +515,28 @@ fn has_field(settings: &Settings, section: &str, field: &str) -> bool {
 /// Every section offered: the configuration's, then the modules', each as
 /// the radio sent it, and only those the radio has.
 pub fn sections(settings: &Settings) -> Vec<SettingsSection> {
+    sections_with(settings, false)
+}
+
+/// [`sections`], or with `reveal` every one a copy put back changes, secrets
+/// and all: to compare, never to show.
+fn sections_with(settings: &Settings, reveal: bool) -> Vec<SettingsSection> {
     let config = local_config(settings);
     let mut sections: Vec<SettingsSection> = config
         .descriptor()
         .fields()
-        .filter(|f| !LEFT_OUT.contains(&f.name()) && config.has_field(f) && has(settings, f.name()))
+        .filter(|f| {
+            let left_out =
+                LEFT_OUT.contains(&f.name()) && !(reveal && COMPARED.contains(&f.name()));
+            !left_out && config.has_field(f) && has(settings, f.name())
+        })
         .filter_map(|f| match config.get_field(&f).into_owned() {
             Value::Message(part) => Some(section(
                 format!("config.{}", f.name()),
                 f.name(),
                 false,
                 &part,
+                reveal,
             )),
             _ => None,
         })
@@ -519,11 +546,11 @@ pub fn sections(settings: &Settings) -> Vec<SettingsSection> {
         section.fields.retain(|f| has_field(settings, &id, &f.name));
     }
     sections.extend(settings.modules.iter().filter_map(|(name, module)| {
-        if MODULES_LEFT_OUT.contains(&name.as_str()) || !has(settings, name) {
+        if (!reveal && MODULES_LEFT_OUT.contains(&name.as_str())) || !has(settings, name) {
             return None;
         }
         let part = module_part(module, name)?;
-        Some(section(format!("module.{name}"), name, true, &part))
+        Some(section(format!("module.{name}"), name, true, &part, reveal))
     }));
     sections
 }
@@ -776,6 +803,53 @@ fn wrap<M: Message + Default>(
         .try_set_field_by_name(name, Value::Message(part))
         .map_err(|_| invalid(name))?;
     M::decode(whole.encode_to_vec().as_slice()).map_err(|_| invalid(name))
+}
+
+/// Every setting a radio's configuration `then` has otherwise than `now`,
+/// as the sections show them, those left out of them for having pages of
+/// their own as well: each secret said only to differ.
+pub fn differences(now: &Settings, then: &Settings) -> Vec<SettingDifference> {
+    let before = sections_with(now, true);
+    let mut out = Vec::new();
+    for section in sections_with(then, true) {
+        let had = before.iter().find(|s| s.id == section.id);
+        for field in section.fields {
+            let was = had.and_then(|s| s.fields.iter().find(|f| f.name == field.name));
+            if was.is_some_and(|was| was.value == field.value) {
+                continue;
+            }
+            let shown = |value: Option<serde_json::Value>| value.filter(|_| !field.secret);
+            out.push(SettingDifference {
+                section: section.id.clone(),
+                label: field.label,
+                kind: field.kind,
+                secret: field.secret,
+                now: shown(was.and_then(|was| was.value.clone())),
+                then: shown(field.value),
+                field: field.name,
+            });
+        }
+    }
+    let admin = |settings: &Settings| {
+        settings
+            .config
+            .security
+            .as_ref()
+            .map(|s| s.admin_key.clone())
+            .unwrap_or_default()
+    };
+    if admin(now) != admin(then) {
+        out.push(SettingDifference {
+            section: "config.security".to_owned(),
+            field: "admin_key".to_owned(),
+            label: None,
+            kind: FieldKind::Text,
+            secret: true,
+            now: None,
+            then: None,
+        });
+    }
+    out
 }
 
 #[cfg(test)]
