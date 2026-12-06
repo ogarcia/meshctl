@@ -2281,9 +2281,6 @@
       .acl-who .tag { font-size: 12px; color: var(--mc-primary); }
       .acl-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
       .acl-alert { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
-      .regions-default { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-      .acl-pick { display: flex; gap: 8px; flex: 1 1 220px; min-width: 0; }
-      .acl-pick select { flex: 1 1 auto; min-width: 0; }
       .remote-link { flex-wrap: wrap; }
       .remote-link input { flex: 1 1 180px; }
       .remote-link select { flex: 0 1 auto; min-width: 0; max-width: 100%; }
@@ -2292,7 +2289,40 @@
         .acl-controls { width: 100%; }
         .acl-controls select { flex: 1 1 auto; min-width: 0; }
         .remote-link select, .remote-link button { flex: 1 1 auto; }
-        .regions-default select { flex: 1 1 auto; min-width: 0; }
+      }
+      /* A node's regions: what is done to the one picked in a header that
+         stays in sight, over a tree of them, each a row with its marks. */
+      .regions-summary { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; font-size: 14px; }
+      .region-editor { border: 1px solid var(--mc-border); border-radius: 10px; background: var(--mc-surface); }
+      .region-head { position: sticky; top: 0; z-index: 2; background: var(--mc-surface); border-bottom: 1px solid var(--mc-border); border-radius: 10px 10px 0 0; }
+      .region-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
+      .region-tool { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 13px; }
+      .region-tool .icon { display: flex; }
+      .region-tool .icon svg { width: 16px; height: 16px; }
+      .region-tool.on { background: var(--mc-primary); border-color: var(--mc-primary); color: var(--mc-on-primary); }
+      .region-tool.danger:not(:disabled) { color: var(--mc-danger); }
+      .region-tool:disabled { opacity: 0.4; }
+      .region-tool-row { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 10px; font-size: 13px; }
+      .section-panel form.region-tool-row { gap: 6px; }
+      .region-tree, .region-branch { list-style: none; margin: 0; padding: 0; }
+      .region-tree { padding: 6px; }
+      .region-branch { margin-left: 14px; padding-left: 8px; border-left: 1px solid var(--mc-border); }
+      .region-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 10px; border: 1px solid transparent; border-radius: 8px; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+      .region-row:hover { background: var(--mc-soft); }
+      .region-row.picked { border-color: var(--mc-primary); background: var(--mc-soft); }
+      .region-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .region-hint { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .region-marks { display: inline-flex; gap: 6px; margin-left: auto; color: var(--mc-primary); }
+      .region-marks .icon { display: flex; }
+      .region-marks .icon svg { width: 16px; height: 16px; }
+      .region-marks .icon.off { color: var(--mc-muted); opacity: 0.35; }
+      @media (max-width: 835px) {
+        /* Each action an icon with its words under, all in a row. */
+        .region-tools { flex-wrap: nowrap; gap: 2px; padding: 6px 4px; }
+        .region-tool { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; padding: 6px 2px; font-size: 11px; border-color: transparent; background: none; }
+        .region-tool span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .region-tool .icon svg { width: 20px; height: 20px; }
+        .region-row { min-height: 44px; }
       }
       /* Many nodes at once: which, then each way, and how far it got. */
       .sweep-pick h3 { margin: 0 0 10px; font-size: 15px; }
