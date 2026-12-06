@@ -259,6 +259,8 @@ pub enum Event {
         snrs: Vec<f32>,
         last_snr: f32,
     },
+    /// A node the radio hears straight answered a discovery it sent.
+    Discovered(Discovered),
     /// A MeshCore radio heard a node it would add, and had no room for it:
     /// its list of contacts is full, and it may not overwrite one.
     ContactsFull,
@@ -476,6 +478,23 @@ pub enum Scope {
     Region([u8; 16]),
     /// Scoped to none, whatever the radio's default.
     Unscoped,
+}
+
+/// A node's answer to a MeshCore discovery: who it is, and how well the
+/// radio and it hear each other.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Discovered {
+    /// The discovery it answers, by its tag.
+    pub tag: u32,
+    pub num: u32,
+    pub key: [u8; 32],
+    /// Its role, as a node's: `REPEATER` or `SENSOR`.
+    pub role: String,
+    /// The SNR it heard the discovery at.
+    pub snr_there: f32,
+    /// The SNR and RSSI the radio heard its answer at.
+    pub snr_back: f32,
+    pub rssi: i8,
 }
 
 /// What a node answered a request with, by the id the request went by.

@@ -4258,6 +4258,20 @@ impl Radios {
         mesh.meshcore_advert(flood).await.map_err(meshcore_failure)
     }
 
+    /// Has a MeshCore radio ask the nodes it hears straight who they are:
+    /// the tag their answers come with.
+    pub async fn discover(
+        &self,
+        id: RadioId,
+        repeaters: bool,
+        sensors: bool,
+    ) -> Result<u32, SettingsFailure> {
+        let mesh = self.meshcore(id)?;
+        mesh.meshcore_discover_nodes(repeaters, sensors)
+            .await
+            .map_err(meshcore_failure)
+    }
+
     /// A MeshCore radio's figures, asked for now.
     pub async fn meshcore_status(
         &self,

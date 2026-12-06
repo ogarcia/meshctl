@@ -1442,6 +1442,23 @@ pub struct Advert {
     pub flood: bool,
 }
 
+/// The nodes a MeshCore radio asks who they are, of those it hears
+/// straight: its repeaters, its sensors, or both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Discover {
+    pub repeaters: bool,
+    pub sensors: bool,
+}
+
+/// A discovery sent: its answers come on the event stream as `discovered`,
+/// with this tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Discovery {
+    pub tag: u32,
+}
+
 /// A place, in degrees.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

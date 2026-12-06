@@ -40,7 +40,7 @@ use protocol::{
     Stats, command,
 };
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher};
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -1198,6 +1198,9 @@ pub(crate) struct Session {
     remote_turn: Arc<tokio::sync::Mutex<()>>,
     /// The last prefix a command to a node's console went with.
     remote_tag: Arc<Mutex<u16>>,
+    /// The discoveries sent lately, by their tags, and when: answers to
+    /// others', heard as well, are not ours.
+    discoveries: Arc<Mutex<HashMap<u32, Instant>>>,
 }
 
 /// The commands to nodes' consoles waiting for their answers, by node and
@@ -1211,6 +1214,10 @@ type RemoteWait = tokio::sync::oneshot::Sender<String>;
 /// most: flooded far off, a while.
 const REMOTE_WAIT: Duration = Duration::from_secs(10);
 const REMOTE_WAIT_MOST: Duration = Duration::from_secs(45);
+
+/// How long answers to a discovery are taken, as a repeater takes them to
+/// its own: they come late, each at a random wait, on a slow radio long.
+const DISCOVERY_HEARD: Duration = Duration::from_secs(60);
 
 /// A prefix for a command to a node's console, which it says back before
 /// its answer: two characters of 36, taken in turn.
@@ -3124,6 +3131,44 @@ impl Mesh {
         session.client.done(command::send_advert(flood)).await
     }
 
+    /// Asks the repeaters, the sensors or both that the radio hears straight
+    /// who they are, zero hop: each that answers comes as an
+    /// [`Event::Discovered`] with the tag given back. A repeater answers
+    /// four of these every two minutes at most, and none if hidden or not
+    /// repeating. Firmware before 1.19 does not know it: `Unsupported`.
+    pub async fn meshcore_discover_nodes(
+        &self,
+        repeaters: bool,
+        sensors: bool,
+    ) -> Result<u32, AdminError> {
+        let session = self.meshcore_session()?;
+        let filter = u8::from(repeaters) << 2 | u8::from(sensors) << 4;
+        if filter == 0 {
+            return Err(AdminError::Refused("ILLEGAL_ARG".to_owned()));
+        }
+        // A tag none other has: random, as the firmware's own.
+        #[allow(clippy::cast_possible_truncation)]
+        let tag = std::collections::hash_map::RandomState::new().hash_one(now()) as u32;
+        {
+            let mut sent = session
+                .discoveries
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            sent.retain(|_, at| at.elapsed() < DISCOVERY_HEARD);
+            sent.insert(tag, Instant::now());
+        }
+        match session
+            .client
+            .done(command::discover_nodes(filter, tag))
+            .await
+        {
+            Err(AdminError::Refused(why)) if why == "UNSUPPORTED_CMD" => {
+                Err(AdminError::Unsupported)
+            }
+            done => done.map(|()| tag),
+        }
+    }
+
     /// Puts the channels in the first slots in the order given, every one
     /// the radio has by its slot now, and empties the slots left; only
     /// those that change are written. The slots are read from the radio
@@ -3421,6 +3466,7 @@ async fn session(
         remote: Arc::default(),
         remote_turn: Arc::default(),
         remote_tag: Arc::default(),
+        discoveries: Arc::default(),
     };
     let me_node = Node {
         last_heard: Some(now()),
@@ -3521,6 +3567,9 @@ async fn session(
                     there,
                     back,
                 }) => discovered(mesh, &session, prefix, &there, &back),
+                Some(Response::ControlData { snr, rssi, data }) => {
+                    node_answered(mesh, &session, snr, rssi, &data);
+                }
                 Some(Response::RxLog { snr, rssi, raw }) => {
                     heard_raw(mesh, &session, snr, rssi, &raw);
                 }
@@ -3924,6 +3973,39 @@ fn own_voltage(readings: &[answers::Reading]) -> Option<f32> {
             let volts = *v as f32;
             volts
         })
+}
+
+/// A control packet heard: told if it is a node's answer to a discovery of
+/// this radio's, sent lately. Those to others' come too, and are not ours.
+fn node_answered(mesh: &Mesh, session: &Session, snr_back: f32, rssi: i8, data: &[u8]) {
+    let Some(answer) = protocol::discovered(data) else {
+        return;
+    };
+    let ours = session
+        .discoveries
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&answer.tag)
+        .is_some_and(|at| at.elapsed() < DISCOVERY_HEARD);
+    if !ours {
+        return;
+    }
+    let num = num_of(&answer.key);
+    mesh.update(|state| {
+        // Not the radio itself, as a repeater leaves itself out of its own.
+        if state.local.as_ref().is_some_and(|me| me.num == num) {
+            return Vec::new();
+        }
+        vec![Event::Discovered(crate::mesh::Discovered {
+            tag: answer.tag,
+            num,
+            key: answer.key,
+            role: role_name(answer.kind),
+            snr_there: answer.snr,
+            snr_back,
+            rssi,
+        })]
+    });
 }
 
 /// The way to a node and back, as a path discovery found them: told as

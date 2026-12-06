@@ -110,6 +110,9 @@ pub mod command {
     const SEND_BINARY_REQ: u8 = 0x32;
     const SEND_TRACE_PATH: u8 = 0x24;
     const SEND_PATH_DISCOVERY_REQ: u8 = 0x34;
+    const SEND_CONTROL_DATA: u8 = 0x37;
+    /// A control packet asking nodes who they are, the whole key wanted.
+    const NODE_DISCOVER_REQ: u8 = 0x80;
     const RUN_CLI_COMMAND: u8 = 0x42;
     const SET_FLOOD_SCOPE_KEY: u8 = 0x36;
     const SET_TUNING_PARAMS: u8 = 0x15;
@@ -447,6 +450,20 @@ pub mod command {
     pub fn send_path_discovery(key: &[u8; 32]) -> Vec<u8> {
         let mut payload = vec![SEND_PATH_DISCOVERY_REQ, 0];
         payload.extend_from_slice(key);
+        payload
+    }
+
+    /// Asks the nodes the radio hears straight, of the kinds in `filter`
+    /// (bits by contact kind: a repeater's 1 << 2, a sensor's 1 << 4), who
+    /// they are: zero hop, repeated by none. Each answers, as it pleases,
+    /// pushed as `ControlData` with the tag given, its whole key, and the
+    /// SNR it heard this at. Answered `Ok`; firmware before 1.19 does not
+    /// know it.
+    pub fn discover_nodes(filter: u8, tag: u32) -> Vec<u8> {
+        let mut payload = vec![SEND_CONTROL_DATA, NODE_DISCOVER_REQ, filter];
+        payload.extend_from_slice(&tag.to_le_bytes());
+        // Since: any time, every node that would answer.
+        payload.extend_from_slice(&0u32.to_le_bytes());
         payload
     }
 
@@ -805,6 +822,13 @@ pub enum Response {
         there: (u8, Vec<u8>),
         back: (u8, Vec<u8>),
     },
+    /// Pushed: a control packet heard zero hop, as the answer of a node to a
+    /// discovery: the SNR and RSSI it was heard at, and what it carries.
+    ControlData {
+        snr: f32,
+        rssi: i8,
+        data: Vec<u8>,
+    },
     /// Pushed: a login was taken.
     LoggedIn(LoggedIn),
     /// Pushed: a login was refused, by the first six bytes of the node's key.
@@ -830,6 +854,7 @@ impl Response {
                 | Self::LoggedIn(_)
                 | Self::TraceData { .. }
                 | Self::PathDiscovery { .. }
+                | Self::ControlData { .. }
                 | Self::NotLoggedIn(_)
         ) || matches!(self, Self::Other(code) if *code >= 0x80)
     }
@@ -920,6 +945,12 @@ impl Response {
                 snr: snr(*data.first()?),
                 rssi: data.get(1)?.cast_signed(),
                 raw: data.get(2..).unwrap_or_default().to_vec(),
+            },
+            // Past the SNR and RSSI, the length of the path it came, none.
+            0x8e => Self::ControlData {
+                snr: snr(*data.first()?),
+                rssi: data.get(1)?.cast_signed(),
+                data: data.get(3..)?.to_vec(),
             },
             0x8c => Self::BinaryResponse {
                 tag: bytes_at(data, 1)?,
@@ -1119,6 +1150,34 @@ fn trace_data(data: &[u8]) -> Option<Response> {
         hashes,
         snrs,
         last_snr,
+    })
+}
+
+/// A node's answer to a discovery, as a control packet carries it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Discovered {
+    /// Its contact kind: a repeater's 2, a sensor's 4.
+    pub kind: u8,
+    /// The SNR it heard the discovery at.
+    pub snr: f32,
+    /// The discovery's tag, said back.
+    pub tag: u32,
+    pub key: [u8; 32],
+}
+
+/// The answer to a discovery a control packet carries, if it is one with a
+/// whole key: its kind in the low bits of the first byte, then the SNR it
+/// heard it at, the tag and the key.
+pub fn discovered(data: &[u8]) -> Option<Discovered> {
+    let (&first, rest) = data.split_first()?;
+    if first & 0xf0 != 0x90 {
+        return None;
+    }
+    Some(Discovered {
+        kind: first & 0x0f,
+        snr: snr(*rest.first()?),
+        tag: u32::from_le_bytes(bytes_at(rest, 1)?),
+        key: bytes_at(rest, 5)?,
     })
 }
 
@@ -1439,6 +1498,35 @@ mod tests {
         );
         assert!(Response::parse(&[0x88, 0, 0]).unwrap().is_push());
         assert!(!Response::parse(&[0x0a]).unwrap().is_push());
+    }
+
+    #[test]
+    fn a_discovery_goes_and_its_answers_read_back() {
+        assert_eq!(
+            command::discover_nodes(1 << 2 | 1 << 4, 0x0403_0201),
+            [0x37, 0x80, 0x14, 1, 2, 3, 4, 0, 0, 0, 0]
+        );
+        // A repeater heard at 6 dB and -90 dBm, which heard it at -2.5 dB.
+        let mut pushed = vec![0x8e, 24, 0xa6, 0, 0x92, 0xf6, 1, 2, 3, 4];
+        pushed.extend([7; 32]);
+        let Some(Response::ControlData { snr, rssi, data }) = Response::parse(&pushed) else {
+            panic!("control data");
+        };
+        assert_eq!((snr, rssi), (6.0, -90));
+        assert_eq!(
+            discovered(&data),
+            Some(Discovered {
+                kind: 2,
+                snr: -2.5,
+                tag: 0x0403_0201,
+                key: [7; 32],
+            })
+        );
+        // A discovery of another heard, and an answer with a key's prefix
+        // only: neither an answer to read.
+        assert_eq!(discovered(&[0x80, 0x04, 1, 2, 3, 4]), None);
+        assert_eq!(discovered(&data[..14]), None);
+        assert!(Response::parse(&[0x8e, 0, 0, 0]).unwrap().is_push());
     }
 
     #[test]

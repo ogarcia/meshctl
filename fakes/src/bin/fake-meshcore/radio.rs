@@ -246,6 +246,9 @@ pub struct Radio {
     /// How many nodes not known before have advertised, each with a key of
     /// its own.
     pub adverts: u16,
+    /// When its repeaters last answered a discovery, by its clock: four in
+    /// two minutes at most, as each repeater does, here for all of them.
+    pub discovered: Vec<u32>,
     /// Its model, as it says it.
     pub model: String,
     /// The firmware it says it runs.
@@ -569,6 +572,7 @@ impl Radio {
             queued: VecDeque::new(),
             client_version: 0,
             adverts: 0,
+            discovered: Vec::new(),
             model: "Heltec V4".into(),
             firmware: "v1.19.0-fake".into(),
             wifi: Some(Wifi::default()),

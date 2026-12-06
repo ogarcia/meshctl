@@ -189,6 +189,24 @@ pub enum ServerMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         command: Option<String>,
     },
+    /// A node a MeshCore radio hears straight answered a discovery it sent,
+    /// by its tag: who it is, which may be a node not yet heard of, known
+    /// by its key alone until it advertises; and how well each hears the
+    /// other.
+    Discovered {
+        radio: RadioId,
+        tag: u32,
+        node: u32,
+        /// Its public key, in base64.
+        public_key: String,
+        /// `REPEATER` or `SENSOR`.
+        role: String,
+        /// The SNR, in dB, it heard the discovery at.
+        snr_there: f32,
+        /// The SNR, in dB, and the RSSI, in dBm, its answer was heard at.
+        snr_back: f32,
+        rssi: i32,
+    },
     /// A login to a MeshCore node sent through a radio, and how long, in
     /// milliseconds from now, its answer is waited for: the login's request
     /// answers when it comes, or when that runs out.

@@ -12,10 +12,11 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
-    Advert, ChannelOrder, CommandReply, Contact, Error, ErrorCode, MeshcoreChannelChange,
-    MeshcoreChannelScope, MeshcoreChannels, MeshcoreRegions, MeshcoreSettings, MeshcoreStatus,
-    MeshcoreWifi, MeshcoreWifiChange, MeshcoreWifiPassword, NewCommand, NewNodeLogin, NodeLogin,
-    NodeRoute, RadioId, TelemetryAccess, TelemetryWatch, TelemetryWatchChange,
+    Advert, ChannelOrder, CommandReply, Contact, Discover, Discovery, Error, ErrorCode,
+    MeshcoreChannelChange, MeshcoreChannelScope, MeshcoreChannels, MeshcoreRegions,
+    MeshcoreSettings, MeshcoreStatus, MeshcoreWifi, MeshcoreWifiChange, MeshcoreWifiPassword,
+    NewCommand, NewNodeLogin, NodeLogin, NodeRoute, RadioId, TelemetryAccess, TelemetryWatch,
+    TelemetryWatchChange,
 };
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -35,6 +36,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(set_route))
         .routes(routes!(keep_contact))
         .routes(routes!(advert))
+        .routes(routes!(discover))
         .routes(routes!(regions))
         .routes(routes!(search_regions))
         .routes(routes!(node_login, log_in_node, forget_node_password))
@@ -784,6 +786,45 @@ async fn advert(
 ) -> Response {
     match state.radios.advert(radio, advert.flood).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Discover nodes
+///
+/// Has a MeshCore radio ask the nodes it hears straight, its repeaters, its
+/// sensors or both, who they are: zero hop, repeated by none. This goes on
+/// the air. Each that answers comes on the event stream as `discovered`,
+/// with the tag answered here, late and at random, up to a minute on: a
+/// repeater answers four of these every two minutes at most, and none if
+/// hidden or not repeating. A node not yet heard of is known by its key
+/// alone, until it advertises.
+#[utoipa::path(
+    post,
+    path = "/radios/{radio}/discover",
+    tag = "nodes",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    request_body = Discover,
+    responses(
+        (status = 200, description = "Sent", body = Discovery),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Neither repeaters nor sensors: `invalid_settings`; not a MeshCore radio, or its firmware is before 1.19: `unsupported_kind`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn discover(
+    State(state): State<AppState>,
+    Path(radio): Path<RadioId>,
+    Json(asked): Json<Discover>,
+) -> Response {
+    match state
+        .radios
+        .discover(radio, asked.repeaters, asked.sensors)
+        .await
+    {
+        Ok(tag) => Json(Discovery { tag }).into_response(),
         Err(failure) => refused(failure),
     }
 }

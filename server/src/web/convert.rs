@@ -191,6 +191,16 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
             at: i64::from(at),
             command,
         },
+        Change::Mesh(radio, mesh::Event::Discovered(found)) => ServerMessage::Discovered {
+            radio,
+            tag: found.tag,
+            node: found.num,
+            public_key: BASE64.encode(found.key),
+            role: found.role,
+            snr_there: found.snr_there,
+            snr_back: found.snr_back,
+            rssi: i32::from(found.rssi),
+        },
         Change::Mesh(radio, mesh::Event::Node(n)) => ServerMessage::Node {
             radio,
             node: node(&n),

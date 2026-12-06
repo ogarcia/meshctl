@@ -951,6 +951,61 @@ pub fn answer(
             meshctl_fakes::say!("advert, {}", if flood { "flooded" } else { "zero hop" });
             ok()
         }
+        // SEND_CONTROL_DATA: sent zero hop. A discovery, of the kinds its
+        // filter's bits say, is answered by each contact heard straight of
+        // those, that answers, and by a repeater heard straight that never
+        // advertised here, at random waits as the firmware's: each the SNR it
+        // heard it at, the tag and its whole key, pushed as heard. The
+        // repeaters four times in two minutes at most.
+        0x37 => {
+            let Some(&first) = data.first().filter(|first| *first & 0x80 != 0) else {
+                return error(6);
+            };
+            let (Some(&filter), Some(tag)) = (data.get(1), data.get(2..6)) else {
+                meshctl_fakes::say!("control data {first:#04x}, to nobody here");
+                return ok();
+            };
+            if first & 0xf0 != 0x80 {
+                return ok();
+            }
+            let at = radio.clock();
+            radio
+                .discovered
+                .retain(|then| at.saturating_sub(*then) < 120);
+            let repeaters = filter & 1 << 2 != 0 && radio.discovered.len() < 4;
+            if repeaters {
+                radio.discovered.push(at);
+            }
+            let wanted = |kind: u8| kind == 2 && repeaters || kind == 4 && filter & 1 << 4 != 0;
+            let mut answering: Vec<(u8, [u8; 32])> = radio
+                .contacts
+                .iter()
+                .filter(|c| c.hops() == Some(0) && c.ways.answers && wanted(c.kind))
+                .map(|c| (c.kind, c.key))
+                .collect();
+            if repeaters {
+                answering.push((2, crate::radio::seeded_key("never advertised")));
+            }
+            meshctl_fakes::say!("discovery of {filter:#04x}: {} answer", answering.len());
+            let tag = tag.to_vec();
+            for (kind, key) in answering {
+                let events = events.clone();
+                let tag = tag.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(500 + random(4_000))).await;
+                    // SNRs from -8 to 12 dB, in quarters; RSSI from -110.
+                    let snr = |spread: u64| {
+                        (i8::try_from(random(spread)).unwrap_or(0) - 32).cast_unsigned()
+                    };
+                    let rssi = (-110 + i8::try_from(random(50)).unwrap_or(0)).cast_unsigned();
+                    let mut push = vec![0x8e, snr(80), rssi, 0, 0x90 | kind, snr(80)];
+                    push.extend(&tag);
+                    push.extend(key);
+                    let _ = events.send(Event::Push(push));
+                });
+            }
+            ok()
+        }
         // ADD_UPDATE_CONTACT: added, or the one with its key updated.
         // GET_CONTACT_BY_KEY: one contact as it is now, or not found.
         0x1e => match key_in(data).and_then(|k| radio.contacts.iter().find(|c| c.key == k)) {
