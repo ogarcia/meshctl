@@ -35,6 +35,12 @@ const EVENT_BACKLOG: usize = 4096;
 /// How often what is kept for longer than it is kept is cleaned away.
 const CLEANING_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
+/// How often the copies scheduled are looked at, to make those due.
+const BACKUP_CHECK: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// How many copies made on their own are kept, unless said otherwise.
+const BACKUPS_KEPT: u32 = 7;
+
 const DAY: i64 = 24 * 3600;
 
 /// What changed, across every radio.
@@ -1365,6 +1371,7 @@ impl Radios {
         let ids: Vec<RadioId> = records.iter().map(|r| r.id).collect();
         radios.watches.load(&radios.store, &ids).await?;
         radios.keep_clean();
+        radios.keep_backups();
         crate::auto_replies::spawn(radios.clone());
         crate::notifications::spawn(radios.clone());
         crate::watches::spawn(radios.clone());
@@ -1388,6 +1395,171 @@ impl Radios {
                 }
             }
         });
+    }
+
+    /// Makes the copies scheduled as they fall due, of each radio while it
+    /// is connected: looked at every few minutes, until stopped.
+    fn keep_backups(&self) {
+        let radios = self.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(BACKUP_CHECK);
+            loop {
+                tokio::select! {
+                    _ = every.tick() => radios.scheduled_backups().await,
+                    () = radios.stopped() => return,
+                }
+            }
+        });
+    }
+
+    /// Makes a copy of each radio that has one due, as scheduled, and lets
+    /// go of the oldest of those past how many it keeps.
+    async fn scheduled_backups(&self) {
+        let schedules = match self.store.backup_schedules().await {
+            Ok(schedules) => schedules,
+            Err(err) => {
+                tracing::warn!(
+                    error = format_args!("{err:#}"),
+                    "cannot read the backup schedules"
+                );
+                return;
+            }
+        };
+        let now = crate::store::now();
+        for (id, every, keep) in schedules {
+            if self.link(id) != LinkState::Ready {
+                continue;
+            }
+            let Ok(folder) = self.backup_folder(id) else {
+                return;
+            };
+            let newest = crate::backups::kept(&folder)
+                .into_iter()
+                .filter(|k| k.scheduled)
+                .map(|k| k.made_at)
+                .max();
+            if newest.is_some_and(|at| now - at < every) {
+                continue;
+            }
+            match self.keep_backup(id, true).await {
+                Ok(kept) => {
+                    tracing::info!(radio = id, name = %kept.name, "scheduled backup kept");
+                    if let Err(err) = crate::backups::prune(&folder, keep) {
+                        tracing::warn!(radio = id, %err, "cannot let old backups go");
+                    }
+                }
+                Err(failure) => {
+                    tracing::warn!(radio = id, ?failure, "cannot make a scheduled backup");
+                }
+            }
+        }
+    }
+
+    /// Where a radio's copies are kept.
+    fn backup_folder(&self, id: RadioId) -> Result<std::path::PathBuf, SettingsFailure> {
+        self.store
+            .data()
+            .map(|data| crate::backups::folder(data, id))
+            .ok_or_else(|| SettingsFailure::Failed(anyhow::anyhow!("no data directory")))
+    }
+
+    /// The copies kept of a radio, and how often one is made on its own.
+    pub async fn backups(&self, id: RadioId) -> Result<meshctl_api::Backups, SettingsFailure> {
+        use meshctl_api::{BackupEvery, BackupSchedule};
+        self.kind_of(id)?;
+        let schedule = match self
+            .store
+            .backup_schedule(id)
+            .await
+            .map_err(SettingsFailure::Failed)?
+        {
+            None => BackupSchedule {
+                every: BackupEvery::Never,
+                keep: BACKUPS_KEPT,
+            },
+            Some((every, keep)) => BackupSchedule {
+                every: if every >= 7 * 86_400 {
+                    BackupEvery::Weekly
+                } else {
+                    BackupEvery::Daily
+                },
+                keep,
+            },
+        };
+        let folder = self.backup_folder(id)?;
+        Ok(meshctl_api::Backups {
+            schedule,
+            kept: crate::backups::kept(&folder),
+        })
+    }
+
+    /// Has a radio copied on its own so often, keeping so many.
+    pub async fn set_backup_schedule(
+        &self,
+        id: RadioId,
+        schedule: meshctl_api::BackupSchedule,
+    ) -> Result<(), SettingsFailure> {
+        use meshctl_api::BackupEvery;
+        self.kind_of(id)?;
+        if !(1..=100).contains(&schedule.keep) {
+            return Err(SettingsFailure::Invalid("keep".to_owned()));
+        }
+        let every = match schedule.every {
+            BackupEvery::Never => None,
+            BackupEvery::Daily => Some(86_400),
+            BackupEvery::Weekly => Some(7 * 86_400),
+        };
+        self.store
+            .set_backup_schedule(id, every.map(|every| (every, schedule.keep)))
+            .await
+            .map_err(SettingsFailure::Failed)?;
+        // Fewer kept from now on: those past them go now.
+        let folder = self.backup_folder(id)?;
+        crate::backups::prune(&folder, schedule.keep)
+            .map_err(|e| SettingsFailure::Failed(e.into()))?;
+        tracing::info!(radio = id, ?schedule, "backup schedule");
+        Ok(())
+    }
+
+    /// Makes a copy of a radio now and keeps it: made on its own, as
+    /// scheduled, or when asked.
+    pub async fn keep_backup(
+        &self,
+        id: RadioId,
+        scheduled: bool,
+    ) -> Result<meshctl_api::KeptBackup, SettingsFailure> {
+        let folder = self.backup_folder(id)?;
+        let (name, _, bytes) = self.backup(id).await?;
+        crate::backups::keep(&folder, &name, &bytes, scheduled)
+            .map_err(|e| SettingsFailure::Failed(e.into()))
+    }
+
+    /// A copy kept of a radio, by its name: its media type and its bytes.
+    pub fn kept_backup(
+        &self,
+        id: RadioId,
+        name: &str,
+    ) -> Result<(&'static str, Vec<u8>), SettingsFailure> {
+        self.kind_of(id)?;
+        let path = crate::backups::find(&self.backup_folder(id)?, name)
+            .ok_or(SettingsFailure::NoSuchRadio)?;
+        let bytes = std::fs::read(path).map_err(|e| SettingsFailure::Failed(e.into()))?;
+        let kind = if name.ends_with(".json") {
+            "application/json"
+        } else {
+            "application/octet-stream"
+        };
+        Ok((kind, bytes))
+    }
+
+    /// Removes a copy kept of a radio, by its name.
+    pub fn remove_backup(&self, id: RadioId, name: &str) -> Result<(), SettingsFailure> {
+        self.kind_of(id)?;
+        let path = crate::backups::find(&self.backup_folder(id)?, name)
+            .ok_or(SettingsFailure::NoSuchRadio)?;
+        std::fs::remove_file(path).map_err(|e| SettingsFailure::Failed(e.into()))?;
+        tracing::info!(radio = id, name, "backup removed");
+        Ok(())
     }
 
     /// How long what meshctl keeps is kept.
@@ -4669,6 +4841,13 @@ impl Radios {
     pub async fn remove(&self, id: RadioId) -> Result<bool> {
         if !self.store.remove_radio(id).await? {
             return Ok(false);
+        }
+        // Its copies with it: another radio may be given its id later.
+        if let Ok(folder) = self.backup_folder(id)
+            && folder.exists()
+            && let Err(err) = std::fs::remove_dir_all(&folder)
+        {
+            tracing::warn!(radio = id, %err, "cannot remove its backups");
         }
         self.lock().remove(&id);
         self.changed();

@@ -25,6 +25,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod auto_replies;
+mod backups;
 pub use auto_replies::Keeping;
 mod link_previews;
 pub use link_previews::Kept as KeptPreview;
@@ -332,6 +333,8 @@ fn kind_from(name: &str) -> Option<RadioKind> {
 #[derive(Clone)]
 pub struct Store {
     pool: SqlitePool,
+    /// The data directory it is in: none for one in memory.
+    data: Option<std::path::PathBuf>,
 }
 
 impl Store {
@@ -364,7 +367,9 @@ impl Store {
             .connect_with(options)
             .await
             .with_context(|| format!("cannot open the database in {}", data.display()))?;
-        Self::migrated(pool).await
+        let mut store = Self::migrated(pool).await?;
+        store.data = Some(data.to_owned());
+        Ok(store)
     }
 
     /// A database that lives only as long as the process, for the tests.
@@ -384,7 +389,13 @@ impl Store {
             .run(&pool)
             .await
             .context("cannot bring the database's schema up to date")?;
-        Ok(Self { pool })
+        Ok(Self { pool, data: None })
+    }
+
+    /// The data directory, where what is not in the database is kept: none
+    /// for a database in memory.
+    pub fn data(&self) -> Option<&Path> {
+        self.data.as_deref()
     }
 
     /// Closes the database, leaving only its file behind.

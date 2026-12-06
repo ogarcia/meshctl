@@ -10,8 +10,8 @@
 //! keys and passwords: whoever has one can be the radio.
 
 use meshctl_api::{
-    BackupIdentity, BackupPreview, ChannelDifference, FieldKind, MeshcoreSettings, RadioKind,
-    SettingDifference,
+    BackupIdentity, BackupPreview, ChannelDifference, FieldKind, KeptBackup, MeshcoreSettings,
+    RadioKind, SettingDifference,
 };
 use meshctl_core::mesh::Settings;
 use meshctl_core::meshcore::protocol::Contact;
@@ -20,6 +20,7 @@ use meshctl_proto::meshtastic::{self as pb, channel};
 use prost::Message;
 use prost_reflect::{DynamicMessage, ReflectMessage, Value};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 /// The version of meshctl's own copies, of a MeshCore radio's.
 const FORMAT: u32 = 1;
@@ -77,7 +78,7 @@ pub fn file_name(name: &str, kind: RadioKind, at: i64) -> String {
         .collect();
     let name = name.trim_matches('_');
     let stamp = jiff::Timestamp::from_second(at)
-        .map(|t| t.strftime("%Y%m%d-%H%M").to_string())
+        .map(|t| t.strftime("%Y%m%d-%H%M%S").to_string())
         .unwrap_or_default();
     let extension = match kind {
         RadioKind::Meshtastic => "cfg",
@@ -593,6 +594,132 @@ pub fn meshcore_preview(
     })
 }
 
+// ---- Kept copies ----
+
+/// Where those made on their own are kept, within a radio's folder.
+const SCHEDULED: &str = "scheduled";
+
+/// Where a radio's copies are kept: those made when asked, and in
+/// [`SCHEDULED`] those made on their own.
+pub fn folder(data: &Path, radio: meshctl_api::RadioId) -> PathBuf {
+    data.join("backups").join(radio.to_string())
+}
+
+/// Whether a name is one of a copy's, as meshctl names them: nothing that
+/// could reach out of its folder.
+fn named(name: &str) -> bool {
+    !name.starts_with('.')
+        && (name.ends_with(".cfg") || name.ends_with(".json"))
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// A copy kept, as its file says it.
+fn kept_one(path: &Path, scheduled: bool) -> Option<KeptBackup> {
+    let name = path.file_name()?.to_str()?;
+    if !named(name) {
+        return None;
+    }
+    let meta = std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)?;
+    let made_at = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some(KeptBackup {
+        name: name.to_owned(),
+        made_at: i64::try_from(made_at).unwrap_or(i64::MAX),
+        size: meta.len(),
+        scheduled,
+    })
+}
+
+/// Every copy kept in a radio's folder, the newest first.
+pub fn kept(folder: &Path) -> Vec<KeptBackup> {
+    let mut all = Vec::new();
+    for (dir, scheduled) in [(folder.to_owned(), false), (folder.join(SCHEDULED), true)] {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        all.extend(
+            entries
+                .filter_map(Result::ok)
+                .filter_map(|entry| kept_one(&entry.path(), scheduled)),
+        );
+    }
+    all.sort_by(|a, b| b.made_at.cmp(&a.made_at).then(b.name.cmp(&a.name)));
+    all
+}
+
+/// A copy kept in a radio's folder, by its name: where it is, if it is.
+pub fn find(folder: &Path, name: &str) -> Option<PathBuf> {
+    if !named(name) {
+        return None;
+    }
+    [folder.join(name), folder.join(SCHEDULED).join(name)]
+        .into_iter()
+        .find(|path| path.is_file())
+}
+
+/// Keeps a copy in a radio's folder, which only its owner may read, as it
+/// holds keys: under its name, or the next free after it.
+pub fn keep(
+    folder: &Path,
+    name: &str,
+    bytes: &[u8],
+    scheduled: bool,
+) -> std::io::Result<KeptBackup> {
+    use std::io::Write;
+    let dir = if scheduled {
+        folder.join(SCHEDULED)
+    } else {
+        folder.to_owned()
+    };
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir)?;
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    for n in 1..100 {
+        let candidate = if n == 1 {
+            name.to_owned()
+        } else {
+            format!("{stem}-{n}.{extension}")
+        };
+        let path = dir.join(&candidate);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = match options.open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        return kept_one(&path, scheduled).ok_or_else(|| std::io::Error::other("unreadable"));
+    }
+    Err(std::io::Error::other("no free name"))
+}
+
+/// Lets go of the oldest copies made on their own, past the `keep` newest.
+/// Returns how many went.
+pub fn prune(folder: &Path, keep: u32) -> std::io::Result<usize> {
+    let scheduled: Vec<KeptBackup> = kept(folder).into_iter().filter(|k| k.scheduled).collect();
+    let mut gone = 0;
+    for old in scheduled.iter().skip(keep as usize) {
+        std::fs::remove_file(folder.join(SCHEDULED).join(&old.name))?;
+        gone += 1;
+    }
+    Ok(gone)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -744,14 +871,45 @@ mod tests {
     }
 
     #[test]
+    fn copies_are_kept_found_and_let_go_only_if_scheduled() {
+        let folder = std::env::temp_dir().join(format!("meshctl-backups-{}", std::process::id()));
+        let asked = keep(&folder, "meshctl-Casa-1.cfg", b"one", false).unwrap();
+        assert!(!asked.scheduled);
+        // The same name again, the next free one.
+        let again = keep(&folder, "meshctl-Casa-1.cfg", b"two", false).unwrap();
+        assert_eq!(again.name, "meshctl-Casa-1-2.cfg");
+        for n in 0..4 {
+            keep(&folder, &format!("meshctl-Casa-s{n}.cfg"), b"s", true).unwrap();
+        }
+        assert_eq!(kept(&folder).len(), 6);
+        assert!(find(&folder, "meshctl-Casa-s0.cfg").is_some());
+        assert!(find(&folder, "../meshctl-Casa-1.cfg").is_none());
+        assert!(find(&folder, "meshctl.db").is_none());
+        assert_eq!(prune(&folder, 1).unwrap(), 3);
+        let left = kept(&folder);
+        assert_eq!(left.iter().filter(|k| k.scheduled).count(), 1);
+        assert_eq!(left.iter().filter(|k| !k.scheduled).count(), 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(folder.join("meshctl-Casa-1.cfg"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn a_file_is_named_after_the_node_and_the_time() {
         assert_eq!(
             file_name("Casa ñ/1", RadioKind::Meshtastic, 1_765_000_000),
-            "meshctl-Casa___1-20251206-0546.cfg"
+            "meshctl-Casa___1-20251206-054640.cfg"
         );
         assert_eq!(
             file_name("", RadioKind::Meshcore, 0),
-            "meshctl-19700101-0000.json"
+            "meshctl-19700101-000000.json"
         );
     }
 }

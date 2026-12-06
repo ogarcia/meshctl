@@ -3160,6 +3160,57 @@ pub struct BackupPreview {
     pub favorites: u32,
 }
 
+/// The copies meshctl keeps of a radio's own settings, in its data
+/// directory, and how often it makes one on its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Backups {
+    pub schedule: BackupSchedule,
+    /// The newest first.
+    pub kept: Vec<KeptBackup>,
+}
+
+/// How often meshctl makes a copy of a radio's own settings on its own,
+/// while the radio is connected, and how many of those it keeps: the
+/// oldest let go past them. Those made when asked are kept until removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct BackupSchedule {
+    pub every: BackupEvery,
+    /// 1 to 100.
+    #[cfg_attr(feature = "openapi", schema(example = 7))]
+    pub keep: u32,
+}
+
+/// How often a copy is made on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BackupEvery {
+    Never,
+    Daily,
+    Weekly,
+}
+
+/// A copy kept of a radio's own settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct KeptBackup {
+    /// Its file's name, which names it in the API.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "meshctl-Casa-20261206-125523.cfg")
+    )]
+    pub name: String,
+    /// When it was made, in seconds since 1970.
+    pub made_at: i64,
+    /// In bytes.
+    pub size: u64,
+    /// Made on its own, as scheduled, and let go as newer ones are; else
+    /// made when asked, and kept until removed.
+    pub scheduled: bool,
+}
+
 /// Whose node a radio is after a copy is put back: its identity, its
 /// private key, and on MeshCore the node number made from it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -10,7 +10,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use meshctl_api::{BackupPreview, Error, RadioId};
+use meshctl_api::{BackupPreview, BackupSchedule, Backups, Error, KeptBackup, RadioId};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use utoipa_axum::router::OpenApiRouter;
@@ -21,6 +21,11 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(backup))
         .routes(routes!(preview))
         .routes(routes!(restore))
+        .routes(routes!(kept, keep))
+        .routes(routes!(schedule))
+        .routes(routes!(kept_one, remove))
+        .routes(routes!(kept_preview))
+        .routes(routes!(kept_restore))
 }
 
 /// Back up a radio
@@ -138,6 +143,221 @@ async fn restore(
     Query(identity): Query<Identity>,
     bytes: Bytes,
 ) -> Response {
+    match state.radios.restore(radio, &bytes, identity.identity).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Backups kept
+///
+/// The copies meshctl keeps of the radio's own settings, in its data
+/// directory, the newest first, and how often it makes one on its own.
+/// Those made on their own are let go as newer ones are, past how many it
+/// keeps; those made when asked stay until removed. All go with the radio.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/backups",
+    tag = "settings",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    responses(
+        (status = 200, description = "The copies and the schedule", body = Backups),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+    )
+)]
+async fn kept(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Response {
+    match state.radios.backups(radio).await {
+        Ok(backups) => Json(backups).into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Keep a backup
+///
+/// Makes a copy of the radio's own settings now, as `GET
+/// /radios/{radio}/backup` does, and keeps it until removed. Only while the
+/// radio is connected.
+#[utoipa::path(
+    post,
+    path = "/radios/{radio}/backups",
+    tag = "settings",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    responses(
+        (status = 201, description = "Kept", body = KeptBackup),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 409, description = "The radio is not connected and in sync", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn keep(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Response {
+    match state.radios.keep_backup(radio, false).await {
+        Ok(kept) => (StatusCode::CREATED, Json(kept)).into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Schedule backups
+///
+/// How often meshctl makes a copy of the radio's own settings on its own,
+/// while it is connected, and how many of those it keeps: `never`, as
+/// every radio starts, `daily` or `weekly`, keeping 1 to 100. Those past
+/// them go at once.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/backups/schedule",
+    tag = "settings",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    request_body = BackupSchedule,
+    responses(
+        (status = 204, description = "Done"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 422, description = "Not 1 to 100 kept: `invalid_settings`", body = Error),
+    )
+)]
+async fn schedule(
+    State(state): State<AppState>,
+    Path(radio): Path<RadioId>,
+    Json(schedule): Json<BackupSchedule>,
+) -> Response {
+    match state.radios.set_backup_schedule(radio, schedule).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Backup kept
+///
+/// A copy kept of the radio's own settings, by its name, as made.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/backups/{name}",
+    tag = "settings",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("name" = String, Path, description = "The copy's name", example = "meshctl-Casa-20261206-125523.cfg"),
+    ),
+    responses(
+        (status = 200, description = "The copy, as an attachment", content_type = "application/octet-stream"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or no such copy of it", body = Error),
+    )
+)]
+async fn kept_one(
+    State(state): State<AppState>,
+    Path((radio, name)): Path<(RadioId, String)>,
+) -> Response {
+    match state.radios.kept_backup(radio, &name) {
+        Ok((kind, bytes)) => (
+            [
+                (header::CONTENT_TYPE, kind.to_owned()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{name}\""),
+                ),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Remove a backup
+///
+/// Removes a copy kept of the radio's own settings, by its name.
+#[utoipa::path(
+    delete,
+    path = "/radios/{radio}/backups/{name}",
+    tag = "settings",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("name" = String, Path, description = "The copy's name", example = "meshctl-Casa-20261206-125523.cfg"),
+    ),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or no such copy of it", body = Error),
+    )
+)]
+async fn remove(
+    State(state): State<AppState>,
+    Path((radio, name)): Path<(RadioId, String)>,
+) -> Response {
+    match state.radios.remove_backup(radio, &name) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Preview a restore of a backup kept
+///
+/// What putting a copy kept back on the radio would change, as `POST
+/// /radios/{radio}/backup/preview` says it of a file.
+#[utoipa::path(
+    post,
+    path = "/radios/{radio}/backups/{name}/preview",
+    tag = "settings",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("name" = String, Path, description = "The copy's name", example = "meshctl-Casa-20261206-125523.cfg"),
+    ),
+    responses(
+        (status = 200, description = "What it would change", body = BackupPreview),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or no such copy of it", body = Error),
+        (status = 409, description = "The radio is not connected and in sync", body = Error),
+        (status = 422, description = "A copy of another radio's kind: `invalid_backup`; or one holding settings no radio takes: `invalid_settings`", body = Error),
+    )
+)]
+async fn kept_preview(
+    State(state): State<AppState>,
+    Path((radio, name)): Path<(RadioId, String)>,
+) -> Response {
+    let bytes = match state.radios.kept_backup(radio, &name) {
+        Ok((_, bytes)) => bytes,
+        Err(failure) => return refused(failure),
+    };
+    match state.radios.backup_preview(radio, &bytes).await {
+        Ok(preview) => Json(preview).into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Restore a backup kept
+///
+/// Puts a copy kept back on the radio, as `POST
+/// /radios/{radio}/backup/restore` does a file.
+#[utoipa::path(
+    post,
+    path = "/radios/{radio}/backups/{name}/restore",
+    tag = "settings",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("name" = String, Path, description = "The copy's name", example = "meshctl-Casa-20261206-125523.cfg"),
+        Identity,
+    ),
+    responses(
+        (status = 204, description = "Put back; the radio is read again"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or no such copy of it", body = Error),
+        (status = 409, description = "The radio is not connected and in sync", body = Error),
+        (status = 422, description = "As for a file: `invalid_backup`, `invalid_settings` or `unsupported_kind`", body = Error),
+        (status = 502, description = "The radio would not take something: `radio_refused`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn kept_restore(
+    State(state): State<AppState>,
+    Path((radio, name)): Path<(RadioId, String)>,
+    Query(identity): Query<Identity>,
+) -> Response {
+    let bytes = match state.radios.kept_backup(radio, &name) {
+        Ok((_, bytes)) => bytes,
+        Err(failure) => return refused(failure),
+    };
     match state.radios.restore(radio, &bytes, identity.identity).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(failure) => refused(failure),
