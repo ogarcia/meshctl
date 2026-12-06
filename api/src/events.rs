@@ -184,6 +184,10 @@ pub enum ServerMessage {
         node: u32,
         text: String,
         at: i64,
+        /// The command it answers, when known, as with a command meshctl
+        /// sent: then an empty text is that it said nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
     },
     /// A login to a MeshCore node sent through a radio, and how long, in
     /// milliseconds from now, its answer is waited for: the login's request

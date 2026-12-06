@@ -1290,6 +1290,7 @@
   "console_title": "Consola",
   "console_hint": "Os comandos vão para a consola do nó, como na sua CLI: ver, clock, get name, neighbors…",
   "console_hint_own": "Os comandos vão para a consola do próprio rádio, como na sua CLI: ver, board, get name, set name…",
+  "console_no_reply": "(não respondeu nada)",
   "console_send": "Enviar",
   "console_risky": "“{command}” pode deixar o nó fora de serviço ou inacessível. Enviar?",
   "console_not_admin": "Só o seu administrador pode usar a consola: entre com a palavra-passe.",

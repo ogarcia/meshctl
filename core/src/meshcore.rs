@@ -2710,6 +2710,7 @@ impl Mesh {
                     from: me,
                     text: told,
                     at: now(),
+                    command: Some(command.to_owned()),
                 }]
             });
         }
@@ -2824,6 +2825,33 @@ impl Mesh {
             Err("the radio did not answer") => Err(AdminError::NoAnswer),
             Err(_) => Err(AdminError::NotConnected),
         }
+    }
+
+    /// Runs a command typed for the console of a node the radio logged in to
+    /// as its admin, as [`Self::meshcore_remote`], sent once: its answer,
+    /// none if it said nothing, told as an [`Event::Console`] with the
+    /// command it answers, an empty text for nothing.
+    pub async fn meshcore_typed(
+        &self,
+        num: u32,
+        command: &str,
+    ) -> Result<Option<String>, AdminError> {
+        let said = match self.meshcore_remote(num, command, false).await {
+            Ok(said) => Some(said),
+            Err(AdminError::NoAnswer) => None,
+            Err(error) => return Err(error),
+        };
+        let text = said.clone().unwrap_or_default();
+        let command = command.to_owned();
+        self.update(|_| {
+            vec![Event::Console {
+                from: num,
+                text,
+                at: now(),
+                command: Some(command),
+            }]
+        });
+        Ok(said)
     }
 
     /// Runs a command on the console of a node the radio logged in to as its
@@ -3599,6 +3627,7 @@ async fn drain(mesh: &Mesh, client: &Client, session: &Session) -> Result<(), &'
                         from,
                         text: message.text.clone(),
                         at: now(),
+                        command: None,
                     }]
                 });
             }

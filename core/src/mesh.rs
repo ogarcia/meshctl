@@ -239,6 +239,9 @@ pub enum Event {
         from: u32,
         text: String,
         at: u32,
+        /// The command it answers, when known: then an empty text is that
+        /// it said nothing.
+        command: Option<String>,
     },
     /// A request to a node given up on, as long as the radio expects its
     /// answer to take gone by with none: by its id, and the node asked.

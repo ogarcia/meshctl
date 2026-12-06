@@ -2245,6 +2245,18 @@ pub struct NewCommand {
     pub command: String,
 }
 
+/// What a node's console answered a command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CommandReply {
+    #[cfg_attr(feature = "openapi", schema(example = "ver"))]
+    pub command: String,
+    /// Its answer, none if it said nothing, as to a `reboot`, or it never
+    /// came.
+    #[cfg_attr(feature = "openapi", schema(example = "v1.10.0 (Build: 20-Nov-2026)"))]
+    pub reply: Option<String>,
+}
+
 /// A login to a MeshCore room, repeater or sensor.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

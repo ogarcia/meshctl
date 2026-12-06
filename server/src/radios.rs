@@ -2258,18 +2258,19 @@ impl Radios {
         }
     }
 
-    /// Sends a command to the console of a node, as its admin: logged in to
+    /// Runs a command on the console of a node, as its admin: logged in to
     /// first with the password kept, if the radio has not since it
-    /// connected. Its answer comes as a console event; nothing says it
-    /// arrived.
+    /// connected. Its answer, none if it said nothing, also told as a
+    /// console event with the command, as the radio's own console's is.
     pub async fn node_command(
         &self,
         id: RadioId,
         node: u32,
         command: &str,
-    ) -> Result<(), LoginFailure> {
+    ) -> Result<Option<String>, LoginFailure> {
         let command = command.trim();
-        if command.is_empty() || command.len() > meshctl_core::radio::MAX_TEXT_BYTES {
+        // Room left for the prefix it goes with.
+        if command.is_empty() || command.len() > meshctl_core::radio::MAX_TEXT_BYTES - 3 {
             return Err(LoginFailure::Invalid);
         }
         // The radio's own: its console, at once, with no login and nothing
@@ -2283,7 +2284,7 @@ impl Radios {
             return mesh
                 .meshcore_run(command)
                 .await
-                .map(|_| ())
+                .map(Some)
                 .map_err(|error| match error {
                     AdminError::NoAnswer | AdminError::NotConnected => LoginFailure::NotConnected,
                     AdminError::Unsupported => LoginFailure::Refused("UNSUPPORTED".to_owned()),
@@ -2310,7 +2311,7 @@ impl Radios {
         if held(self) != Some(NodeAccess::Admin) {
             return Err(LoginFailure::NotAdmin);
         }
-        mesh.meshcore_command(node, command)
+        mesh.meshcore_typed(node, command)
             .await
             .map_err(|error| match error {
                 AdminError::NoAnswer | AdminError::NotConnected => LoginFailure::NotConnected,

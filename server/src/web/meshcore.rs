@@ -12,10 +12,10 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
-    Advert, ChannelOrder, Contact, Error, ErrorCode, MeshcoreChannelChange, MeshcoreChannelScope,
-    MeshcoreChannels, MeshcoreRegions, MeshcoreSettings, MeshcoreStatus, MeshcoreWifi,
-    MeshcoreWifiChange, MeshcoreWifiPassword, NewCommand, NewNodeLogin, NodeLogin, NodeRoute,
-    RadioId, TelemetryAccess, TelemetryWatch, TelemetryWatchChange,
+    Advert, ChannelOrder, CommandReply, Contact, Error, ErrorCode, MeshcoreChannelChange,
+    MeshcoreChannelScope, MeshcoreChannels, MeshcoreRegions, MeshcoreSettings, MeshcoreStatus,
+    MeshcoreWifi, MeshcoreWifiChange, MeshcoreWifiPassword, NewCommand, NewNodeLogin, NodeLogin,
+    NodeRoute, RadioId, TelemetryAccess, TelemetryWatch, TelemetryWatchChange,
 };
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -136,13 +136,15 @@ async fn log_in_node(
 
 /// Send a command to a node's console
 ///
-/// Sends a command to the console of a MeshCore repeater, room or sensor,
+/// Runs a command on the console of a MeshCore repeater, room or sensor,
 /// over the air, as its firmware's CLI takes them: as its admin, logged in
 /// to first with the password kept if the radio has not since it
-/// connected. Its answer arrives on the event stream, as `console`; nothing
-/// says the command arrived, and a node answers only its admin. To the
-/// radio's own node, from firmware 14 on, it runs on its own console, with
-/// no login and nothing sent over the air.
+/// connected. Its answer, waited for (seconds, up to 45), comes back, and
+/// on the event stream too, as `console` with the command it answers; none
+/// if the node said nothing, as to a `reboot`, or it never came. Sent with
+/// a prefix the node says back (firmware 1.10 on), to tell its answer from
+/// any other. To the radio's own node, from firmware 14 on, it runs on its
+/// own console, with no login and nothing sent over the air.
 #[utoipa::path(
     post,
     path = "/radios/{radio}/nodes/{node}/console",
@@ -153,12 +155,12 @@ async fn log_in_node(
     ),
     request_body = NewCommand,
     responses(
-        (status = 202, description = "Handed to the radio"),
+        (status = 200, description = "Its answer", body = CommandReply),
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 403, description = "The radio is logged in to it as less than its admin: `not_admin`", body = Error),
         (status = 404, description = "There is no such radio, or it knows no such node that takes logins: `no_login`", body = Error),
         (status = 409, description = "The radio is not connected: `radio_not_connected`; or no longer has the node: `not_on_radio`", body = Error),
-        (status = 422, description = "Not a command: empty, or longer than 200 bytes: `bad_request`; or the node did not take the password kept: `wrong_password`", body = Error),
+        (status = 422, description = "Not a command: empty, or longer than 197 bytes: `bad_request`; or the node did not take the password kept: `wrong_password`", body = Error),
         (status = 504, description = "The node did not answer the login: `radio_did_not_answer`", body = Error),
     )
 )]
@@ -168,7 +170,11 @@ async fn node_command(
     Json(new): Json<NewCommand>,
 ) -> Response {
     match state.radios.node_command(radio, node, &new.command).await {
-        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Ok(reply) => Json(CommandReply {
+            command: new.command.trim().to_owned(),
+            reply,
+        })
+        .into_response(),
         Err(failure) => login_failed(failure),
     }
 }

@@ -4338,6 +4338,7 @@ fn ConsoleSection(
                 radio,
                 node: asking.num,
                 mine: true,
+                paired: false,
                 text: text.clone(),
                 at: i64::from(crate::app::now()),
             });
@@ -4396,6 +4397,13 @@ fn ConsoleSection(
                                 .map(|line| {
                                     // An answer without the "> " its firmware puts before
                                     // what it gets, which reads as one of the commands.
+                                    // Nothing said to a command known, said so.
+                                    if !line.mine && line.paired && line.text.is_empty() {
+                                        return view! {
+                                            <li class="dim">{t!(i18n, console_no_reply)}</li>
+                                        }
+                                        .into_any();
+                                    }
                                     let text = if line.mine {
                                         line.text
                                     } else {
@@ -4409,6 +4417,7 @@ fn ConsoleSection(
                                             {text}
                                         </li>
                                     }
+                                    .into_any()
                                 })
                                 .collect_view()
                                 .into_any()

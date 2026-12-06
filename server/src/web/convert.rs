@@ -176,11 +176,20 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
             level: notice.level,
             reply_id: notice.reply_id,
         },
-        Change::Mesh(radio, mesh::Event::Console { from, text, at }) => ServerMessage::Console {
+        Change::Mesh(
+            radio,
+            mesh::Event::Console {
+                from,
+                text,
+                at,
+                command,
+            },
+        ) => ServerMessage::Console {
             radio,
             node: from,
             text,
             at: i64::from(at),
+            command,
         },
         Change::Mesh(radio, mesh::Event::Node(n)) => ServerMessage::Node {
             radio,

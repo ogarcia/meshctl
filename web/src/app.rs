@@ -128,6 +128,10 @@ pub struct ConsoleLine {
     pub node: u32,
     /// A command sent, rather than an answer.
     pub mine: bool,
+    /// Of a command sent, whether its answer came, which goes after it; of
+    /// an answer, whether to a command known.
+    pub paired: bool,
+    /// An answer: empty, to a command known, for nothing said.
     pub text: String,
     /// In seconds since the epoch.
     pub at: i64,
@@ -1492,15 +1496,47 @@ impl Live {
                     node,
                     text,
                     at,
+                    command,
                 } => {
                     self.console.update(|lines| {
-                        lines.push(ConsoleLine {
+                        let answer = ConsoleLine {
                             radio,
                             node,
                             mine: false,
+                            paired: command.is_some(),
                             text,
                             at,
+                        };
+                        let Some(command) = command else {
+                            lines.push(answer);
+                            return;
+                        };
+                        // After the command it answers, the first sent and not
+                        // answered yet; one sent elsewhere, with it.
+                        let sent = lines.iter().position(|l| {
+                            l.mine
+                                && !l.paired
+                                && l.radio == radio
+                                && l.node == node
+                                && l.text == command
                         });
+                        match sent {
+                            Some(at) => {
+                                lines[at].paired = true;
+                                lines.insert(at + 1, answer);
+                            }
+                            None => {
+                                lines.push(ConsoleLine {
+                                    radio,
+                                    node,
+                                    mine: true,
+                                    paired: true,
+                                    text: command,
+                                    at,
+                                });
+                                lines.push(answer);
+                            }
+                        }
                     });
                     Ok(())
                 }
