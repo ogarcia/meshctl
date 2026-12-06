@@ -89,6 +89,7 @@
 
   <!-- One per release, the newest first, added as it is tagged. -->
   <releases>
+    <release version="0.18.0" date="2026-12-06" />
     <release version="0.17.2" date="2026-12-06" />
     <release version="0.17.1" date="2026-12-05" />
     <release version="0.17.0" date="2026-12-05" />
