@@ -857,7 +857,7 @@
   "node_export": "Export what is shown",
   "requests_title": "Requests history",
   "admin_title": "Administer",
-  "admin_needs_login": "First log in with its admin password, under «Access» on its page",
+  "admin_needs_login": "First log in with its admin password under «Access».",
   "admin_hint": "You are administering this node remotely, over the mesh: each read or change takes a few seconds.",
   "admin_not_admin": "This node does not take your radio's key as an admin key.",
   "admin_not_admin_hint": "Whoever has it has to add it to its admin keys, in its radio's security (it takes up to three). It is this one:",

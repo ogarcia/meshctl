@@ -857,7 +857,7 @@
   "node_export": "Exportar lo que se ve",
   "requests_title": "Historial de peticiones",
   "admin_title": "Administrar",
-  "admin_needs_login": "Primero entra con su contraseña de admin, en «Acceso» de su página",
+  "admin_needs_login": "Primero entra con su contraseña de administrador en «Acceso».",
   "admin_hint": "Estás administrando este nodo a distancia, por la malla: cada lectura o cambio tarda unos segundos.",
   "admin_not_admin": "Este nodo no acepta la clave de tu radio como clave de administración.",
   "admin_not_admin_hint": "Quien lo tenga ha de añadirla a sus claves de administración, en la seguridad de su radio (admite hasta tres). Es esta:",
