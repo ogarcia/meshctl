@@ -3,6 +3,107 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.18.0 (2026-12-06)
+
+MeshCore repeaters, rooms and sensors administered from the panel, every
+setting of a MeshCore radio of your own, and backups of both meshes.
+
+### MeshCore: administering a node
+
+- A repeater, a room or a sensor you are logged in to as its admin is
+  administered from its page, with the gear, as a Meshtastic node is: its
+  name and place, what it says of its owner and how often it advertises;
+  its radio; how it repeats (flood limits, loop detection); its passwords
+  and whether it lets read-only logins in; power saving and GPS. All of it
+  goes by its console, each answer matched to its command. A change to
+  its radio does not reboot it: the page says it takes a reboot.
+- Its actions: reboot, shut down, advertise (zero hop or to the whole
+  mesh), set its clock, discover its neighbours, clear its figures.
+- Its access list, edited: who gets in as what, added from the nodes your
+  radio knows, or removed. It moved from the node's page to its admin
+  menu, as only its admin is told it.
+- Its regions, as a tree: open or closed to what floods in, which one its
+  own adverts go in, and where it is. New, rename, move and remove, each
+  in a dialog. A tree too long for one answer is read by parts.
+- Its console, in its admin menu, each answer under the command it
+  answers.
+- The gear is off until you are logged in as its admin, and says why.
+- Only tested against the fake MeshCore radio: feedback from real
+  repeaters welcome.
+
+### MeshCore: your own radio
+
+- Every setting its console has, beside the companion protocol's: its
+  transmit delays, listen before talk, interference threshold, AGC reset,
+  boosted receive gain, GPS detail, its Bluetooth PIN and name where it
+  has Bluetooth, its battery reading's multiplier. Reboot, shut down and
+  factory reset among its actions. Its settings in four tabs, as on a
+  phone.
+- *Discover neighbours*, on its page, under *Advertise*: it asks the
+  repeaters, the sensors or both that it hears straight who they are,
+  zero hop, without going through the mesh. Each answers with how well
+  you hear each other, even one whose advert never arrived: that one
+  shows as unknown, by its id, and is added to the radio with one click,
+  straight, its name and place coming with its advert. A repeater answers
+  four times every two minutes at most, and never if hidden or not
+  repeating. Firmware 1.19 or later.
+- A companion's console: one that lets your radio, on firmware 1.19, runs
+  its commands, from its page; and a fourth switch in *What it may ask
+  for* lets a contact run commands on yours. Commands from contacts not
+  let in are ignored.
+- A node's page offers only what its firmware answers: a room its status
+  and telemetry, a sensor its telemetry and kept readings; whom it hears,
+  its regions and its owner are a repeater's alone. The words on what a
+  guest is told, and what a read-only login adds, are as the firmware has
+  them.
+
+### Backups
+
+- A radio, Meshtastic or MeshCore, backed up to a file and put back from
+  one, showing what would change first. Meshtastic's in the official
+  `.cfg` profile its apps and CLI read; MeshCore's in a JSON of its own,
+  with its private key when its firmware lets it out, its settings, its
+  channels and its favourite contacts.
+- Copies kept by meshctl too, by hand or on a schedule (daily or weekly,
+  off by default), the oldest pruned. They carry keys and Wi-Fi and MQTT
+  passwords: kept readable by meshctl alone, and gone with their radio.
+- Putting back a copy of another node's identity is a choice of its own.
+
+### Interface
+
+- The node list's search box says how many nodes the filter chosen shows,
+  on a phone too, where nothing said it.
+- A section of a node's page refused (as when not logged in as needed) is
+  asked once, not again and again.
+
+### API
+
+- Backups: `GET /radios/{radio}/backup`, `POST .../backup/preview` and
+  `.../backup/restore`; kept ones under `/radios/{radio}/backups`, with
+  `PUT .../backups/schedule`.
+- A MeshCore node's settings and actions go through the same
+  `/radios/{radio}/nodes/{node}/settings` and `.../actions` as a
+  Meshtastic node's; `POST .../console` answers with the reply to the
+  command.
+- `PUT` and `DELETE /radios/{radio}/nodes/{node}/access-list/{member}`;
+  `GET` and `PUT /radios/{radio}/nodes/{node}/regions`.
+- `POST /radios/{radio}/discover` sends a discovery; its answers come as
+  `discovered` events. `POST /radios/{radio}/nodes/{node}/keep` adds one
+  that answered and never advertised.
+- Asking a MeshCore node for what its firmware never answers is refused
+  with 422 `unsupported_kind`.
+
+### Fake radios
+
+- fake-meshcore keeps a node's settings, access list and regions as its
+  console changes them, answering with the prefix the firmware says back;
+  it lets its private key out and in, and has a Bluetooth PIN.
+- It answers discoveries: its contacts heard straight, and two repeaters
+  and a sensor that never advertised.
+- Its nodes answer as their firmware does: a room or a sensor no longer
+  answers what only a repeater does, and a read-only login is told a
+  node's sensors.
+
 ## 0.17.2 (2026-12-06)
 
 - The map opened from the small map of a route traced to a node, on its
