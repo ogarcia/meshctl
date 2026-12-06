@@ -265,7 +265,7 @@ fn NodePage(num: u32) -> impl IntoView {
                 }
             }}
             <Shortcuts />
-            {meshcore.then(|| view! { <Advert /> <ConsoleSection kind=ConsoleKind::Own /> })}
+            {meshcore.then(|| view! { <Advert /> <Discover /> <ConsoleSection kind=ConsoleKind::Own /> })}
             <Share />
         }
         .into_any()
@@ -1721,6 +1721,157 @@ fn Advert() -> impl IntoView {
                     Err(_) => view! { <span class="problem">{t!(i18n, error_failed)}</span> }.into_any(),
                 })}
             </div>
+        </Section>
+    }
+}
+
+/// How long a discovery is said to be listened to: its answers come at
+/// random waits, on most radios within a few seconds.
+const DISCOVERY_LISTENED: u32 = 30;
+
+/// The radio asks the repeaters, the sensors or both that it hears straight
+/// who they are, zero hop: each answers with how well it and the radio hear
+/// each other, known or not. It goes on the air.
+#[component]
+fn Discover() -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let failed = RwSignal::new(None::<Failure>);
+    // The latest discovery, if of this radio.
+    let ours = move || {
+        live.discovery
+            .get()
+            .filter(|d| Some(d.radio) == live.selected.get())
+    };
+    let listening =
+        move || ours().is_some_and(|d| live.now.get().saturating_sub(d.at) < DISCOVERY_LISTENED);
+    let send = move |repeaters: bool, sensors: bool| {
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        failed.set(None);
+        live.discovery.set(Some(crate::app::Discovery {
+            radio,
+            tag: None,
+            at: crate::app::now(),
+            found: Vec::new(),
+        }));
+        spawn_local(async move {
+            match daemon::discover(radio, repeaters, sensors).await {
+                Ok(tag) => live.discovery.update(|d| {
+                    if let Some(d) = d.as_mut().filter(|d| d.radio == radio && d.tag.is_none()) {
+                        d.tag = Some(tag);
+                        d.found.retain(|(of, _)| *of == tag);
+                    }
+                }),
+                Err(why) => {
+                    live.discovery.set(None);
+                    let _ = failed.try_set(Some(why));
+                }
+            }
+        });
+    };
+    let button = move |label: AnyView, repeaters: bool, sensors: bool| {
+        view! {
+            <button
+                type="button"
+                disabled=move || listening() || !connected(live)
+                on:click=move |_| send(repeaters, sensors)
+            >
+                {label}
+            </button>
+        }
+    };
+    let state = move || {
+        if let Some(why) = failed.get() {
+            let words = match why {
+                Failure::Rejected(meshctl_api::ErrorCode::UnsupportedKind) => {
+                    t_string!(i18n, mc_discover_unsupported).to_owned()
+                }
+                _ => t_string!(i18n, error_failed).to_owned(),
+            };
+            return Some(view! { <span class="problem">{words}</span> }.into_any());
+        }
+        let d = ours()?;
+        let words = if listening() {
+            t_string!(i18n, mc_discover_listening).to_owned()
+        } else if d.found.is_empty() {
+            t_string!(i18n, mc_discover_none).to_owned()
+        } else {
+            t_string!(i18n, mc_discover_found).replace("{n}", &d.found.len().to_string())
+        };
+        Some(view! { <span class="dim">{words}</span> }.into_any())
+    };
+    let list = move || {
+        let d = ours()?;
+        let mut found: Vec<crate::app::Found> = d
+            .found
+            .into_iter()
+            .filter(|(tag, _)| d.tag.is_none_or(|ours| ours == *tag))
+            .map(|(_, f)| f)
+            .collect();
+        if found.is_empty() {
+            return None;
+        }
+        found.sort_by(|a, b| b.snr_back.total_cmp(&a.snr_back));
+        let locale = i18n.get_locale();
+        let mut strangers = false;
+        let rows = found
+            .into_iter()
+            .map(|f| {
+                let num = f.node;
+                let known = live
+                    .nodes
+                    .with(|nodes| nodes.get(&num).is_some_and(|n| n.long_name.is_some()));
+                strangers |= !known;
+                let who = if known {
+                    view! {
+                        <button class="link" on:click=move |_| live.open_node(num)>
+                            {title(live, Peer::Node { node: num })}
+                        </button>
+                    }
+                    .into_any()
+                } else {
+                    view! {
+                        <span class="discovered-who">
+                            <span>{t!(i18n, mc_discover_unknown)}</span>
+                            <span class="mono dim" title=f.public_key.clone()>
+                                {format!("!{num:08x}")}
+                            </span>
+                        </span>
+                    }
+                    .into_any()
+                };
+                let heard = t_string!(i18n, mc_discover_heard)
+                    .replace("{there}", &format!("{:.1}", f.snr_there))
+                    .replace("{back}", &format!("{:.1}", f.snr_back))
+                    .replace("{rssi}", &f.rssi.to_string());
+                view! {
+                    <li>
+                        <div class="discovered-head">
+                            {who}
+                            <span class="dim">{crate::names::role_name(locale, &f.role)}</span>
+                        </div>
+                        <span class="snr">{heard}</span>
+                    </li>
+                }
+            })
+            .collect_view();
+        Some(view! {
+            <ul class="discovered">{rows}</ul>
+            {strangers.then(|| view! { <p class="hint dim">{t!(i18n, mc_discover_unknown_hint)}</p> })}
+        })
+    };
+    view! {
+        <Section title=t!(i18n, mc_discover).into_any() class="mc-discover">
+            <p class="hint dim">{t!(i18n, mc_discover_hint)}</p>
+            <div class="path-actions discover-actions">
+                {button(t!(i18n, mc_discover_repeaters).into_any(), true, false)}
+                {button(t!(i18n, mc_discover_sensors).into_any(), false, true)}
+                {button(t!(i18n, mc_discover_both).into_any(), true, true)}
+                {state}
+            </div>
+            {list}
         </Section>
     }
 }

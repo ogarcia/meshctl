@@ -1043,6 +1043,17 @@ pub async fn advert(radio: RadioId, flood: bool) -> Result<(), Failure> {
     answer(request.send().await).await.map(|_| ())
 }
 
+/// Has a MeshCore radio ask the nodes it hears straight who they are: the
+/// tag their answers come with on the event stream.
+pub async fn discover(radio: RadioId, repeaters: bool, sensors: bool) -> Result<u32, Failure> {
+    let request = with_token(Request::post(&url(&format!("/radios/{radio}/discover"))))
+        .json(&meshctl_api::Discover { repeaters, sensors })
+        .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    let sent: meshctl_api::Discovery = response.json().await.map_err(|_| Failure::Unreachable)?;
+    Ok(sent.tag)
+}
+
 /// What meshctl keeps, and how much room it takes.
 pub async fn kept() -> Result<meshctl_api::Storage, Failure> {
     get("/storage").await

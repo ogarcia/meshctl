@@ -121,6 +121,30 @@ impl Page {
     }
 }
 
+/// A discovery of the nodes a MeshCore radio hears straight: sent, its tag
+/// once the daemon says it, and those that answered, as they come.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Discovery {
+    pub radio: RadioId,
+    pub tag: Option<u32>,
+    /// When it was sent, in seconds since the epoch.
+    pub at: u32,
+    /// Every answer heard while it was sent, by the tag it came with: one
+    /// may come before the tag is known.
+    pub found: Vec<(u32, Found)>,
+}
+
+/// A node that answered a discovery.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub node: u32,
+    pub public_key: String,
+    pub role: String,
+    pub snr_there: f32,
+    pub snr_back: f32,
+    pub rssi: i32,
+}
+
 /// A line of a node's console: a command sent, or what it answered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConsoleLine {
@@ -342,6 +366,9 @@ pub struct Live {
     /// What was said with the consoles of nodes the radios are logged in to
     /// as their admin, since the page opened: each radio's, each node's.
     pub console: RwSignal<Vec<ConsoleLine>>,
+    /// The latest discovery of the nodes a radio hears straight, while the
+    /// page is open.
+    pub discovery: RwSignal<Option<Discovery>>,
     /// The lines of the log of the radio whose log is open, numbered as
     /// they came: none, while none is.
     pub radio_log: RwSignal<crate::radio_log::Feed>,
@@ -435,6 +462,7 @@ impl Live {
             now: RwSignal::new(now()),
             room: RwSignal::new(None),
             console: RwSignal::new(Vec::new()),
+            discovery: RwSignal::new(None),
             radio_log: RwSignal::new((None, Vec::new())),
         }
     }
@@ -1567,6 +1595,39 @@ impl Live {
                                 lines.push(answer);
                             }
                         }
+                    });
+                    Ok(())
+                }
+                ServerMessage::Discovered {
+                    radio,
+                    tag,
+                    node,
+                    public_key,
+                    role,
+                    snr_there,
+                    snr_back,
+                    rssi,
+                } => {
+                    self.discovery.update(|discovery| {
+                        let Some(d) = discovery
+                            .as_mut()
+                            .filter(|d| d.radio == radio && d.tag.is_none_or(|ours| ours == tag))
+                        else {
+                            return;
+                        };
+                        // A node answers once; heard again, the latest.
+                        d.found.retain(|(_, f)| f.node != node);
+                        d.found.push((
+                            tag,
+                            Found {
+                                node,
+                                public_key,
+                                role,
+                                snr_there,
+                                snr_back,
+                                rssi,
+                            },
+                        ));
                     });
                     Ok(())
                 }

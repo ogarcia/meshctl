@@ -1890,6 +1890,17 @@
          under them. */
       .advert-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .advert-actions > span { grid-column: 1 / -1; }
+      /* Discovering: the three kinds alike; who answered under them, the
+         best heard first, each its name and kind, and how well it and the
+         radio hear each other. */
+      .discover-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .discover-actions > span { grid-column: 1 / -1; }
+      .discovered { list-style: none; margin: 12px 0 0; padding: 0; }
+      .discovered li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--mc-border); }
+      .discovered-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+      .discovered-who { display: inline-flex; gap: 8px; align-items: baseline; }
+      .discovered .dim { font-size: 13px; }
+      .discovered .snr { margin-left: auto; font-size: 13px; color: var(--mc-muted); font-variant-numeric: tabular-nums; }
       /* The kinds a MeshCore radio adds by itself: in a row the whole width
          of the control, or two by two where the four do not fit, by the
          control's own width. */
