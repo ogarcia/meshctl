@@ -4626,11 +4626,18 @@ impl Radios {
     ) -> Result<(), SettingsFailure> {
         use meshctl_api::NodeAction as A;
         use meshctl_core::radio::NodeAction as N;
+        // A MeshCore node by its console, as its admin.
+        if let (Some(Protocol::Meshcore), Whose::Node(node)) = (self.protocol(id), whose) {
+            return self.meshcore_node_act(id, node, action).await;
+        }
         let action = match action {
             A::Reboot => N::Reboot,
             A::Shutdown => N::Shutdown,
             A::ForgetNodes => N::ForgetNodes,
             A::FactoryReset => N::FactoryReset,
+            A::Advert | A::AdvertZeroHop | A::SyncClock | A::DiscoverNeighbors | A::ClearStats => {
+                return Err(SettingsFailure::Unsupported);
+            }
         };
         // A MeshCore radio does its own, as its firmware lets it.
         if self.protocol(id) == Some(Protocol::Meshcore) {
@@ -4661,6 +4668,53 @@ impl Radios {
             }
         }
         tracing::info!(radio = id, ?whose, ?action, "node told to act");
+        Ok(())
+    }
+
+    /// Has a MeshCore node do something by its console, as its admin. A
+    /// reboot or shutting down answers nothing, as the firmware does; the
+    /// rest say they did, or why not, as a clock its own is ahead of. Its
+    /// factory settings and forgetting its nodes only its serial port does.
+    async fn meshcore_node_act(
+        &self,
+        id: RadioId,
+        node: u32,
+        action: meshctl_api::NodeAction,
+    ) -> Result<(), SettingsFailure> {
+        use meshctl_api::NodeAction as A;
+        let command = match action {
+            A::Reboot => "reboot",
+            A::Shutdown => "poweroff",
+            A::Advert => "advert",
+            A::AdvertZeroHop => "advert.zerohop",
+            A::SyncClock => "clock sync",
+            A::DiscoverNeighbors => "discover.neighbors",
+            A::ClearStats => "clear stats",
+            A::ForgetNodes | A::FactoryReset => return Err(SettingsFailure::Unsupported),
+        };
+        let mesh = self.meshcore_admin(id, node).await?;
+        if matches!(action, A::Reboot | A::Shutdown) {
+            mesh.meshcore_command(node, command)
+                .await
+                .map_err(node_admin_failure)?;
+        } else {
+            let reply = mesh
+                .meshcore_remote(node, command, false)
+                .await
+                .map_err(node_admin_failure)?;
+            let said = reply.trim().trim_start_matches('(').to_ascii_lowercase();
+            if !said.starts_with("ok") {
+                return Err(SettingsFailure::Refused(reply));
+            }
+        }
+        // What meshctl read of it may be so no longer.
+        if action == A::Reboot {
+            self.meshcore_said
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&(id, node));
+        }
+        tracing::info!(radio = id, node, ?action, "MeshCore node told to act");
         Ok(())
     }
 

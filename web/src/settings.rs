@@ -800,7 +800,10 @@ fn AdminMenu(
     if meshcore {
         return view! {
             <nav class="admin-menu">
-                <div class="group">{of(false)}</div>
+                <div class="group">
+                    {of(false)}
+                    {item(ACTIONS.to_owned(), named("actions"))}
+                </div>
             </nav>
         }
         .into_any();

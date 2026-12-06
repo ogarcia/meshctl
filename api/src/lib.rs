@@ -3336,6 +3336,21 @@ pub enum NodeAction {
     /// Take the factory's configuration again: names, LoRa, channels and
     /// admin keys among it; its Bluetooth pairings are kept.
     FactoryReset,
+    /// Of a MeshCore repeater, room or sensor: say who it is to the whole
+    /// mesh.
+    Advert,
+    /// Of a MeshCore repeater, room or sensor: say who it is to those that
+    /// hear it directly.
+    AdvertZeroHop,
+    /// Of a MeshCore repeater, room or sensor: set its clock to the radio's,
+    /// if behind it; never back.
+    SyncClock,
+    /// Of a MeshCore repeater: ask the repeaters that hear it to say so,
+    /// which its neighbours then show.
+    DiscoverNeighbors,
+    /// Of a MeshCore repeater, room or sensor: set its counters back to
+    /// zero.
+    ClearStats,
 }
 
 /// An action for a node to do.

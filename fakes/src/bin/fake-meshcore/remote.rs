@@ -103,6 +103,8 @@ fn said(node: &mut Contact, neighbours: &str, clock: u32, command: &str) -> Opti
         "advert.zerohop" => "OK - zerohop advert sent".to_owned(),
         "advert" => "OK - Advert sent".to_owned(),
         "clear" if rest == "stats" => "(OK - stats reset)".to_owned(),
+        // A repeater's alone.
+        "discover.neighbors" if node.kind == 2 => "OK - Discover sent".to_owned(),
         "password" if !rest.is_empty() => {
             if rest == node.ways.guest_password || rest == node.ways.read_only_password {
                 "Error, must differ from guest and ro passwords".to_owned()

@@ -270,6 +270,13 @@ async fn change_section(
 /// Has another node reboot, shut down, forget the nodes it knows but its
 /// favourites, or take its factory configuration again, over the mesh as
 /// its admin. The last leaves it with no admin keys, and so out of reach.
+///
+/// A MeshCore repeater, room or sensor, logged in to as its admin, by its
+/// console: it reboots or shuts down, answering nothing, or says who it is
+/// (`advert`, `advert_zero_hop`), sets its clock to the radio's if behind
+/// (`sync_clock`), asks the repeaters that hear it to say so
+/// (`discover_neighbors`, a repeater's alone) or sets its counters back to
+/// zero (`clear_stats`); nothing else (`unsupported_kind`).
 #[utoipa::path(
     post,
     path = "/radios/{radio}/nodes/{node}/actions",
@@ -286,6 +293,7 @@ async fn change_section(
         (status = 404, description = "There is no such radio, or node: `invalid_node`", body = Error),
         (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
         (status = 502, description = "The node, or the radio, would not: `radio_refused`", body = Error),
+        (status = 422, description = "Not something this node does: `unsupported_kind`", body = Error),
         (status = 504, description = "The node did not answer: `radio_did_not_answer`", body = Error),
     )
 )]

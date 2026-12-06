@@ -4,7 +4,10 @@
 //! What a node can be told to do, as its admin: the radio
 //! itself, or a node administered over the mesh. Reboot, shut down, forget
 //! the nodes it knows, or go back to its factory settings; each asked
-//! first, the last more firmly, and said once the node took it.
+//! first, the last more firmly, and said once the node took it. A MeshCore
+//! repeater, room or sensor, by its console: reboot, shut down, advertise
+//! itself, take the radio's clock, look for its neighbours, clear its
+//! counters.
 
 use crate::app::Live;
 use crate::daemon::{self, Failure};
@@ -24,6 +27,18 @@ pub fn ActionsPanel(
     let i18n = use_i18n();
     let live = expect_context::<Live>();
     let node = crate::settings::node_of();
+    // A MeshCore node's, by its console; looking for neighbours, a
+    // repeater's alone.
+    let console = crate::settings::meshcore_node();
+    let repeater = node.is_some_and(|num| {
+        untrack(|| {
+            live.nodes.with(|nodes| {
+                nodes
+                    .get(&num)
+                    .is_some_and(|n| n.role.as_deref() == Some("REPEATER"))
+            })
+        })
+    });
     // The one on its way, and how the last went.
     let sending = RwSignal::new(None::<NodeAction>);
     let outcome = RwSignal::new(None::<Result<NodeAction, Failure>>);
@@ -57,7 +72,8 @@ pub fn ActionsPanel(
         // In the language shown, as it changes.
         let what = move || words(i18n, node, meshcore, action).0;
         let hint = move || words(i18n, node, meshcore, action).1;
-        let danger = action == NodeAction::FactoryReset;
+        let danger =
+            matches!(action, NodeAction::FactoryReset) || console && action == NodeAction::Shutdown;
         view! {
             <div class="pref-row">
                 <div class="pref-what">
@@ -82,8 +98,15 @@ pub fn ActionsPanel(
         <div class="preferences node-actions">
             {row(NodeAction::Reboot)}
             {row(NodeAction::Shutdown)}
-            {(!meshcore).then(|| row(NodeAction::ForgetNodes))}
-            {row(NodeAction::FactoryReset)}
+            {console.then(|| view! {
+                {row(NodeAction::Advert)}
+                {row(NodeAction::AdvertZeroHop)}
+                {row(NodeAction::SyncClock)}
+                {repeater.then(|| row(NodeAction::DiscoverNeighbors))}
+                {row(NodeAction::ClearStats)}
+            })}
+            {(!meshcore && !console).then(|| row(NodeAction::ForgetNodes))}
+            {(!console).then(|| row(NodeAction::FactoryReset))}
         </div>
         <p class="dim admin-waiting" class:gone=move || sending.get().is_none()>
             <span class="spinner" aria-hidden="true"></span>
@@ -102,6 +125,13 @@ pub fn ActionsPanel(
                     // A MeshCore radio answers none of them.
                     Ok(_) if meshcore => {
                         view! { <p class="note">{t!(i18n, mc_action_done)}</p> }.into_any()
+                    }
+                    // A MeshCore node's reboot and shutting down neither.
+                    Ok(NodeAction::Reboot | NodeAction::Shutdown) if console => {
+                        view! { <p class="note">{t!(i18n, mc_node_action_sent)}</p> }.into_any()
+                    }
+                    Ok(_) if console => {
+                        view! { <p class="note">{t!(i18n, mc_node_action_done)}</p> }.into_any()
                     }
                     Ok(_) => view! { <p class="note">{t!(i18n, action_done)}</p> }.into_any(),
                     Err(failure) => view! {
@@ -146,6 +176,26 @@ fn words(
         NodeAction::FactoryReset => (
             t_string!(i18n, action_factory),
             t_string!(i18n, action_factory_hint),
+        ),
+        NodeAction::Advert => (
+            t_string!(i18n, action_advert),
+            t_string!(i18n, action_advert_hint),
+        ),
+        NodeAction::AdvertZeroHop => (
+            t_string!(i18n, action_advert_zero_hop),
+            t_string!(i18n, action_advert_zero_hop_hint),
+        ),
+        NodeAction::SyncClock => (
+            t_string!(i18n, action_sync_clock),
+            t_string!(i18n, action_sync_clock_hint),
+        ),
+        NodeAction::DiscoverNeighbors => (
+            t_string!(i18n, action_discover),
+            t_string!(i18n, action_discover_hint),
+        ),
+        NodeAction::ClearStats => (
+            t_string!(i18n, action_clear_stats),
+            t_string!(i18n, action_clear_stats_hint),
         ),
     }
 }
