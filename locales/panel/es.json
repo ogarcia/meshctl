@@ -1258,7 +1258,7 @@
   "mc_discover_found": "Respuestas: {n}.",
   "mc_discover_unsupported": "Su firmware no lo admite: hace falta la 1.19 o posterior.",
   "mc_discover_unknown": "Desconocido",
-  "mc_discover_unknown_hint": "Los desconocidos aún no se han anunciado: su nombre aparecerá cuando llegue su anuncio.",
+  "mc_discover_unknown_hint": "Los desconocidos aún no se han anunciado. Puedes añadirlos ya a la radio, con su id por nombre: su nombre y su posición llegarán con su anuncio.",
   "mc_discover_heard": "Te oye a {there} dB · Lo oyes a {back} dB ({rssi} dBm)",
   "mc_scope": "Región por defecto",
   "mc_scope_hint": "Lo que inunda solo lo reenvían los repetidores de esa región, como #galicia. Vacía, llega a toda la malla.",

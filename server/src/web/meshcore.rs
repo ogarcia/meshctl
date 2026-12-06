@@ -723,6 +723,9 @@ async fn set_route(
 /// which it was heard of: one that advertised and the radio did not add
 /// (contacts added by hand, not of a kind it adds, too far, or its list
 /// full), or one it was had forget. Its key, kind and name, no path known.
+/// Or one that answered a discovery and was never heard advertising: its
+/// key and kind as it answered, straight, its id for a name until it
+/// advertises, as its advert then names it and says where it is.
 #[utoipa::path(
     post,
     path = "/radios/{radio}/nodes/{node}/keep",

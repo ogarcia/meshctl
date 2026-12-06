@@ -1896,11 +1896,15 @@
       .discover-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .discover-actions > span { grid-column: 1 / -1; }
       .discovered { list-style: none; margin: 12px 0 0; padding: 0; }
-      .discovered li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--mc-border); }
+      .discovered li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: center; min-height: 40px; padding: 6px 0; border-top: 1px solid var(--mc-border); }
+      .discovered li > :not(.discovered-actions) { grid-column: 1; }
+      .discovered-actions { grid-column: 2; grid-row: 1 / span 3; display: flex; }
+      .discovered-actions .icon-button.keep { color: var(--mc-primary); }
       .discovered-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
       .discovered-who { display: inline-flex; gap: 8px; align-items: baseline; }
       .discovered .dim { font-size: 13px; }
-      .discovered .snr { margin-left: auto; font-size: 13px; color: var(--mc-muted); font-variant-numeric: tabular-nums; }
+      .discovered .problem { font-size: 13px; color: var(--mc-danger); }
+      .discovered .snr { font-size: 13px; color: var(--mc-muted); font-variant-numeric: tabular-nums; }
       /* The kinds a MeshCore radio adds by itself: in a row the whole width
          of the control, or two by two where the four do not fit, by the
          control's own width. */

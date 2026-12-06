@@ -1201,7 +1201,13 @@ pub(crate) struct Session {
     /// The discoveries sent lately, by their tags, and when: answers to
     /// others', heard as well, are not ours.
     discoveries: Arc<Mutex<HashMap<u32, Instant>>>,
+    /// Those that answered a discovery, by node number: their whole key and
+    /// their kind, to be added though never heard advertising.
+    found: Arc<Mutex<HashMap<u32, Found>>>,
 }
+
+/// A node that answered a discovery: its whole key and its kind.
+type Found = ([u8; 32], u8);
 
 /// The commands to nodes' consoles waiting for their answers, by node and
 /// prefix.
@@ -2214,8 +2220,19 @@ impl Mesh {
             lon: 0,
             last_modified: at,
         };
+        self.meshcore_put_contact(&session, contact).await
+    }
+
+    /// Has the radio keep a contact as given, updated if it was one already,
+    /// and tells it: what was known of it before, where it is above all,
+    /// stays. Its node number.
+    async fn meshcore_put_contact(
+        &self,
+        session: &Session,
+        contact: Contact,
+    ) -> Result<u32, AdminError> {
         session.client.done(command::add_contact(&contact)).await?;
-        remember_keys(&session, std::slice::from_ref(&contact));
+        remember_keys(session, std::slice::from_ref(&contact));
         let node = node_from(&contact);
         let num = node.num;
         self.update(|state| {
@@ -2236,28 +2253,61 @@ impl Mesh {
 
     /// Has the radio keep a node it does not, which it was heard of: one
     /// that advertised and it did not add, or that it was had forget. As
-    /// a link adds one: its key, kind and name, no path known.
+    /// a link adds one: its key, kind and name, no path known. Or one that
+    /// answered a discovery and was never heard advertising: see
+    /// [`Self::meshcore_keep_found`].
     pub async fn meshcore_keep(&self, num: u32) -> Result<(), AdminError> {
         let session = self.meshcore_session()?;
         if self.read(|state| state.local.as_ref().map(|l| l.num)) == Some(num) {
             return Err(AdminError::OwnNode);
         }
-        let (kind, name, known) = self
-            .read(|state| {
-                let user = state.nodes.get(&num)?.user.as_ref()?;
-                Some((
-                    kind_of(&user.role),
-                    user.long_name.clone(),
-                    <[u8; 32]>::try_from(user.public_key.as_slice()).ok(),
-                ))
-            })
-            .ok_or(AdminError::UnknownNode)?;
+        let heard = self.read(|state| {
+            let user = state.nodes.get(&num)?.user.as_ref()?;
+            Some((
+                kind_of(&user.role),
+                user.long_name.clone(),
+                <[u8; 32]>::try_from(user.public_key.as_slice()).ok(),
+            ))
+        });
+        let Some((kind, name, known)) = heard else {
+            return self.meshcore_keep_found(&session, num).await;
+        };
         // The session's, as heard; or, had forget, the one kept of it.
         let key = match self.meshcore_key(&session, num) {
             Ok(key) => key,
             Err(_) => known.ok_or(AdminError::UnknownNode)?,
         };
         self.meshcore_add_contact(key, kind, &name)
+            .await
+            .map(|_| ())
+    }
+
+    /// Has the radio keep a node that answered a discovery and was never
+    /// heard advertising: by its whole key and kind, as it answered, and
+    /// its id for a name until it advertises, as the firmware then puts in
+    /// its name and place; straight, as it was heard. Its advert said to be
+    /// of none of its time, not to be taken for a replay of a later one.
+    async fn meshcore_keep_found(&self, session: &Session, num: u32) -> Result<(), AdminError> {
+        let (key, kind) = session
+            .found
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&num)
+            .copied()
+            .ok_or(AdminError::UnknownNode)?;
+        let contact = Contact {
+            public_key: key,
+            kind,
+            flags: 0,
+            path_len: 0,
+            path: Vec::new(),
+            name: format!("!{num:08x}"),
+            last_advert: 0,
+            lat: 0,
+            lon: 0,
+            last_modified: now(),
+        };
+        self.meshcore_put_contact(session, contact)
             .await
             .map(|_| ())
     }
@@ -3467,6 +3517,7 @@ async fn session(
         remote_turn: Arc::default(),
         remote_tag: Arc::default(),
         discoveries: Arc::default(),
+        found: Arc::default(),
     };
     let me_node = Node {
         last_heard: Some(now()),
@@ -3991,6 +4042,11 @@ fn node_answered(mesh: &Mesh, session: &Session, snr_back: f32, rssi: i8, data: 
         return;
     }
     let num = num_of(&answer.key);
+    session
+        .found
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(num, (answer.key, answer.kind));
     mesh.update(|state| {
         // Not the radio itself, as a repeater leaves itself out of its own.
         if state.local.as_ref().is_some_and(|me| me.num == num) {

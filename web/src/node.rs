@@ -1737,6 +1737,27 @@ fn Discover() -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
     let failed = RwSignal::new(None::<Failure>);
+    // Those being added to the radio, and those that could not be.
+    let adding = RwSignal::new(std::collections::BTreeSet::<u32>::new());
+    let not_added = RwSignal::new(std::collections::BTreeSet::<u32>::new());
+    let add = move |num: u32| {
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        adding.update(|a| {
+            a.insert(num);
+        });
+        not_added.update(|n| {
+            n.remove(&num);
+        });
+        spawn_local(async move {
+            let done = daemon::keep_contact(radio, num).await;
+            let _ = adding.try_update(|a| a.remove(&num));
+            if done.is_err() {
+                let _ = not_added.try_update(|n| n.insert(num));
+            }
+        });
+    };
     // The latest discovery, if of this radio.
     let ours = move || {
         live.discovery
@@ -1820,11 +1841,13 @@ fn Discover() -> impl IntoView {
             .into_iter()
             .map(|f| {
                 let num = f.node;
-                let known = live
+                let id = format!("!{num:08x}");
+                // Known by name; or added, by its id until it advertises.
+                let name = live
                     .nodes
-                    .with(|nodes| nodes.get(&num).is_some_and(|n| n.long_name.is_some()));
-                strangers |= !known;
-                let who = if known {
+                    .with(|nodes| nodes.get(&num).and_then(|n| n.long_name.clone()));
+                strangers |= name.as_ref().is_none_or(|name| *name == id);
+                let who = if name.is_some() {
                     view! {
                         <button class="link" on:click=move |_| live.open_node(num)>
                             {title(live, Peer::Node { node: num })}
@@ -1836,11 +1859,31 @@ fn Discover() -> impl IntoView {
                         <span class="discovered-who">
                             <span>{t!(i18n, mc_discover_unknown)}</span>
                             <span class="mono dim" title=f.public_key.clone()>
-                                {format!("!{num:08x}")}
+                                {id}
                             </span>
                         </span>
                     }
                     .into_any()
+                };
+                // One not yet heard of is added straight, by its key.
+                let keep = name.is_none().then(|| {
+                    let label = move || t_string!(i18n, node_keep);
+                    view! {
+                        <button
+                            type="button"
+                            class="icon-button keep"
+                            disabled=move || adding.with(|a| a.contains(&num)) || !connected(live)
+                            title=label
+                            aria-label=label
+                            on:click=move |_| add(num)
+                            inner_html=crate::links::ANTENNA_PLUS
+                        ></button>
+                    }
+                });
+                let refused = move || {
+                    not_added.with(|n| n.contains(&num)).then(|| {
+                        view! { <span class="problem">{t!(i18n, error_failed)}</span> }
+                    })
                 };
                 let heard = t_string!(i18n, mc_discover_heard)
                     .replace("{there}", &format!("{:.1}", f.snr_there))
@@ -1853,6 +1896,8 @@ fn Discover() -> impl IntoView {
                             <span class="dim">{crate::names::role_name(locale, &f.role)}</span>
                         </div>
                         <span class="snr">{heard}</span>
+                        {refused}
+                        <div class="discovered-actions">{keep}</div>
                     </li>
                 }
             })
