@@ -65,9 +65,10 @@ pub fn answer(
                     .unwrap_or_default()
             );
             // A command for a node's console: answered to its admin only, as
-            // the firmware does, and acknowledged never.
-            if data.first() == Some(&1) {
-                return console(&mut radio, data, events);
+            // the firmware does, and acknowledged never; of a companion's
+            // kind, to a companion that lets the radio.
+            if let Some(kind @ (1 | 3)) = data.first() {
+                return console(&mut radio, data, events, *kind == 3);
             }
             // Kept with whoever it is to, for them to react to.
             if let (Some(at), Some(prefix), Some(text)) =

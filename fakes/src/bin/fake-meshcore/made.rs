@@ -63,7 +63,8 @@ pub struct Given {
     /// firmware 1.19 has; none if empty.
     pub read_only_password: Option<String>,
     /// What a companion tells the radio of its telemetry, asked: `base`,
-    /// `location`, `environment`, a comma between; none, by default.
+    /// `location`, `environment`, a comma between; none, by default. And
+    /// `console`: it runs the radio's commands on its console.
     pub shares_telemetry: Option<String>,
     /// A room that says nothing to a wrong password.
     pub strict: Option<bool>,
@@ -173,7 +174,7 @@ pub fn schema() -> Value {
         helped(field("admin_password", "Admin's password", "string", json!("")), "A repeater's, a room's or a sensor's"),
         helped(field("guest_password", "Guests' password", "string", json!("")), "Empty, none"),
         helped(field("read_only_password", "Read-only password", "string", json!("")), "A repeater's or a sensor's, to read, as firmware 1.19 has; empty, none"),
-        helped(field("shares_telemetry", "Telemetry it tells", "string", json!("")), "A companion's, asked: base, location, environment, a comma between; empty, none"),
+        helped(field("shares_telemetry", "Telemetry it tells", "string", json!("")), "A companion's, asked: base, location, environment, a comma between; empty, none. console: it runs the radio's commands on its console (firmware 1.19)"),
         bulk(field("strict", "A room that says nothing to a wrong password", "boolean", json!(false))),
         bulk(field("missing", "Listed but not found to log in to", "boolean", json!(false))),
         repeated(helped(field("route", "Discovered route", "string", json!([])), "What a path discovery finds: repeater keys in order; none, another repeater and Hércules Tower")),
@@ -366,7 +367,12 @@ fn shown(contact: &Contact) -> Value {
 }
 
 /// The telemetry a companion tells, by name, as the firmware's bits.
-const SHARED: [(&str, u8); 3] = [("base", 0x01), ("location", 0x02), ("environment", 0x04)];
+const SHARED: [(&str, u8); 4] = [
+    ("base", 0x01),
+    ("location", 0x02),
+    ("environment", 0x04),
+    ("console", 0x08),
+];
 
 /// What a companion tells, as given: its names, a comma between.
 fn shares_of(given: &str) -> Result<u8, String> {
@@ -379,7 +385,9 @@ fn shares_of(given: &str) -> Result<u8, String> {
                 .iter()
                 .find(|(known, _)| *known == name)
                 .map(|(_, bit)| bits | bit)
-                .ok_or_else(|| format!("shares_telemetry: {name}: base, location or environment"))
+                .ok_or_else(|| {
+                    format!("shares_telemetry: {name}: base, location, environment or console")
+                })
         })
 }
 

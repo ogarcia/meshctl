@@ -2292,6 +2292,32 @@ impl Radios {
                     _ => LoginFailure::NoLogin,
                 });
         }
+        // A companion's: no login, its console runs it if it lets the
+        // radio (firmware 1.19 on), and says nothing otherwise.
+        let companion = mesh.read(|state| {
+            state
+                .nodes
+                .get(&node)
+                .and_then(|n| n.user.as_ref())
+                .is_some_and(|u| u.role == "CHAT")
+        });
+        let typed = |error| match error {
+            AdminError::NoAnswer | AdminError::NotConnected => LoginFailure::NotConnected,
+            AdminError::UnknownNode | AdminError::OwnNode | AdminError::Marked => {
+                LoginFailure::NoLogin
+            }
+            AdminError::Refused(why) if why == "NOT_FOUND" => LoginFailure::NotOnRadio,
+            AdminError::Refused(why) => LoginFailure::Refused(why),
+            AdminError::Unsupported | AdminError::NoPath => {
+                LoginFailure::Refused("UNSUPPORTED".to_owned())
+            }
+        };
+        if companion && self.protocol(id) == Some(Protocol::Meshcore) {
+            if self.link(id) != LinkState::Ready {
+                return Err(LoginFailure::NotConnected);
+            }
+            return mesh.meshcore_typed(node, command).await.map_err(typed);
+        }
         let mesh = self.login_mesh(id, node)?;
         if self.link(id) != LinkState::Ready {
             return Err(LoginFailure::NotConnected);
@@ -2311,19 +2337,7 @@ impl Radios {
         if held(self) != Some(NodeAccess::Admin) {
             return Err(LoginFailure::NotAdmin);
         }
-        mesh.meshcore_typed(node, command)
-            .await
-            .map_err(|error| match error {
-                AdminError::NoAnswer | AdminError::NotConnected => LoginFailure::NotConnected,
-                AdminError::UnknownNode | AdminError::OwnNode | AdminError::Marked => {
-                    LoginFailure::NoLogin
-                }
-                AdminError::Refused(why) if why == "NOT_FOUND" => LoginFailure::NotOnRadio,
-                AdminError::Refused(why) => LoginFailure::Refused(why),
-                AdminError::Unsupported | AdminError::NoPath => {
-                    LoginFailure::Refused("UNSUPPORTED".to_owned())
-                }
-            })
+        mesh.meshcore_typed(node, command).await.map_err(typed)
     }
 
     /// Forgets the password kept for a node; the login, if any, stays.
@@ -4194,7 +4208,9 @@ impl Radios {
         id: RadioId,
         num: u32,
     ) -> Result<meshctl_api::TelemetryAccess, SettingsFailure> {
-        use meshctl_core::meshcore::{TELEMETRY_BASE, TELEMETRY_ENVIRONMENT, TELEMETRY_LOCATION};
+        use meshctl_core::meshcore::{
+            REMOTE_CLI, TELEMETRY_BASE, TELEMETRY_ENVIRONMENT, TELEMETRY_LOCATION,
+        };
         let mesh = self.meshcore(id)?;
         let bits = mesh
             .meshcore_telemetry_access(num)
@@ -4204,6 +4220,7 @@ impl Radios {
             base: bits & TELEMETRY_BASE != 0,
             location: bits & TELEMETRY_LOCATION != 0,
             environment: bits & TELEMETRY_ENVIRONMENT != 0,
+            console: bits & REMOTE_CLI != 0,
         })
     }
 
@@ -4215,11 +4232,14 @@ impl Radios {
         num: u32,
         access: meshctl_api::TelemetryAccess,
     ) -> Result<meshctl_api::TelemetryAccess, SettingsFailure> {
-        use meshctl_core::meshcore::{TELEMETRY_BASE, TELEMETRY_ENVIRONMENT, TELEMETRY_LOCATION};
+        use meshctl_core::meshcore::{
+            REMOTE_CLI, TELEMETRY_BASE, TELEMETRY_ENVIRONMENT, TELEMETRY_LOCATION,
+        };
         let mesh = self.meshcore(id)?;
         let bits = (u8::from(access.base) * TELEMETRY_BASE)
             | (u8::from(access.location) * TELEMETRY_LOCATION)
-            | (u8::from(access.environment) * TELEMETRY_ENVIRONMENT);
+            | (u8::from(access.environment) * TELEMETRY_ENVIRONMENT)
+            | (u8::from(access.console) * REMOTE_CLI);
         mesh.meshcore_set_telemetry_access(num, bits)
             .await
             .map_err(meshcore_failure)?;

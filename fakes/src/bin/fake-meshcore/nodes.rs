@@ -49,8 +49,15 @@ pub fn room_sync(radio: &mut Radio, key: &[u8; 32]) -> usize {
 }
 
 /// A command for the console of one of the radio's repeaters: answered, to
-/// its admin only, after a moment, as a message of the console's kind.
-pub fn console(radio: &mut Radio, data: &[u8], events: &broadcast::Sender<Event>) -> Vec<Vec<u8>> {
+/// its admin only, after a moment, as a message of the console's kind. Of
+/// a companion's kind, `companion`, to a companion: answered if it lets the
+/// radio, as firmware 1.19 does, with no login.
+pub fn console(
+    radio: &mut Radio,
+    data: &[u8],
+    events: &broadcast::Sender<Event>,
+    companion: bool,
+) -> Vec<Vec<u8>> {
     let (Some(prefix), Some(text)) = (data.get(6..12), data.get(12..)) else {
         return vec![vec![0x01, 6]];
     };
@@ -59,11 +66,16 @@ pub fn console(radio: &mut Radio, data: &[u8], events: &broadcast::Sender<Event>
     };
     let to = radio.contacts[at].clone();
     let command = String::from_utf8_lossy(text).trim().to_owned();
-    let admin = to.ways.answers && to.ways.login == Some(3);
+    let admin = to.ways.answers
+        && if companion {
+            to.kind == 1 && to.ways.shares & 0x08 != 0
+        } else {
+            to.kind != 1 && to.ways.login == Some(3)
+        };
     meshctl_fakes::say!(
         "console of {:?}: {command:?}, {}",
         to.name,
-        if admin { "its admin" } else { "not its admin" }
+        if admin { "let in" } else { "not let in" }
     );
     let mut sent = vec![0x06, 0];
     sent.extend([0; 4]);
@@ -84,7 +96,9 @@ pub fn console(radio: &mut Radio, data: &[u8], events: &broadcast::Sender<Event>
         .collect::<Vec<_>>()
         .join("\n");
     let clock = radio.clock();
-    radio.seed_acl(at);
+    if !companion {
+        radio.seed_acl(at);
+    }
     // Its settings for real; a reboot answers nothing.
     let Some(answer) = crate::remote::answer(&mut radio.contacts[at], &neighbours, clock, &command)
     else {

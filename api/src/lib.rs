@@ -2095,6 +2095,10 @@ pub struct TelemetryAccess {
     pub location: bool,
     /// What its sensors read.
     pub environment: bool,
+    /// That it may run commands on the radio's console from the mesh, as
+    /// its settings: firmware 1.19 on. Without it, its commands are ignored.
+    #[serde(default)]
+    pub console: bool,
 }
 
 /// A MeshCore repeater or sensor followed through a radio: asked to send

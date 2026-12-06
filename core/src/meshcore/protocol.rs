@@ -126,6 +126,9 @@ pub mod command {
     const TEXT_PLAIN: u8 = 0;
     /// A command for a node's console, and its answer.
     const TEXT_COMMAND: u8 = 1;
+    /// A command for a companion's console, from firmware 1.19 on: it runs
+    /// it for a contact it lets, and answers as [`TEXT_COMMAND`].
+    const TEXT_CLI_COMMAND: u8 = 3;
     /// The protocol version the client speaks, which the radio answers to.
     const PROTOCOL_VERSION: u8 = 8;
 
@@ -186,9 +189,15 @@ pub mod command {
     /// direct message of the console's kind: the radio dates it by its own
     /// clock, and waits for no acknowledgement. Answered with
     /// `MessageSent`; the node answers, to its admin only, with a message of
-    /// the same kind.
-    pub fn send_command(prefix: &[u8; 6], text: &str) -> Vec<u8> {
-        let mut payload = vec![SEND_TEXT, TEXT_COMMAND, 0];
+    /// the same kind. To a companion, `companion`, of its own kind: it runs
+    /// it if it lets the radio, and answers as a node's console does.
+    pub fn send_command(prefix: &[u8; 6], text: &str, companion: bool) -> Vec<u8> {
+        let kind = if companion {
+            TEXT_CLI_COMMAND
+        } else {
+            TEXT_COMMAND
+        };
+        let mut payload = vec![SEND_TEXT, kind, 0];
         payload.extend_from_slice(&0u32.to_le_bytes());
         payload.extend_from_slice(prefix);
         payload.extend_from_slice(text.as_bytes());

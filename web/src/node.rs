@@ -161,15 +161,14 @@ fn NodePage(num: u32) -> impl IntoView {
                     <RemoteOwner />
                     <NodeAccessSection />
                     <AccessListSection />
-                    <ConsoleSection />
                 </div>
             }
             .into_any();
         }
         // A MeshCore companion: where it is when its adverts say, its route,
         // its telemetry if it lets the radio ask, and who it is; and what it
-        // may ask the radio for. None of Meshtastic's telemetry, which it
-        // never sends.
+        // may ask the radio for; its console, if it lets the radio. None of
+        // Meshtastic's telemetry, which it never sends.
         if meshcore {
             return view! {
                 <div class="node-column">
@@ -190,6 +189,7 @@ fn NodePage(num: u32) -> impl IntoView {
                         view! { <Identity at=latest.node_info.as_ref().map(|p| p.at) /> }
                     }}
                     <TelemetryAccessSection />
+                    <ConsoleSection kind=ConsoleKind::Companion />
                 </div>
             }
             .into_any();
@@ -253,7 +253,7 @@ fn NodePage(num: u32) -> impl IntoView {
                 }
             }}
             <Shortcuts />
-            {meshcore.then(|| view! { <Advert /> <ConsoleSection own=true /> })}
+            {meshcore.then(|| view! { <Advert /> <ConsoleSection kind=ConsoleKind::Own /> })}
             <Share />
         }
         .into_any()
@@ -3459,7 +3459,8 @@ fn TelemetryAccessSection() -> impl IntoView {
         match which {
             0 => wanted.base = !wanted.base,
             1 => wanted.location = !wanted.location,
-            _ => wanted.environment = !wanted.environment,
+            2 => wanted.environment = !wanted.environment,
+            _ => wanted.console = !wanted.console,
         }
         busy.set(true);
         failed.set(false);
@@ -3481,14 +3482,16 @@ fn TelemetryAccessSection() -> impl IntoView {
             0 => t_string!(i18n, mc_telemetry_base),
             // Under its title, a place needs no more words.
             1 => t_string!(i18n, telemetry_access_location),
-            _ => t_string!(i18n, mc_telemetry_environment),
+            2 => t_string!(i18n, mc_telemetry_environment),
+            _ => t_string!(i18n, telemetry_access_console),
         };
         let on = move || {
             access.with(|a| {
                 a.is_some_and(|a| match which {
                     0 => a.base,
                     1 => a.location,
-                    _ => a.environment,
+                    2 => a.environment,
+                    _ => a.console,
                 })
             })
         };
@@ -3506,7 +3509,7 @@ fn TelemetryAccessSection() -> impl IntoView {
     };
     view! {
         <Section title=t!(i18n, telemetry_access_title).into_any()>
-            <div class="telemetry-access">{row(0)} {row(1)} {row(2)}</div>
+            <div class="telemetry-access">{row(0)} {row(1)} {row(2)} {row(3)}</div>
             {move || {
                 access
                     .with(Option::is_none)
@@ -3514,6 +3517,7 @@ fn TelemetryAccessSection() -> impl IntoView {
             }}
             {move || failed.get().then(|| view! { <p class="problem">{t!(i18n, error_failed)}</p> })}
             <p class="hint dim">{t!(i18n, telemetry_access_hint)}</p>
+            <p class="hint dim">{t!(i18n, telemetry_access_console_hint)}</p>
         </Section>
     }
 }
@@ -4281,17 +4285,54 @@ const RISKY_COMMANDS: [&str; 8] = [
     "clkreboot",
 ];
 
-/// The console of a MeshCore node, for its admin: a command, as its
-/// firmware's CLI takes it, and what it answered, as it comes.
+/// Whose console it is, which says how it is reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ConsoleKind {
+    /// The radio's own: no login, nothing sent over the air.
+    Own,
+    /// A companion's, which runs the commands of the contacts it lets, from
+    /// firmware 1.19: no login either, and nothing said to the rest.
+    Companion,
+    /// A repeater's, a room's or a sensor's, logged in to as its admin.
+    Admin,
+}
+
+/// The console of a MeshCore node on its page: the radio's own, or a
+/// companion's.
 #[component]
-fn ConsoleSection(
-    /// The radio's own, whose console needs no login.
-    #[prop(optional)]
-    own: bool,
-) -> impl IntoView {
+fn ConsoleSection(kind: ConsoleKind) -> impl IntoView {
+    let i18n = use_i18n();
+    let asking = expect_context::<Asking>();
+    view! {
+        <Section title=t!(i18n, console_title).into_any()>
+            <Console num=asking.num kind />
+        </Section>
+    }
+}
+
+/// The console of a MeshCore node administered over the mesh, a screen of
+/// its admin menu.
+#[component]
+pub(crate) fn ConsolePanel() -> impl IntoView {
+    let i18n = use_i18n();
+    let num = crate::settings::node_of().unwrap_or_default();
+    view! {
+        <div class="section-head">
+            <h2>{t!(i18n, console_title)}</h2>
+        </div>
+        <div class="console-panel">
+            <Console num kind=ConsoleKind::Admin />
+        </div>
+    }
+}
+
+/// A MeshCore node's console: a command, as its firmware's CLI takes it,
+/// and what it answered, each after its command.
+#[component]
+fn Console(num: u32, kind: ConsoleKind) -> impl IntoView {
+    let own = kind == ConsoleKind::Own;
     let i18n = use_i18n();
     let live = expect_context::<Live>();
-    let asking = expect_context::<Asking>();
     let command = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let problem = RwSignal::new(None::<Failure>);
@@ -4300,7 +4341,7 @@ fn ConsoleSection(
         live.console.with(|lines| {
             lines
                 .iter()
-                .filter(|l| Some(l.radio) == radio && l.node == asking.num)
+                .filter(|l| Some(l.radio) == radio && l.node == num)
                 .cloned()
                 .collect::<Vec<_>>()
         })
@@ -4336,7 +4377,7 @@ fn ConsoleSection(
         live.console.update(|lines| {
             lines.push(crate::app::ConsoleLine {
                 radio,
-                node: asking.num,
+                node: num,
                 mine: true,
                 paired: false,
                 text: text.clone(),
@@ -4345,7 +4386,7 @@ fn ConsoleSection(
         });
         problem.set(None);
         spawn_local(async move {
-            let sent = daemon::node_command(radio, asking.num, &text).await;
+            let sent = daemon::node_command(radio, num, &text).await;
             busy.try_set(false);
             match sent {
                 Ok(()) => {
@@ -4355,7 +4396,7 @@ fn ConsoleSection(
                 Err(failure) => {
                     live.console.update(|lines| {
                         if let Some(at) = lines.iter().rposition(|l| {
-                            l.mine && l.radio == radio && l.node == asking.num && l.text == text
+                            l.mine && l.radio == radio && l.node == num && l.text == text
                         }) {
                             lines.remove(at);
                         }
@@ -4373,77 +4414,77 @@ fn ConsoleSection(
             _ => t_string!(i18n, error_failed),
         })
     };
-    move || {
-        (own || admin_here()).then(|| {
-            view! {
-                <Section title=t!(i18n, console_title).into_any()>
-                    <ol class="console mono">
-                        {move || {
-                            let lines = lines();
-                            if lines.is_empty() {
-                                return view! {
-                                    <li class="dim">
-                                        {if own {
-                                            t!(i18n, console_hint_own).into_any()
-                                        } else {
-                                            t!(i18n, console_hint).into_any()
-                                        }}
-                                    </li>
-                                }
-                                .into_any();
+    view! {
+        <ol class="console mono">
+            {move || {
+                let lines = lines();
+                if lines.is_empty() {
+                    return view! {
+                        <li class="dim">
+                            {if own {
+                                t!(i18n, console_hint_own).into_any()
+                            } else if kind == ConsoleKind::Companion {
+                                t!(i18n, console_hint_companion).into_any()
+                            } else {
+                                t!(i18n, console_hint).into_any()
+                            }}
+                        </li>
+                    }
+                    .into_any();
+                }
+                lines
+                    .into_iter()
+                    .map(|line| {
+                        // An answer without the "> " its firmware puts before
+                        // what it gets, which reads as one of the commands.
+                        // Nothing said to a command known, said so.
+                        if !line.mine && line.paired && line.text.is_empty() {
+                            return view! {
+                                <li class="dim">{t!(i18n, console_no_reply)}</li>
                             }
-                            lines
-                                .into_iter()
-                                .map(|line| {
-                                    // An answer without the "> " its firmware puts before
-                                    // what it gets, which reads as one of the commands.
-                                    // Nothing said to a command known, said so.
-                                    if !line.mine && line.paired && line.text.is_empty() {
-                                        return view! {
-                                            <li class="dim">{t!(i18n, console_no_reply)}</li>
-                                        }
-                                        .into_any();
-                                    }
-                                    let text = if line.mine {
-                                        line.text
-                                    } else {
-                                        line.text
-                                            .strip_prefix("> ")
-                                            .map_or_else(|| line.text.clone(), str::to_owned)
-                                    };
-                                    view! {
-                                        <li class:mine=line.mine>
-                                            {line.mine.then_some("> ")}
-                                            {text}
-                                        </li>
-                                    }
-                                    .into_any()
-                                })
-                                .collect_view()
-                                .into_any()
-                        }}
-                    </ol>
-                    <form class="access-form" on:submit=send>
-                        <input
-                            type="text"
-                            class="mono"
-                            maxlength="200"
-                            autocomplete="off"
-                            autocapitalize="off"
-                            spellcheck="false"
-                            placeholder=if own { "ver, board, get name…" } else { "ver, clock, get name…" }
-                            aria-label=move || t_string!(i18n, console_title)
-                            prop:value=move || command.get()
-                            on:input=move |ev| command.set(event_target_value(&ev))
-                        />
-                        <button type="submit" disabled=move || busy.get()>
-                            {t!(i18n, console_send)}
-                        </button>
-                    </form>
-                    {move || problem_words().map(|w| view! { <p class="problem">{w}</p> })}
-                </Section>
-            }
-        })
+                            .into_any();
+                        }
+                        let text = if line.mine {
+                            line.text
+                        } else {
+                            line.text
+                                .strip_prefix("> ")
+                                .map_or_else(|| line.text.clone(), str::to_owned)
+                        };
+                        view! {
+                            <li class:mine=line.mine>
+                                {line.mine.then_some("> ")}
+                                {text}
+                            </li>
+                        }
+                        .into_any()
+                    })
+                    .collect_view()
+                    .into_any()
+            }}
+        </ol>
+        <form class="access-form" on:submit=send>
+            <input
+                type="text"
+                class="mono"
+                maxlength="200"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder=match kind {
+                    ConsoleKind::Own => "ver, board, get name…",
+                    ConsoleKind::Companion => "get radio, get tx, reboot…",
+                    ConsoleKind::Admin => "ver, clock, get name…",
+                }
+                aria-label=move || t_string!(i18n, console_title)
+                prop:value=move || command.get()
+                on:input=move |ev| command.set(event_target_value(&ev))
+            />
+            <button type="submit" disabled=move || busy.get()>
+                {t!(i18n, console_send)}
+            </button>
+        </form>
+        {move || problem_words().map(|w| view! { <p class="problem">{w}</p> })}
     }
 }
 

@@ -599,6 +599,8 @@ few.
   and asked for its telemetry, tells what it shares with the radio in
   `shares_telemetry` (`base`, `location`, `environment`, a comma between;
   none, by default, as from the factory, and nothing without `base`);
+  with `console` there too, it runs the radio's commands on its console
+  and answers, as firmware 1.19 does for a contact it lets;
   a **room** takes its `admin_password` and its
   `guest_password` (to write), lets in to read with any other unless
   `strict`, and after a login sends the posts the radio does not have; a

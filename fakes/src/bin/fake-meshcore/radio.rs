@@ -92,7 +92,8 @@ pub struct Ways {
     /// What a companion tells the radio of its telemetry, asked, as the
     /// firmware's `TELEM_PERM_*` bits: its battery (without which it says
     /// nothing), where it is, its sensors. None by default, as a factory
-    /// companion.
+    /// companion. Above them, 0x08, that it runs the radio's commands on its
+    /// console, as the firmware's remote CLI bit for the radio has it.
     pub shares: u8,
     /// What a repeater or a sensor was asked to send of its own accord, if
     /// anything.

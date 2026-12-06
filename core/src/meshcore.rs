@@ -1532,7 +1532,10 @@ pub mod request {
 pub const TELEMETRY_BASE: u8 = 0x01;
 pub const TELEMETRY_LOCATION: u8 = 0x02;
 pub const TELEMETRY_ENVIRONMENT: u8 = 0x04;
-const TELEMETRY_ALL: u8 = TELEMETRY_BASE | TELEMETRY_LOCATION | TELEMETRY_ENVIRONMENT;
+/// That it may run commands on the radio's console from the mesh, as the
+/// firmware's remote CLI bit, from 1.19 on: kept above the telemetry's.
+pub const REMOTE_CLI: u8 = 0x08;
+const TELEMETRY_ALL: u8 = TELEMETRY_BASE | TELEMETRY_LOCATION | TELEMETRY_ENVIRONMENT | REMOTE_CLI;
 
 /// What a contact may ask for, as its flags keep it: above the favourite's.
 fn access_of(flags: u8) -> u8 {
@@ -2804,6 +2807,18 @@ impl Mesh {
         }
     }
 
+    /// Whether a node is a companion, whose console takes commands of its
+    /// own kind, from contacts it lets, with no login.
+    fn companion(&self, num: u32) -> bool {
+        self.read(|state| {
+            state
+                .nodes
+                .get(&num)
+                .and_then(|n| n.user.as_ref())
+                .is_some_and(|u| u.role == "CHAT")
+        })
+    }
+
     /// Sends a command to the console of a node the radio logged in to as
     /// its admin: it answers, to its admin only, as an [`Event::Console`].
     /// Nothing says it arrived.
@@ -2814,9 +2829,10 @@ impl Mesh {
         prefix.copy_from_slice(&key[..6]);
         let answer = session
             .client
-            .ask_one(command::send_command(&prefix, command), |r| {
-                matches!(r, Response::MessageSent { .. })
-            })
+            .ask_one(
+                command::send_command(&prefix, command, self.companion(num)),
+                |r| matches!(r, Response::MessageSent { .. }),
+            )
             .await;
         match answer {
             Ok(Response::MessageSent { .. }) => Ok(()),
@@ -2871,6 +2887,7 @@ impl Mesh {
         let key = self.meshcore_key(&session, num)?;
         let mut prefix = [0u8; 6];
         prefix.copy_from_slice(&key[..6]);
+        let companion = self.companion(num);
         let _turn = Arc::clone(&session.remote_turn).lock_owned().await;
         for _ in 0..if again { 2 } else { 1 } {
             let tag = remote_tag(&mut session.remote_tag.lock().unwrap_or_else(|e| e.into_inner()));
@@ -2890,7 +2907,7 @@ impl Mesh {
             let text = format!("{}{}|{command}", char::from(tag[0]), char::from(tag[1]));
             let answer = session
                 .client
-                .ask_one(command::send_command(&prefix, &text), |r| {
+                .ask_one(command::send_command(&prefix, &text, companion), |r| {
                     matches!(r, Response::MessageSent { .. })
                 })
                 .await;
@@ -3630,6 +3647,12 @@ async fn drain(mesh: &Mesh, client: &Client, session: &Session) -> Result<(), &'
                         command: None,
                     }]
                 });
+            }
+            // A contact's command for the radio's console, which the radio
+            // passes on when it does not let it run them: ignored, as the
+            // spam it is to anyone who did not let it.
+            Response::ContactMessage(message) if message.text_type == 3 => {
+                tracing::debug!("console command from a contact not let: ignored");
             }
             Response::ContactMessage(message) => {
                 mesh.update(|state| direct(state, &message));
@@ -4381,7 +4404,10 @@ mod tests {
         assert_eq!(access_of(0b1011), TELEMETRY_BASE | TELEMETRY_ENVIRONMENT);
         // Allowed where it is alone: still a favourite, the top bits kept.
         assert_eq!(with_access(0b1000_1011, TELEMETRY_LOCATION), 0b1000_0101);
-        assert_eq!(with_access(0, 0xff), 0b1110);
+        assert_eq!(with_access(0, 0xff), 0b1_1110);
+        // Its console allowed: the firmware's 0x10.
+        assert_eq!(with_access(0b1, REMOTE_CLI), 0b1_0001);
+        assert_eq!(access_of(0b1_0000), REMOTE_CLI);
     }
 
     #[test]
