@@ -134,13 +134,21 @@ fn NodePage(num: u32) -> impl IntoView {
                 .with(|nodes| nodes.get(&num).and_then(|n| n.role.clone()))
         })
         .is_some_and(|role| role == "SENSOR");
-    // A MeshCore repeater or room says which regions it repeats on.
+    // A MeshCore repeater or room says how it is doing.
     let serves = meshcore
         && untrack(|| {
             live.nodes
                 .with(|nodes| nodes.get(&num).and_then(|n| n.role.clone()))
         })
         .is_some_and(|role| role == "REPEATER" || role == "ROOM");
+    // A repeater alone says whom it hears, which regions it repeats on and
+    // who owns it: a room's or a sensor's firmware answers none of these.
+    let repeats = meshcore
+        && untrack(|| {
+            live.nodes
+                .with(|nodes| nodes.get(&num).and_then(|n| n.role.clone()))
+        })
+        .is_some_and(|role| role == "REPEATER");
     // And with a sensor, they are asked what they tell, logged in to.
     let takes_login = meshcore
         && untrack(|| {
@@ -164,14 +172,14 @@ fn NodePage(num: u32) -> impl IntoView {
                     {serves.then(|| view! { <RemoteStatus /> })}
                     <RemoteTelemetry />
                     {senses.then(|| view! { <RemoteSeries /> })}
-                    {serves.then(|| view! { <RemoteNeighbors /> })}
+                    {repeats.then(|| view! { <RemoteNeighbors /> })}
                 </div>
                 <div class="node-column">
                     <MeshcorePath />
                     <RemotePing />
                     <Traces drawer />
-                    {serves.then(|| view! { <Regions /> })}
-                    <RemoteOwner />
+                    {repeats.then(|| view! { <Regions /> })}
+                    {repeats.then(|| view! { <RemoteOwner /> })}
                     <NodeAccessSection />
                 </div>
             }

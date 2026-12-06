@@ -2597,6 +2597,22 @@ impl Radios {
             return Err(AskFailure::Pending);
         }
         if meshcore {
+            // What its firmware never answers, refused rather than waited
+            // for: whom it hears, its regions and its owner, of a repeater
+            // alone; its status, of a repeater or a room; its kept readings,
+            // of a sensor. A node of no role known yet is asked anyway.
+            let role = mesh.read(|state| {
+                state
+                    .nodes
+                    .get(&new.node)
+                    .and_then(|n| n.user.as_ref())
+                    .map(|u| u.role.clone())
+            });
+            if let Some(role) = role.as_deref()
+                && !answers(role, new.kind)
+            {
+                return Err(AskFailure::Unsupported);
+            }
             // What needs a login: as a guest at least, first, unless the
             // radio logged in since it connected.
             let logged = match new.kind {
@@ -6174,6 +6190,19 @@ fn meshcore_failure(error: AdminError) -> SettingsFailure {
     }
 }
 
+/// Whether a MeshCore node of a role answers what is asked, as its firmware
+/// (1.19) does: whom it hears, its regions and its owner, a repeater alone;
+/// its status, a repeater or a room; its kept readings, a sensor alone. The
+/// rest, any of them, as far as meshctl tells.
+fn answers(role: &str, kind: RequestKind) -> bool {
+    match kind {
+        RequestKind::Neighbors | RequestKind::Regions | RequestKind::Owner => role == "REPEATER",
+        RequestKind::Status => matches!(role, "REPEATER" | "ROOM"),
+        RequestKind::Series => role == "SENSOR",
+        _ => true,
+    }
+}
+
 /// Whose settings: the radio's own, or another node's, read and changed
 /// over the mesh as its admin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -6595,6 +6624,27 @@ fn meshcore_own_key(mesh: &Mesh) -> Option<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_meshcore_node_is_asked_only_what_its_firmware_answers() {
+        for kind in [
+            RequestKind::Neighbors,
+            RequestKind::Regions,
+            RequestKind::Owner,
+        ] {
+            assert!(answers("REPEATER", kind));
+            assert!(!answers("ROOM", kind));
+            assert!(!answers("SENSOR", kind));
+        }
+        assert!(answers("ROOM", RequestKind::Status));
+        assert!(!answers("SENSOR", RequestKind::Status));
+        assert!(answers("SENSOR", RequestKind::Series));
+        assert!(!answers("REPEATER", RequestKind::Series));
+        for role in ["REPEATER", "ROOM", "SENSOR", "CHAT"] {
+            assert!(answers(role, RequestKind::Telemetry));
+            assert!(answers(role, RequestKind::Ping));
+        }
+    }
 
     #[test]
     fn places_are_so_far_apart() {
