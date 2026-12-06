@@ -1069,12 +1069,15 @@ window.meshctlMap = (() => {
           beforeRoute.routeZoom = Math.min(15, map.fitZoom(points, [80, 160]));
         }
         // Placed by the route: where the map was left for the radio, read
-        // after, is not gone to over it.
+        // after, is not gone to over it. A map just opened jumps there: an
+        // animation from the whole world says nothing.
+        const animate = placed;
         placed = true;
         map.fit(points, {
           paddingTopLeft: [40, 80],
           paddingBottomRight: [40, 80],
           maxZoom: 15,
+          animate,
         });
       }
     }
