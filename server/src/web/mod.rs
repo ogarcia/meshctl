@@ -19,6 +19,7 @@ mod backups;
 pub mod convert;
 mod devices;
 mod events;
+mod link;
 mod link_previews;
 mod links;
 mod meshcore;
@@ -178,6 +179,7 @@ const SCALAR_HTML: &str = r##"<!doctype html>
         (name = "auto-replies", description = "What meshctl answers on its own, and where"),
         (name = "storage", description = "What meshctl keeps, and for how long"),
         (name = "waypoints", description = "Points on the map shared with the mesh"),
+        (name = "link", description = "What lies between two antennas, and what gets across"),
         (name = "events", description = "What changes, as it changes"),
     ),
     components(schemas(
@@ -207,6 +209,7 @@ pub fn router(state: AppState) -> Router {
         .merge(devices::router())
         .merge(messages::router())
         .merge(links::router())
+        .merge(link::router())
         .merge(link_previews::router())
         .merge(meshcore::router())
         .merge(settings::router())

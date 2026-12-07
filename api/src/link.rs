@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Óscar García Amor <ogarcia@connectical.com>
+
+//! Radio links: what lies between two antennas, the ground and the air, and
+//! how much of a radio's signal is likely to get across.
+
+use serde::{Deserialize, Serialize};
+
+/// The effective earth's radius over the real one, the usual 4/3: how the
+/// air bends a signal back towards the ground.
+pub const EARTH_FACTOR: f64 = 4.0 / 3.0;
+
+/// The fraction of the first Fresnel zone to keep clear for a link to be
+/// as good as in free space.
+pub const FRESNEL_CLEAR: f64 = 0.6;
+
+/// The receiver's noise figure taken for a LoRa radio, in dB.
+pub const NOISE_FIGURE_DB: f64 = 6.0;
+
+/// One end of a link.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LinkEnd {
+    pub latitude: f64,
+    pub longitude: f64,
+    /// The antenna's height above the ground, in metres.
+    #[cfg_attr(feature = "openapi", schema(example = 2.0))]
+    pub height_m: f64,
+    /// The antenna's gain, in dBi, with what its cable loses taken off.
+    #[serde(default = "stock_gain")]
+    #[cfg_attr(feature = "openapi", schema(example = 2.0))]
+    pub gain_dbi: f64,
+}
+
+/// A stock antenna's gain, a short whip's.
+fn stock_gain() -> f64 {
+    2.0
+}
+
+/// How the radios on a link send and hear.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LinkRadio {
+    #[cfg_attr(feature = "openapi", schema(example = 869.525))]
+    pub frequency_mhz: f64,
+    /// What it sends with, in dBm.
+    #[cfg_attr(feature = "openapi", schema(example = 22.0))]
+    pub tx_power_dbm: f64,
+    #[cfg_attr(feature = "openapi", schema(example = 11))]
+    pub spreading_factor: u8,
+    #[cfg_attr(feature = "openapi", schema(example = 250.0))]
+    pub bandwidth_khz: f64,
+}
+
+impl LinkRadio {
+    /// The weakest signal it hears, in dBm: the noise across its bandwidth
+    /// and its receiver's, less how far under the noise its spreading
+    /// factor still reads a packet.
+    pub fn sensitivity_dbm(&self) -> f64 {
+        let below_noise = match self.spreading_factor {
+            ..=5 => -2.5,
+            6 => -5.0,
+            7 => -7.5,
+            8 => -10.0,
+            9 => -12.5,
+            10 => -15.0,
+            11 => -17.5,
+            _ => -20.0,
+        };
+        -174.0 + 10.0 * (self.bandwidth_khz * 1000.0).log10() + NOISE_FIGURE_DB + below_noise
+    }
+
+    /// The length of its wave, in metres.
+    pub fn wavelength_m(&self) -> f64 {
+        299_792_458.0 / (self.frequency_mhz * 1e6)
+    }
+}
+
+/// A link asked about: from one end to the other, sent with a radio.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LinkAsk {
+    pub from: LinkEnd,
+    pub to: LinkEnd,
+    pub radio: LinkRadio,
+}
+
+/// What lies between the two ends of a link, and what is likely to get
+/// across.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LinkProfile {
+    /// Along the earth's surface, in metres.
+    pub distance_m: f64,
+    /// Which way the far end lies from the near one, in degrees from north.
+    pub bearing: f64,
+    /// And the near end from the far one.
+    pub back_bearing: f64,
+    /// How far apart the points of `ground` are, in metres.
+    pub step_m: f64,
+    /// The ground at equal steps from one end to the other, both included,
+    /// in metres above sea level, raised by the earth's bulge between the
+    /// ends: as a straight line between the antennas meets it.
+    pub ground: Vec<f64>,
+    /// How high each antenna is above sea level, in metres.
+    pub from_antenna_m: f64,
+    pub to_antenna_m: f64,
+    /// The least room between the line and the ground on the way, in first
+    /// Fresnel zones: below 0 the ground blocks the line, from
+    /// [`FRESNEL_CLEAR`] on it is as clear as free space.
+    pub clearance: f64,
+    /// Where that is, from the near end, in metres.
+    pub clearance_at_m: f64,
+    /// The loss in free space, in dB.
+    pub free_space_db: f64,
+    /// The loss over this ground, in dB: the median the Irregular Terrain
+    /// Model gives.
+    pub loss_db: f64,
+    /// How the signal mostly gets across, as the model has it.
+    pub mode: LinkMode,
+    /// What reaches the far end, in dBm.
+    pub received_dbm: f64,
+    /// The weakest signal the radio hears, in dBm.
+    pub sensitivity_dbm: f64,
+}
+
+impl LinkProfile {
+    /// How much stronger than the weakest heard it arrives, in dB: below 0,
+    /// it is not likely to be.
+    pub fn margin_db(&self) -> f64 {
+        self.received_dbm - self.sensitivity_dbm
+    }
+}
+
+/// How a signal mostly gets across.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LinkMode {
+    /// Straight, in sight.
+    LineOfSight,
+    /// Bent over what is in the way.
+    Diffraction,
+    /// Scattered by the air, far beyond the horizon.
+    Troposcatter,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_radio_hears_as_low_as_its_spreading_factor_lets() {
+        let radio = |spreading_factor, bandwidth_khz| LinkRadio {
+            frequency_mhz: 869.525,
+            tx_power_dbm: 22.0,
+            spreading_factor,
+            bandwidth_khz,
+        };
+        // As the datasheets have it, within a dB or so.
+        assert!((radio(7, 125.0).sensitivity_dbm() + 124.5).abs() < 0.05);
+        assert!((radio(12, 125.0).sensitivity_dbm() + 137.0).abs() < 0.05);
+        assert!((radio(11, 250.0).sensitivity_dbm() + 131.5).abs() < 0.1);
+        assert!((radio(7, 125.0).wavelength_m() - 0.3448).abs() < 1e-3);
+    }
+}
