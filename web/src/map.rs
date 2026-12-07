@@ -439,11 +439,15 @@ struct Marker {
     facts: Vec<Fact>,
     lat: f64,
     lon: f64,
-    /// `local`, `direct`, `near` (1–2 hops), `mid` (3–4) or `far`, which the
-    /// map colours.
+    /// What the map colours: on Meshtastic, how far it is, as [`kind`] says;
+    /// on MeshCore, what it is, as [`meshcore_kind`] says.
     kind: &'static str,
-    /// What it is there for, which the map marks with an icon, as [`role`] says.
+    /// What it is there for, which the map marks with an icon, as [`role`]
+    /// and [`meshcore_role`] say.
     role: Option<&'static str>,
+    /// A MeshCore node heard directly, which the map rings: there, how far
+    /// the others are matters little.
+    direct: bool,
     selected: bool,
     /// For the node picked, what its route button does: `show`, `hide`,
     /// `trace` or `tracing`; none when routes cannot be traced.
@@ -489,6 +493,32 @@ pub fn role(role: Option<&str>) -> Option<&'static str> {
     match role? {
         "ROUTER" | "ROUTER_LATE" | "ROUTER_CLIENT" | "REPEATER" => Some("router"),
         "CLIENT_BASE" => Some("base"),
+        _ => None,
+    }
+}
+
+/// What a MeshCore node is, which the map colours: the radio itself, a
+/// companion, a repeater, a room or a sensor; `far` for a kind not known.
+pub fn meshcore_kind(local: Option<u32>, num: u32, role: Option<&str>) -> &'static str {
+    if local == Some(num) {
+        return "local";
+    }
+    match role {
+        Some("CHAT") => "companion",
+        Some("REPEATER") => "repeater",
+        Some("ROOM") => "room",
+        Some("SENSOR") => "sensor",
+        _ => "far",
+    }
+}
+
+/// The icon a MeshCore node is marked with: a repeater's as Meshtastic's
+/// routers, a room's and a sensor's of their own; none for a companion.
+pub fn meshcore_role(role: Option<&str>) -> Option<&'static str> {
+    match role? {
+        "REPEATER" => Some("router"),
+        "ROOM" => Some("room"),
+        "SENSOR" => Some("sensor"),
         _ => None,
     }
 }
@@ -915,6 +945,9 @@ pub fn MapView() -> impl IntoView {
                 .filter(|n| heard_lately(n, now, local, picked, max_age))
                 .filter_map(|n| {
                     let position = n.position.as_ref()?;
+                    // With no route, as far as its adverts come from.
+                    let hops = n.hops_away.or(n.advert_hops);
+                    let meshcore = !traceable;
                     Some(Marker {
                         num: n.num,
                         id: n.id.clone(),
@@ -925,9 +958,17 @@ pub fn MapView() -> impl IntoView {
                         facts: facts(n, now, &fact_labels),
                         lat: position.latitude,
                         lon: position.longitude,
-                        // With no route, as far as its adverts come from.
-                        kind: kind(local, n.num, n.hops_away.or(n.advert_hops), n.via_mqtt),
-                        role: role(n.role.as_deref()),
+                        kind: if meshcore {
+                            meshcore_kind(local, n.num, n.role.as_deref())
+                        } else {
+                            kind(local, n.num, hops, n.via_mqtt)
+                        },
+                        role: if meshcore {
+                            meshcore_role(n.role.as_deref())
+                        } else {
+                            role(n.role.as_deref())
+                        },
+                        direct: meshcore && local != Some(n.num) && !n.via_mqtt && hops == Some(0),
                         selected: picked == Some(n.num),
                         route: route_button(n.num),
                         retrace: matches!(route_button(n.num), Some("show" | "hide")),
@@ -1170,6 +1211,32 @@ pub fn MapView() -> impl IntoView {
                     <Show
                         when=move || crate::link::coverage_shown(live)
                         fallback=move || {
+                            // MeshCore's by what each node is, those heard
+                            // directly ringed: how far the rest are matters
+                            // little there.
+                            if live.selected_kind() == Some(RadioKind::Meshcore) {
+                                return view! {
+                                    <span><i class="local"></i>{t!(i18n, map_local)}</span>
+                                    <span><i class="companion"></i>{t!(i18n, map_companion)}</span>
+                                    <span>
+                                        <i class="repeater"></i>
+                                        <b class="icon router"></b>
+                                        {t!(i18n, map_repeater)}
+                                    </span>
+                                    <span>
+                                        <i class="room"></i>
+                                        <b class="icon room"></b>
+                                        {t!(i18n, map_room)}
+                                    </span>
+                                    <span>
+                                        <i class="sensor"></i>
+                                        <b class="icon sensor"></b>
+                                        {t!(i18n, map_sensor)}
+                                    </span>
+                                    <span><i class="ringed"></i>{t!(i18n, map_direct)}</span>
+                                }
+                                    .into_any();
+                            }
                             view! {
                                 <span><i class="local"></i>{t!(i18n, map_local)}</span>
                                 <span><i class="direct"></i>{t!(i18n, map_direct)}</span>
@@ -1179,6 +1246,7 @@ pub fn MapView() -> impl IntoView {
                                 <span><b class="icon router"></b>{t!(i18n, map_router)}</span>
                                 <span><b class="icon base"></b>{t!(i18n, map_base)}</span>
                             }
+                                .into_any()
                         }
                     >
                         <crate::link::CoverageLegend />
@@ -1473,6 +1541,20 @@ mod tests {
         assert_eq!(kind(Some(1), 2, Some(5), false), "far");
         assert_eq!(kind(Some(1), 2, Some(0), true), "far");
         assert_eq!(kind(None, 2, None, false), "far");
+    }
+
+    #[test]
+    fn meshcore_nodes_are_coloured_by_what_they_are() {
+        assert_eq!(meshcore_kind(Some(1), 1, Some("CHAT")), "local");
+        assert_eq!(meshcore_kind(Some(1), 2, Some("CHAT")), "companion");
+        assert_eq!(meshcore_kind(Some(1), 2, Some("REPEATER")), "repeater");
+        assert_eq!(meshcore_kind(Some(1), 2, Some("ROOM")), "room");
+        assert_eq!(meshcore_kind(Some(1), 2, Some("SENSOR")), "sensor");
+        assert_eq!(meshcore_kind(Some(1), 2, None), "far");
+        assert_eq!(meshcore_role(Some("REPEATER")), Some("router"));
+        assert_eq!(meshcore_role(Some("ROOM")), Some("room"));
+        assert_eq!(meshcore_role(Some("SENSOR")), Some("sensor"));
+        assert_eq!(meshcore_role(Some("CHAT")), None);
     }
 
     #[test]

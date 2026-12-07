@@ -529,7 +529,8 @@ window.meshctlMap = (() => {
   // How big a node's pin is: bigger with an icon, for what its role is, and
   // for the radio's own.
   function pinSize(node) {
-    if (node.role === "router") return 32;
+    // Those that serve the mesh, and MeshCore's rooms and sensors, larger.
+    if (["router", "room", "sensor"].includes(node.role)) return 32;
     if (node.role) return 28;
     return node.kind === "local" ? 24 : 20;
   }
@@ -550,6 +551,7 @@ window.meshctlMap = (() => {
     const size = pinSize(node);
     const classes = ["mc-pin", node.kind];
     if (node.role) classes.push(`role-${node.role}`);
+    if (node.direct) classes.push("heard-direct");
     if (node.selected) classes.push("selected");
     return {
       html: `<span class="${classes.join(" ")}"><i></i></span>`,

@@ -1817,5 +1817,9 @@
   "coverage_delete": "Apagar",
   "coverage_swipe_hint": "Deslize uma cobertura para a esquerda para a apagar",
   "link_snr": "SNR previsto",
-  "link_snr_heard": "Ouvido em direto: {snr} dB, há {ago}"
+  "link_snr_heard": "Ouvido em direto: {snr} dB, há {ago}",
+  "map_companion": "Companheiro",
+  "map_repeater": "Repetidor",
+  "map_room": "Sala",
+  "map_sensor": "Sensor"
 }

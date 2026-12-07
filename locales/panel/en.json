@@ -1817,5 +1817,9 @@
   "coverage_delete": "Delete",
   "coverage_swipe_hint": "Swipe a coverage left to delete it",
   "link_snr": "Predicted SNR",
-  "link_snr_heard": "Heard directly: {snr} dB, {ago} ago"
+  "link_snr_heard": "Heard directly: {snr} dB, {ago} ago",
+  "map_companion": "Companion",
+  "map_repeater": "Repeater",
+  "map_room": "Room",
+  "map_sensor": "Sensor"
 }
