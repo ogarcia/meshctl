@@ -668,9 +668,10 @@ fn ChannelEditor(
                         inner_html=CLOSE
                     ></button>
                 </header>
-                // Held still while it is on its way.
-                <fieldset class="busy-lock" prop:disabled=move || busy.get()>
                 <div class="modal-body">
+                // Held still while it is on its way; inside what scrolls, for
+                // the dialog to keep its heading and buttons where they are.
+                <fieldset class="busy-lock" prop:disabled=move || busy.get()>
                     <div class="fields">
                         <label>
                             <span class="dim">{t!(i18n, channel_name)}</span>
@@ -855,8 +856,8 @@ fn ChannelEditor(
                             </span>
                         </div>
                     </div>
-                </div>
                 </fieldset>
+                </div>
                 <p class="dim admin-waiting" class:gone=move || !busy.get()>
                     <span class="spinner" aria-hidden="true"></span>
                     {move || {
