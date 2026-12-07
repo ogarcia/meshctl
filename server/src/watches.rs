@@ -19,6 +19,10 @@ use tokio::sync::broadcast::error::RecvError;
 
 /// How often what is due is looked at.
 const TICK: Duration = Duration::from_secs(5);
+
+/// How often a MeshCore radio's own telemetry is read for its charts: as
+/// often as a Meshtastic radio tells its own.
+const OWN_TELEMETRY_EVERY: Duration = Duration::from_secs(60);
 /// How long before a subscription runs out it is asked again.
 const AHEAD: u64 = 5 * 60;
 /// How long after an answer that did not come, or a login that failed, a
@@ -372,6 +376,21 @@ pub(crate) fn spawn(radios: Radios) {
             for (id, node, watched) in ticking.watches_due() {
                 let radios = ticking.clone();
                 tokio::spawn(async move { radios.follow(id, node, watched).await });
+            }
+        }
+    });
+    // Each MeshCore radio's own telemetry, read now and then for its charts.
+    let reading = radios.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(OWN_TELEMETRY_EVERY);
+        loop {
+            tokio::select! {
+                _ = every.tick() => {}
+                () = reading.stopped() => return,
+            }
+            for (id, mesh) in reading.meshcore_ready() {
+                let radios = reading.clone();
+                tokio::spawn(async move { radios.keep_own_telemetry(id, mesh).await });
             }
         }
     });

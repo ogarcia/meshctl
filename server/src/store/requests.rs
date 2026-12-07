@@ -162,6 +162,50 @@ impl Store {
         self.request_of(row).await
     }
 
+    /// The telemetry a MeshCore node told of its own accord since a time, as
+    /// followed, or the radio's own as read now and then: each as when it
+    /// was told and what it read, the oldest first. What was asked for by
+    /// hand, now and again, makes no series.
+    pub async fn told_telemetry_since(
+        &self,
+        radio: RadioId,
+        node: u32,
+        since: i64,
+    ) -> Result<Vec<(i64, Vec<meshctl_api::SensorReading>)>> {
+        let rows: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT answered_at, reply FROM request
+            WHERE radio_id = ? AND node = ? AND kind = 'telemetry' AND pushed = 1
+                AND reply IS NOT NULL AND answered_at >= ?
+            ORDER BY answered_at",
+        )
+        .bind(radio)
+        .bind(i64::from(node))
+        .bind(since)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(at, reply)| match serde_json::from_str(&reply) {
+                Ok(RequestReply::Telemetry { readings }) => Some((at, readings)),
+                _ => None,
+            })
+            .collect())
+    }
+
+    /// When a MeshCore node first told its telemetry of its own accord, of
+    /// what is kept.
+    pub async fn oldest_told_telemetry(&self, radio: RadioId, node: u32) -> Result<Option<i64>> {
+        Ok(sqlx::query_scalar(
+            "SELECT min(answered_at) FROM request
+            WHERE radio_id = ? AND node = ? AND kind = 'telemetry' AND pushed = 1
+                AND reply IS NOT NULL",
+        )
+        .bind(radio)
+        .bind(i64::from(node))
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     /// Keeps the telemetry a node sent of its own accord, as followed: as a
     /// request of kind `telemetry` sent and answered at once.
     pub async fn add_pushed(

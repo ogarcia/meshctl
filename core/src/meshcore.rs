@@ -568,6 +568,23 @@ impl Client {
         })
     }
 
+    /// What its own sensors read: its battery and its microcontroller's
+    /// temperature on its own channel, and any sensor of its board on the
+    /// next; none if its firmware does not say.
+    pub async fn own_telemetry(&self) -> Result<Vec<answers::Reading>, AdminError> {
+        match self
+            .ask_one(command::get_own_telemetry(), |r| {
+                matches!(r, Response::Telemetry { .. })
+            })
+            .await
+        {
+            Ok(Response::Telemetry { data, .. }) => Ok(answers::telemetry(&data)),
+            Ok(_) => Ok(Vec::new()),
+            Err("the radio did not answer") => Err(AdminError::NoAnswer),
+            Err(_) => Err(AdminError::NotConnected),
+        }
+    }
+
     /// Its radio's figures alone, as they are now: the noise it hears, the
     /// last packet's signal and its airtime; none if its firmware has none.
     pub async fn radio_stats(&self) -> Result<Option<Stats>, AdminError> {
@@ -632,14 +649,7 @@ impl Client {
                 }
             }
         }
-        if let Ok(Response::Telemetry { data, .. }) = self
-            .ask_one(command::get_own_telemetry(), |r| {
-                matches!(r, Response::Telemetry { .. })
-            })
-            .await
-        {
-            status.telemetry = answers::telemetry(&data);
-        }
+        status.telemetry = self.own_telemetry().await.unwrap_or_default();
         Ok(status)
     }
 
@@ -2223,6 +2233,11 @@ impl Mesh {
     /// every two seconds.
     pub async fn meshcore_radio_stats(&self) -> Result<Option<Stats>, AdminError> {
         self.meshcore_session()?.client.radio_stats().await
+    }
+
+    /// What a MeshCore radio's own sensors read, asked for now.
+    pub async fn meshcore_own_telemetry(&self) -> Result<Vec<answers::Reading>, AdminError> {
+        self.meshcore_session()?.client.own_telemetry().await
     }
 
     /// Has the radio keep a contact, as a link gives it: its key, kind and

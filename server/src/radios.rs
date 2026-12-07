@@ -922,6 +922,39 @@ pub(crate) fn telemetry_reply(
     }
 }
 
+/// What a MeshCore node's reading is charted as, by the names a Meshtastic
+/// node's telemetry has, and in its units: on the node's own channel, 1,
+/// its battery and its microcontroller's temperature; on the next, its
+/// sensors'. None for what there is no chart of.
+fn meshcore_metric(reading: &meshctl_api::SensorReading) -> Option<(String, f64)> {
+    let value = *reading.values.first()?;
+    let own = reading.channel == 1;
+    let metric = match reading.kind.as_str() {
+        "voltage" if own => "device.voltage".to_owned(),
+        "percentage" if own => "device.battery_level".to_owned(),
+        "temperature" if own => "device.mcu_temperature".to_owned(),
+        "temperature" => "environment.temperature".to_owned(),
+        "humidity" => "environment.relative_humidity".to_owned(),
+        "pressure" => "environment.barometric_pressure".to_owned(),
+        "illuminance" => "environment.lux".to_owned(),
+        // A sensor's power, by its channel, as a Meshtastic node's eight;
+        // its current in milliamperes, not amperes.
+        "voltage" | "current" if reading.channel <= 8 => {
+            let value = if reading.kind == "current" {
+                value * 1000.0
+            } else {
+                value
+            };
+            return Some((
+                format!("power.ch{}_{}", reading.channel, reading.kind),
+                value,
+            ));
+        }
+        _ => return None,
+    };
+    Some((metric, value))
+}
+
 /// What a MeshCore node's sensors read, each as the API tells it.
 pub(crate) fn sensor_readings(
     readings: &[meshctl_core::meshcore::answers::Reading],
@@ -1684,6 +1717,32 @@ impl Radios {
     /// What a radio knows, live if it is connected and as last stored if not.
     pub fn mesh(&self, id: RadioId) -> Option<Mesh> {
         self.lock().get(&id).map(|running| running.mesh.clone())
+    }
+
+    /// Reads what a MeshCore radio's own sensors read, and keeps it for its
+    /// charts, as its own node's telemetry told of its own accord: as a
+    /// Meshtastic radio tells its own every minute. Nothing kept if it says
+    /// nothing.
+    pub(crate) async fn keep_own_telemetry(&self, id: RadioId, mesh: Mesh) {
+        let Some(own) = mesh.read(|state| state.local.as_ref().map(|l| l.num)) else {
+            return;
+        };
+        let readings = match mesh.meshcore_own_telemetry().await {
+            Ok(readings) if !readings.is_empty() => readings,
+            Ok(_) => return,
+            Err(error) => {
+                tracing::debug!(radio = id, ?error, "cannot read the radio's own telemetry");
+                return;
+            }
+        };
+        let reply = telemetry_reply(&readings);
+        if let Err(err) = self
+            .store
+            .add_pushed(id, own, &reply, crate::store::now())
+            .await
+        {
+            tracing::warn!(radio = id, error = format_args!("{err:#}"), "cannot store");
+        }
     }
 
     /// Which mesh a radio speaks, if there is such a radio.
@@ -2816,8 +2875,24 @@ impl Radios {
                 push("signal.hops".into(), at, hops as f64);
             }
         }
+        // A MeshCore node's telemetry is no packet kept, but what it told of
+        // its own accord, as followed, and the radio's own as meshctl reads
+        // it now and then: what was asked for by hand makes no series.
+        let mut oldest = self.store.oldest_telemetry(id, num).await?;
+        if self.protocol(id) == Some(Protocol::Meshcore) {
+            for (at, readings) in self.store.told_telemetry_since(id, num, since).await? {
+                for reading in &readings {
+                    if let Some((metric, value)) = meshcore_metric(reading) {
+                        push(metric, at, value);
+                    }
+                }
+            }
+            if let Some(told) = self.store.oldest_told_telemetry(id, num).await? {
+                oldest = Some(oldest.map_or(told, |o| o.min(told)));
+            }
+        }
         Ok(Some(NodeTelemetry {
-            oldest: self.store.oldest_telemetry(id, num).await?,
+            oldest,
             series: series
                 .into_iter()
                 .map(|(metric, points)| TelemetrySeries {
@@ -6657,6 +6732,38 @@ fn meshcore_own_key(mesh: &Mesh) -> Option<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_meshcore_reading_is_charted_as_a_meshtastic_one() {
+        let reading = |channel: u32, kind: &str, value: f64| meshctl_api::SensorReading {
+            channel,
+            kind: kind.into(),
+            values: vec![value],
+        };
+        let metric = |channel, kind, value| meshcore_metric(&reading(channel, kind, value));
+        assert_eq!(
+            metric(1, "voltage", 3.9),
+            Some(("device.voltage".into(), 3.9))
+        );
+        assert_eq!(
+            metric(1, "temperature", 34.5),
+            Some(("device.mcu_temperature".into(), 34.5))
+        );
+        assert_eq!(
+            metric(2, "temperature", 18.0),
+            Some(("environment.temperature".into(), 18.0))
+        );
+        assert_eq!(
+            metric(2, "humidity", 65.0),
+            Some(("environment.relative_humidity".into(), 65.0))
+        );
+        assert_eq!(
+            metric(3, "current", 0.25),
+            Some(("power.ch3_current".into(), 250.0))
+        );
+        assert_eq!(metric(2, "place", 43.3), None);
+        assert_eq!(metric(9, "voltage", 5.0), None);
+    }
 
     #[test]
     fn a_meshcore_node_is_asked_only_what_its_firmware_answers() {
