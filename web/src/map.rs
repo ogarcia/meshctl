@@ -385,6 +385,36 @@ fn segments(hops: &[Hop], at: &impl Fn(u32) -> Option<(f64, f64)>) -> Vec<Segmen
     segments
 }
 
+/// What a route being picked is drawn as instead of a traceroute: none has
+/// that id, and the view, taking in nothing at first, stays put as it grows.
+const PICKING: TracerouteId = -1;
+
+/// The stretches between the places of a route, each one or none: across
+/// those that cannot be placed, as a gap.
+fn placed_segments(places: &[Option<(f64, f64)>]) -> Vec<Segment> {
+    let mut segments = Vec::new();
+    let mut last: Option<(f64, f64)> = None;
+    let mut gap = false;
+    for place in places {
+        match place {
+            Some(here) => {
+                if let Some(from) = last {
+                    segments.push(Segment {
+                        from,
+                        to: *here,
+                        quality: "unknown",
+                        gap,
+                    });
+                }
+                last = Some(*here);
+                gap = false;
+            }
+            None => gap = true,
+        }
+    }
+    segments
+}
+
 /// A node as the map draws it.
 #[derive(Debug, Serialize)]
 struct Marker {
@@ -697,7 +727,20 @@ pub fn MapView() -> impl IntoView {
         let Some(element) = element.get() else {
             return false;
         };
-        let pick = Closure::<dyn Fn(Option<u32>)>::new(move |num| live.map_pick.set(num));
+        // A route being picked: a node is its next hop, not opened.
+        let pick = Closure::<dyn Fn(Option<u32>)>::new(move |num: Option<u32>| {
+            let picking = untrack(|| {
+                live.route_pick
+                    .with(|p| p.as_ref().is_some_and(|p| p.picking))
+            });
+            if picking {
+                if let Some(num) = num {
+                    crate::route_edit::pick_on_map(live, num);
+                }
+                return;
+            }
+            live.map_pick.set(num);
+        });
         // Called by the map, not by anything reactive: what it reads, it
         // reads as it is now.
         let act = Closure::<dyn Fn(u32, String)>::new(move |num, what: String| {
@@ -934,6 +977,18 @@ pub fn MapView() -> impl IntoView {
     // any node is heard, which drew it anew all the while, blinking on a
     // vector map.
     let route_drawing = Memo::new(move |_| {
+        // A route being picked: from the radio through those picked to the
+        // node it goes to, one way, among the nodes that can be picked.
+        if let Some(picked) = crate::route_edit::picked(live) {
+            let drawing = RouteDrawing {
+                id: PICKING,
+                towards: placed_segments(&picked.chain),
+                back: Vec::new(),
+                relays: picked.hops.iter().flatten().copied().collect(),
+                nodes: picked.nodes,
+            };
+            return serde_json::to_string(&drawing).ok();
+        }
         let drawing = live.map_route.get().and_then(|num| {
             // One picked of those before, while it is to this node; its last,
             // otherwise.
@@ -1086,6 +1141,7 @@ pub fn MapView() -> impl IntoView {
                 <p class="map-empty card dim">{t!(i18n, map_empty)}</p>
             </Show>
             <RouteNotice />
+            <crate::route_edit::RoutePickBar />
         </div>
     }
 }

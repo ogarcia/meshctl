@@ -2230,6 +2230,30 @@
         gap: 2px 8px;
       }
       .route-hops .icon-button svg { width: 16px; height: 16px; }
+      .route-hops .hash-line {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 8px;
+      }
+      .route-hops .radio-row.stuck {
+        border-color: var(--mc-warn);
+        background: color-mix(in srgb, var(--mc-warn) 8%, var(--mc-surface));
+      }
+      .route-hops .hop-stuck {
+        flex-basis: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 6px;
+        margin-top: 4px;
+        font-size: 12px;
+      }
+      .route-hops .hop-stuck button {
+        font-size: 12px;
+        padding: 2px 8px;
+        border-radius: 6px;
+      }
       .route-found {
         list-style: none;
         margin: 0;
@@ -2260,6 +2284,12 @@
       }
       .route-found li:last-child button { border-bottom: 0; }
       .route-found .nothing { padding: 8px 12px; }
+      /* The search for a hop, and beside it the way to pick them on the map. */
+      .route-search { display: flex; gap: 8px; }
+      .route-search input { flex: 1; min-width: 0; }
+      .route-search button { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+      .route-search .icon { display: flex; color: var(--mc-muted); }
+      .route-search svg { width: 16px; height: 16px; }
       .route-found button:hover { background: var(--mc-soft); }
       .route-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; }
       .route-foot .problem { flex: 1 1 100%; font-size: 13px; color: var(--mc-danger); }
@@ -3324,6 +3354,17 @@
       }
       .map-route-notice button:hover,
       .notice .close:hover { background: var(--mc-raised); color: var(--mc-text); }
+      /* A route picked on the map: its words' buttons, round as the notice. */
+      .map-route-notice button.pick-action {
+        width: auto;
+        padding: 0 12px;
+        border-radius: 999px;
+        font-size: 13px;
+        color: var(--mc-text);
+        white-space: nowrap;
+      }
+      .map-route-notice button.pick-action:disabled { opacity: 0.4; background: none; }
+      .map-route-notice button.pick-action.primary { background: var(--mc-primary); color: var(--mc-on-primary, #fff); }
       .map-route-notice button svg,
       .notice .close svg { width: 16px; height: 16px; }
       .mc-picker-popup .leaflet-popup-content { margin: 6px; width: 260px !important; max-width: calc(100vw - 64px); }
@@ -5685,6 +5726,11 @@
         .path-actions button { flex: 1 1 0; }
         .path-actions span { flex-basis: 100%; }
         .route-edit .segmented { max-width: none; }
+        .route-search { flex-wrap: wrap; }
+        .route-search button { flex: 1 1 100%; justify-content: center; }
+        /* Picking a route on the map: how many so far and its buttons, no more. */
+        .map-route-pick > span:first-child { display: none; }
+        .map-route-pick .route-key { padding-left: 0; border-left: 0; }
         .channel-row .channel-facts:empty { display: none; }
         /* A packet's copy as wide as its drawer, as all above it. */
         .drawer-foot .packet-copy { width: 100%; justify-content: center; }

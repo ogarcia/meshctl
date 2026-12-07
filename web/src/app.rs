@@ -64,6 +64,31 @@ pub enum Back {
     Node(u32),
 }
 
+/// A MeshCore route being given by picking its repeaters on the map, from
+/// its drawer, which takes it back as it was left and with what was picked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoutePick {
+    /// The node whose page the drawer is on, to go back to.
+    pub page: u32,
+    /// The drawer's own node: a contact's, or none where it is picked in it.
+    pub drawer: Option<u32>,
+    /// The node the route goes to, or that node by its hash alone.
+    pub target: Option<u32>,
+    pub end: Option<String>,
+    /// How many bytes a hop.
+    pub width: u8,
+    /// The hops, from the radio out: those it had, and those picked.
+    pub hops: Vec<String>,
+    /// The node each hop was picked as, on the map, where several share
+    /// its hash: none for those it had.
+    pub picked: Vec<Option<u32>>,
+    /// Those it had, and the nodes they were, for nothing picked.
+    pub kept: Vec<String>,
+    pub kept_picked: Vec<Option<u32>>,
+    /// While on the map; done, back to the drawer.
+    pub picking: bool,
+}
+
 /// How many steps back are kept: enough for any walk through neighbours.
 const BACK_KEPT: usize = 20;
 
@@ -282,6 +307,8 @@ pub struct Live {
     /// Whether a route to trace along is being given, in its drawer: from
     /// the radio's own page.
     pub trying_route: RwSignal<bool>,
+    /// A route being picked on the map, or picked, for its drawer.
+    pub route_pick: RwSignal<Option<RoutePick>>,
     /// Whether the window to add from a link is open.
     pub adding_link: RwSignal<Option<crate::links::LinkWant>>,
     /// A link to add offered from elsewhere, as a contact or a channel
@@ -441,6 +468,7 @@ impl Live {
             history: RwSignal::new(false),
             removing: RwSignal::new(false),
             trying_route: RwSignal::new(false),
+            route_pick: RwSignal::new(None),
             adding_link: RwSignal::new(None),
             offered_link: RwSignal::new(None),
             map_spot: RwSignal::new(None),
@@ -939,6 +967,15 @@ impl Live {
         self.back.set(back);
         // Another node's page, at its top.
         self.scroll_to(0);
+    }
+
+    /// Back to a node's page from a page it went to for a while, as the map
+    /// to pick a route: no step back added, scrolled as it was left.
+    pub fn return_to_node(self, node: u32) {
+        self.leave();
+        let top = self.left_at(Back::Node(node));
+        self.show_node(node);
+        self.scroll_to(top);
     }
 
     /// Shows a node's page, and reads what it shows.

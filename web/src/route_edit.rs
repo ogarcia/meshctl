@@ -20,6 +20,7 @@ const GRIP: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/gri
 const UP: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/chevron-up.svg");
 const DOWN: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/chevron-down.svg");
 const CLOSE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/x.svg");
+const MAP: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/map.svg");
 
 /// The most bytes a route holds, as the firmware keeps it.
 const PATH_BYTES: usize = 64;
@@ -65,15 +66,22 @@ pub fn typed_hop(text: &str, width: u8) -> Option<String> {
         .then_some(text)
 }
 
-/// A route's hops at another width. Narrower, each is cut; wider takes the
-/// whole key, so each must be the start of one relay's alone. None if any
-/// is not: nothing is guessed.
+/// A hash as wide as a route's: cut to it, if it is longer, as one written
+/// or found wider is kept whole for the route to widen again.
+pub fn cut(hash: &str, width: u8) -> &str {
+    &hash[..hash.len().min(usize::from(width) * 2)]
+}
+
+/// A route's hops at another width, each kept as long as it was known:
+/// narrower, as it is, cut where it is used; wider, as it is if as long,
+/// or else the whole key, so each must be the start of one relay's alone.
+/// None if any is not: nothing is guessed.
 pub fn rewidth(hops: &[String], width: u8, relays: &[Relay]) -> Option<Vec<String>> {
     let digits = usize::from(width) * 2;
     hops.iter()
         .map(|hop| {
             if hop.len() >= digits {
-                Some(hop[..digits].to_owned())
+                Some(hop.clone())
             } else {
                 match relays_of(hop, relays).as_slice() {
                     [relay] => Some(relay.hash(width)),
@@ -82,6 +90,69 @@ pub fn rewidth(hops: &[String], width: u8, relays: &[Relay]) -> Option<Vec<Strin
             }
         })
         .collect()
+}
+
+/// A hop of a route given by hand: its hash, as long as it is known, and
+/// the relay it is, where known for sure: picked from a list or on the
+/// map, or chosen among those that share its hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub hash: String,
+    pub node: Option<u32>,
+}
+
+impl Step {
+    /// A hop known by its hash alone.
+    pub fn of(hash: String) -> Self {
+        Self { hash, node: None }
+    }
+
+    /// Its hash at a route's width.
+    pub fn at(&self, width: u8) -> &str {
+        cut(&self.hash, width)
+    }
+
+    /// The relay it is: the one it was picked as, or the only one whose key
+    /// starts as its hash does.
+    pub fn relay<'a>(&self, relays: &'a [Relay]) -> Option<&'a Relay> {
+        match self.node {
+            Some(num) => relays.iter().find(|r| r.num == num),
+            None => match relays_of(&self.hash, relays).as_slice() {
+                [relay] => Some(relay),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// A route's hops at another width, as [`rewidth`] has them, but each as
+/// the relay it was picked as where it was. Those that cannot be widened,
+/// by where they are, if any.
+pub fn rewidth_steps(steps: &[Step], width: u8, relays: &[Relay]) -> Result<Vec<Step>, Vec<usize>> {
+    let digits = usize::from(width) * 2;
+    let mut stuck = Vec::new();
+    let again: Vec<Step> = steps
+        .iter()
+        .enumerate()
+        .filter_map(|(at, step)| {
+            if step.hash.len() >= digits {
+                return Some(step.clone());
+            }
+            let relay = step.relay(relays);
+            if relay.is_none() {
+                stuck.push(at);
+            }
+            relay.map(|relay| Step {
+                hash: relay.hash(width),
+                node: Some(relay.num),
+            })
+        })
+        .collect();
+    if stuck.is_empty() {
+        Ok(again)
+    } else {
+        Err(stuck)
+    }
 }
 
 /// The relays looked for, by name or the start of their hash at the width
@@ -206,13 +277,52 @@ pub fn RouteDrawer(
     let i18n = use_i18n();
     let live = expect_context::<Live>();
     let fixed = num.is_some();
-    let target = RwSignal::new(num);
+    // Back from picking its repeaters on the map: open again, as it was
+    // left, with those picked; read from the radio, nothing.
+    let back = live
+        .route_pick
+        .get_untracked()
+        .filter(|p| !p.picking && p.drawer == num);
+    let skip_reset = StoredValue::new(back.is_some());
+    let skip_load = StoredValue::new(back.is_some());
+    let target = RwSignal::new(back.as_ref().map_or(num, |b| b.target));
     // Or, picked in it, a node known by no more than its hash, written.
-    let end = RwSignal::new(None::<String>);
+    let end = RwSignal::new(back.as_ref().and_then(|b| b.end.clone()));
     let chosen = move || target.with(Option::is_some) || end.with(Option::is_some);
-    let width = RwSignal::new(1u8);
+    let width = RwSignal::new(back.as_ref().map_or(1u8, |b| b.width));
     let direct = RwSignal::new(false);
-    let hops = RwSignal::new(Vec::<String>::new());
+    let hops = RwSignal::new(
+        back.as_ref()
+            .map(|b| {
+                b.hops
+                    .iter()
+                    .enumerate()
+                    .map(|(at, hash)| Step {
+                        hash: hash.clone(),
+                        node: b.picked.get(at).copied().flatten(),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
+    );
+    // A width asked for that some hops kept from: those are marked, until
+    // each is chosen or taken out, or another width is had.
+    let widening = RwSignal::new(None::<u8>);
+    // Kept until the drawer closes, not taken at once: the page may draw it
+    // anew as it reads its node, and it comes back as it was again.
+    if back.is_some() {
+        open.set(true);
+    }
+    Effect::new(move |_| {
+        if !open.get() {
+            let done = live
+                .route_pick
+                .with_untracked(|p| p.as_ref().is_some_and(|p| !p.picking && p.drawer == num));
+            if done {
+                live.route_pick.set(None);
+            }
+        }
+    });
     let query = RwSignal::new(String::new());
     let looking = RwSignal::new(String::new());
     let problem = RwSignal::new(None::<String>);
@@ -222,6 +332,10 @@ pub fn RouteDrawer(
     // Picked anew each time it opens, when picked in it.
     Effect::new(move |_| {
         if open.get() && !fixed {
+            if skip_reset.get_value() {
+                skip_reset.set_value(false);
+                return;
+            }
             target.set(None);
             end.set(None);
             looking.set(String::new());
@@ -234,7 +348,12 @@ pub fn RouteDrawer(
             return;
         }
         let picked = target.get();
+        if skip_load.get_value() {
+            skip_load.set_value(false);
+            return;
+        }
         problem.set(None);
+        widening.set(None);
         query.set(String::new());
         tried.set(None);
         let route = untrack(|| {
@@ -245,7 +364,7 @@ pub fn RouteDrawer(
             Some(route) => {
                 width.set(route.hash_size.clamp(1, 3));
                 direct.set(route.hops.is_empty());
-                hops.set(route.hops);
+                hops.set(route.hops.into_iter().map(Step::of).collect());
             }
             None => {
                 width.set(1);
@@ -265,26 +384,102 @@ pub fn RouteDrawer(
             }
         }
     });
+    // The first marked in sight, wherever the list was left.
+    let show_marked = || {
+        request_animation_frame(|| {
+            if let Some(marked) = document()
+                .query_selector(".route-edit .stuck")
+                .ok()
+                .flatten()
+            {
+                let options = web_sys::ScrollIntoViewOptions::new();
+                options.set_behavior(web_sys::ScrollBehavior::Smooth);
+                options.set_block(web_sys::ScrollLogicalPosition::Center);
+                marked.scroll_into_view_with_scroll_into_view_options(&options);
+            }
+        });
+    };
     let set_width = move |to: u8| {
+        // The width it has again: what another one marked, let go.
         if to == width.get_untracked() {
+            widening.set(None);
             return;
         }
-        // The node written by its hash too, among those it may be.
-        let again = known.with_untracked(|relays| hops.with_untracked(|h| rewidth(h, to, relays)));
+        // Those that cannot be widened marked, to choose or take out; the
+        // node written by its hash too, among those it may be.
+        let again =
+            known.with_untracked(|relays| hops.with_untracked(|h| rewidth_steps(h, to, relays)));
         let end_again = match end.get_untracked() {
             Some(hash) => rewidth(&[hash], to, &ends(live)).map(|mut e| e.pop()),
             None => Some(None),
         };
-        match again.zip(end_again) {
-            Some((again, end_again)) if again.len() <= most_hops(to) => {
-                problem.set(None);
-                hops.set(again);
-                end.set(end_again);
-                width.set(to);
-            }
-            Some(_) => problem.set(Some(t_string!(i18n, route_edit_too_long).to_owned())),
-            None => problem.set(Some(t_string!(i18n, route_edit_cannot_widen).to_owned())),
+        let (Ok(again), Some(end_again)) = (again, end_again) else {
+            problem.set(None);
+            widening.set(Some(to));
+            show_marked();
+            return;
+        };
+        widening.set(None);
+        if again.len() <= most_hops(to) {
+            problem.set(None);
+            hops.set(again);
+            end.set(end_again);
+            width.set(to);
+        } else {
+            problem.set(Some(t_string!(i18n, route_edit_too_long).to_owned()));
         }
+    };
+    // Those a width asked for is kept from: by where they are.
+    let stuck = move || -> Vec<usize> {
+        let Some(to) = widening.get() else {
+            return Vec::new();
+        };
+        known.with(|relays| hops.with(|h| rewidth_steps(h, to, relays).err().unwrap_or_default()))
+    };
+    // And the node written by its hash, if it keeps it too: those known it
+    // may be, none or several.
+    let end_stuck = move || -> Option<Vec<Relay>> {
+        let to = widening.get()?;
+        let hash = end.get()?;
+        if hash.len() >= usize::from(to) * 2 {
+            return None;
+        }
+        let all = ends(live);
+        let sharing: Vec<Relay> = relays_of(&hash, &all).into_iter().cloned().collect();
+        (sharing.len() != 1).then_some(sharing)
+    };
+    // Each marked chosen or taken out: the width asked for, at last.
+    Effect::new(move |_| {
+        if let Some(to) = widening.get()
+            && stuck().is_empty()
+            && end_stuck().is_none()
+        {
+            untrack(|| set_width(to));
+        }
+    });
+    // What is said of those marked: which to choose, if any can be chosen,
+    // or else to take them out.
+    let marked = move || {
+        let to = widening.get()?;
+        let at = stuck();
+        let end_sharing = end_stuck();
+        if at.is_empty() && end_sharing.is_none() {
+            return None;
+        }
+        let choosable = end_sharing.is_some_and(|s| !s.is_empty())
+            || known.with(|relays| {
+                hops.with(|h| {
+                    at.iter()
+                        .filter_map(|&at| h.get(at))
+                        .any(|step| !relays_of(&step.hash, relays).is_empty())
+                })
+            });
+        let text = if choosable {
+            t_string!(i18n, route_edit_marked)
+        } else {
+            t_string!(i18n, route_edit_marked_unknown)
+        };
+        Some(view! { <span class="problem">{text.replace("{n}", &to.to_string())}</span> })
     };
     let width_button = move |w: u8| {
         let on = move || width.get() == w;
@@ -294,26 +489,52 @@ pub fn RouteDrawer(
                 role="radio"
                 class:on=on
                 aria-checked=move || on().to_string()
-                on:click=move |_| set_width(w)
+                on:click=move |_| untrack(|| set_width(w))
             >
                 {move || t_string!(i18n, route_edit_bytes).replace("{n}", &w.to_string())}
             </button>
         }
     };
     let full = move || hops.with(Vec::len) >= most_hops(width.get());
-    let add = move |hop: String| {
+    let add = move |hop: String, node: Option<u32>| {
         if full() {
             return;
         }
-        hops.update(|h| h.push(hop));
+        hops.update(|h| h.push(Step { hash: hop, node }));
         query.set(String::new());
         problem.set(None);
+    };
+    // To the map, to pick its repeaters there, one after another: the
+    // drawer as it is left, to come back to.
+    let to_map = move || {
+        let Some(page) = live.node.get_untracked() else {
+            return;
+        };
+        let now = hops.get_untracked();
+        let hashes: Vec<String> = now.iter().map(|s| s.hash.clone()).collect();
+        live.route_pick.set(Some(crate::app::RoutePick {
+            page,
+            drawer: num,
+            target: target.get_untracked(),
+            end: end.get_untracked(),
+            width: width.get_untracked(),
+            hops: hashes.clone(),
+            picked: now.iter().map(|s| s.node).collect(),
+            kept_picked: now.iter().map(|s| s.node).collect(),
+            kept: hashes,
+            picking: true,
+        }));
+        open.set(false);
+        live.map_pick.set(None);
+        live.map_route.set(None);
+        live.go(crate::app::Page::Map);
     };
     let unknown = move || t_string!(i18n, route_edit_unknown).to_owned();
     // In another order by dragging, as radios and channels are, or by
     // their arrows, which a finger has.
     let sortable = crate::sortable::Sortable::new();
     let reorder = move |from: usize, to: usize| {
+        problem.set(None);
         hops.update(|h| {
             if from < h.len() && to < h.len() {
                 let hop = h.remove(from);
@@ -321,17 +542,66 @@ pub fn RouteDrawer(
             }
         });
     };
+    // A hop shared by several taken as one of them.
+    let choose = move |at: usize, num: u32| {
+        hops.update(|h| {
+            if let Some(step) = h.get_mut(at) {
+                step.node = Some(num);
+            }
+        });
+    };
     let list = move || {
         let relays = known.get();
+        let wide = width.get();
         let all = hops.get();
         let count = all.len();
+        let stuck = stuck();
         all.into_iter()
             .enumerate()
-            .map(|(at, hop)| {
-                let (name, shared) = hop_name(&hop, &relays, &unknown());
+            .map(|(at, step)| {
+                let (name, shared) = match step.node.and_then(|num| {
+                    relays.iter().find(|r| r.num == num)
+                }) {
+                    Some(relay) => (relay.name.clone(), false),
+                    None => hop_name(&step.hash, &relays, &unknown()),
+                };
+                let hop = step.at(wide).to_owned();
+                // Kept from the width asked for: which of those sharing it,
+                // or none known, to take out.
+                let is_stuck = stuck.contains(&at);
+                let blocked = is_stuck.then(|| {
+                    let sharing: Vec<Relay> =
+                        relays_of(&hop, &relays).into_iter().cloned().collect();
+                    if sharing.is_empty() {
+                        view! {
+                            <span class="hop-stuck problem">{t!(i18n, route_edit_take_out)}</span>
+                        }
+                        .into_any()
+                    } else {
+                        let options = sharing
+                            .into_iter()
+                            .map(|relay| {
+                                let num = relay.num;
+                                view! {
+                                    <button type="button" on:click=move |_| choose(at, num)>
+                                        {relay.name}
+                                    </button>
+                                }
+                            })
+                            .collect_view();
+                        view! {
+                            <span class="hop-stuck">
+                                <span class="problem">{t!(i18n, route_edit_which)}</span>
+                                {options}
+                            </span>
+                        }
+                        .into_any()
+                    }
+                });
                 view! {
                     <div
                         class="radio-row route-hop"
+                        class:stuck=is_stuck
                         class:dragging=move || sortable.dragged(at)
                         style=move || sortable.style(at)
                         draggable="true"
@@ -360,17 +630,23 @@ pub fn RouteDrawer(
                         <span class="at dim">{at + 1}</span>
                         <span class="who">
                             <span class="name" class:dim=shared>{name}</span>
-                            <code>{hop}</code>
-                            {shared.then(|| view! {
-                                <span class="shared dim">{t!(i18n, route_edit_shared)}</span>
-                            })}
+                            <span class="hash-line">
+                                <code>{hop}</code>
+                                {shared.then(|| view! {
+                                    <span class="shared dim">{t!(i18n, route_edit_shared)}</span>
+                                })}
+                            </span>
+                            {blocked}
                         </span>
                         <button
                             type="button"
                             class="icon-button"
                             title=move || t_string!(i18n, route_edit_remove)
                             aria-label=move || t_string!(i18n, route_edit_remove)
-                            on:click=move |_| hops.update(|h| { h.remove(at); })
+                            on:click=move |_| {
+                                problem.set(None);
+                                hops.update(|h| { h.remove(at); });
+                            }
                             inner_html=CLOSE
                         ></button>
                     </div>
@@ -400,9 +676,10 @@ pub fn RouteDrawer(
                 let hash = relay.hash(w);
                 let sharing = relays_of(&hash, &relays).len();
                 let pick = hash.clone();
+                let num = relay.num;
                 view! {
                     <li>
-                        <button type="button" on:click=move |_| add(pick.clone())>
+                        <button type="button" on:click=move |_| add(pick.clone(), Some(num))>
                             <span class="name">{relay.name.clone()}</span>
                             <code>{hash}</code>
                             {(sharing > 1).then(|| view! {
@@ -419,7 +696,7 @@ pub fn RouteDrawer(
             let pick = hop.clone();
             view! {
                 <li>
-                    <button type="button" on:click=move |_| add(pick.clone())>
+                    <button type="button" on:click=move |_| add(pick.clone(), None)>
                         <span class="name">{t!(i18n, route_edit_add_typed)}</span>
                         <code>{hop}</code>
                     </button>
@@ -447,7 +724,11 @@ pub fn RouteDrawer(
         hops: if direct.get_untracked() {
             Vec::new()
         } else {
-            hops.get_untracked()
+            hops.with_untracked(|h| {
+                h.iter()
+                    .map(|s| s.at(width.get_untracked()).to_owned())
+                    .collect()
+            })
         },
     };
     let save = move |_| {
@@ -490,7 +771,9 @@ pub fn RouteDrawer(
         let num = match (target.get_untracked(), end.get_untracked()) {
             (Some(num), _) => num,
             (None, Some(hash)) => {
-                route.hops.push(hash);
+                route
+                    .hops
+                    .push(cut(&hash, width.get_untracked()).to_owned());
                 0
             }
             (None, None) => return,
@@ -552,6 +835,7 @@ pub fn RouteDrawer(
         view! {
             <div class="route-foot">
                 {move || problem.get().map(|text| view! { <span class="problem">{text}</span> })}
+                {marked}
                 <button type="button" on:click=move |_| open.set(false)>
                     {t!(i18n, route_edit_cancel)}
                 </button>
@@ -588,7 +872,7 @@ pub fn RouteDrawer(
             .with(|traces| traces.iter().find(|t| t.id == id).cloned())?;
         Some(view! {
             <div class="field route-tried">
-                <TraceCard traceroute end=end.get() />
+                <TraceCard traceroute end=end.get().map(|e| cut(&e, width.get()).to_owned()) />
             </div>
         })
     };
@@ -598,24 +882,72 @@ pub fn RouteDrawer(
         if fixed {
             return None;
         }
-        // Picked among those known, by its name, or written, by its hash.
+        // Picked among those known, by its name, or written, by its hash:
+        // whose it may be, if any is known.
         let picked = match (target.get(), end.get()) {
             (Some(num), _) => ends(live)
                 .into_iter()
                 .find(|known| known.num == num)
-                .map(|known| (known.name.clone(), known.hash(width.get()))),
-            (None, Some(hash)) => Some((unknown(), hash)),
+                .map(|known| (known.name.clone(), false, known.hash(width.get()))),
+            (None, Some(hash)) => {
+                let (name, shared) = hop_name(&hash, &ends(live), &unknown());
+                Some((name, shared, cut(&hash, width.get()).to_owned()))
+            }
             (None, None) => None,
         };
+        // Kept from the width asked for: which of those sharing it, or that
+        // no node known has it.
+        let blocked = end_stuck().map(|sharing| {
+            if sharing.is_empty() {
+                view! {
+                    <span class="hop-stuck problem">{t!(i18n, route_try_end_unknown)}</span>
+                }
+                .into_any()
+            } else {
+                let options = sharing
+                    .into_iter()
+                    .map(|known| {
+                        let num = known.num;
+                        view! {
+                            <button
+                                type="button"
+                                on:click=move |_| {
+                                    // That node now, the route as it is.
+                                    skip_load.set_value(true);
+                                    target.set(Some(num));
+                                    end.set(None);
+                                }
+                            >
+                                {known.name}
+                            </button>
+                        }
+                    })
+                    .collect_view();
+                view! {
+                    <span class="hop-stuck">
+                        <span class="problem">{t!(i18n, route_edit_which)}</span>
+                        {options}
+                    </span>
+                }
+                .into_any()
+            }
+        });
+        let is_stuck = blocked.is_some();
         Some(match picked {
-            Some((name, hash)) => view! {
+            Some((name, shared, hash)) => view! {
                 <div class="field">
                     <span class="dim">{t!(i18n, route_try_to)}</span>
                     <div class="route-hops">
-                        <div class="radio-row route-hop route-end">
+                        <div class="radio-row route-hop route-end" class:stuck=is_stuck>
                             <span class="who">
-                                <span class="name">{name}</span>
-                                <code>{hash}</code>
+                                <span class="name" class:dim=shared>{name}</span>
+                                <span class="hash-line">
+                                    <code>{hash}</code>
+                                    {shared.then(|| view! {
+                                        <span class="shared dim">{t!(i18n, route_edit_shared)}</span>
+                                    })}
+                                </span>
+                                {blocked}
                             </span>
                             <button
                                 type="button"
@@ -704,7 +1036,7 @@ pub fn RouteDrawer(
                                     ev.prevent_default();
                                     // That of a node known, alone: that node.
                                     let w = u8::try_from(hash.len() / 2).unwrap_or(1);
-                                    let all = ends(live);
+                                    let all = untrack(|| ends(live));
                                     match all.iter().filter(|k| k.hash(w) == hash).collect::<Vec<_>>()[..] {
                                         [known] => target.set(Some(known.num)),
                                         _ => take_written(hash),
@@ -780,21 +1112,34 @@ pub fn RouteDrawer(
                         </Show>
                     </div>
                     <div class="field">
-                        <input
-                            type="search"
-                            placeholder=move || t_string!(i18n, route_edit_search)
-                            disabled=full
-                            prop:value=move || query.get()
-                            on:input=move |ev| query.set(event_target_value(&ev))
-                            on:keydown=move |ev| {
-                                if ev.key() == "Enter"
-                                    && let Some(hop) = typed_hop(&query.get_untracked(), width.get_untracked())
-                                {
-                                    ev.prevent_default();
-                                    add(hop);
+                        <div class="route-search">
+                            <input
+                                type="search"
+                                placeholder=move || t_string!(i18n, route_edit_search)
+                                disabled=full
+                                prop:value=move || query.get()
+                                on:input=move |ev| query.set(event_target_value(&ev))
+                                on:keydown=move |ev| {
+                                    if ev.key() == "Enter"
+                                        && let Some(hop) = typed_hop(&query.get_untracked(), width.get_untracked())
+                                    {
+                                        ev.prevent_default();
+                                        add(hop, None);
+                                    }
                                 }
-                            }
-                        />
+                            />
+                            // Or picked on the map, one after another.
+                            <button
+                                type="button"
+                                class="with-icon"
+                                disabled=full
+                                title=move || t_string!(i18n, route_pick_on_map)
+                                on:click=move |_| to_map()
+                            >
+                                <span class="icon" inner_html=MAP></span>
+                                <span class="label">{t!(i18n, route_pick_on_map)}</span>
+                            </button>
+                        </div>
                         {found}
                     </div>
                 </Show>
@@ -802,6 +1147,146 @@ pub fn RouteDrawer(
                 </Show>
             </div>
         </Drawer>
+    }
+}
+
+/// A route being picked on the map, if it is.
+fn picking(live: Live) -> Option<crate::app::RoutePick> {
+    live.route_pick.get().filter(|p| p.picking)
+}
+
+/// A node picked on the map while a route is: the next hop, if it is a
+/// repeater or a room the route can go through, not the same one twice in
+/// a row, and as long as there is room for it.
+pub fn pick_on_map(live: Live, num: u32) {
+    let Some(pick) = untrack(|| picking(live)) else {
+        return;
+    };
+    let relay = untrack(|| relays(live, pick.target.unwrap_or_default()))
+        .into_iter()
+        .find(|r| r.num == num);
+    let Some(relay) = relay else {
+        return;
+    };
+    let hash = relay.hash(pick.width);
+    live.route_pick.update(|p| {
+        if let Some(p) = p
+            && p.hops.last().is_none_or(|last| cut(last, p.width) != hash)
+            && p.hops.len() < most_hops(p.width)
+        {
+            p.hops.push(hash);
+            p.picked.push(Some(num));
+        }
+    });
+}
+
+/// A route being picked, as the map draws it: where each of its nodes is,
+/// from the radio out to the node it goes to, those that cannot be placed
+/// as none; and the nodes it shows meanwhile, those that can be picked and
+/// the ends.
+pub struct Picked {
+    pub chain: Vec<Option<(f64, f64)>>,
+    pub hops: Vec<Option<(f64, f64)>>,
+    pub nodes: Vec<u32>,
+}
+
+/// The route being picked, if one is, as [`Picked`] says.
+pub fn picked(live: Live) -> Option<Picked> {
+    let pick = picking(live)?;
+    let own = live
+        .status
+        .with(|s| s.as_ref()?.local.as_ref().map(|l| l.num));
+    let to = pick.target.unwrap_or_default();
+    let relays = relays(live, to);
+    let at = |num: u32| {
+        live.nodes.with(|nodes| {
+            let position = nodes.get(&num)?.position.as_ref()?;
+            Some((position.latitude, position.longitude))
+        })
+    };
+    // A hop is placed where it was picked; else only when one node alone
+    // has its hash.
+    let hops: Vec<Option<(f64, f64)>> = pick
+        .hops
+        .iter()
+        .enumerate()
+        .map(|(i, hop)| match pick.picked.get(i).copied().flatten() {
+            Some(num) => at(num),
+            None => match relays_of(hop, &relays).as_slice() {
+                [relay] => at(relay.num),
+                _ => None,
+            },
+        })
+        .collect();
+    let end = match (&pick.target, &pick.end) {
+        (Some(num), _) => at(*num),
+        (None, Some(hash)) => match relays_of(hash, &ends(live)).as_slice() {
+            [known] => at(known.num),
+            _ => None,
+        },
+        (None, None) => None,
+    };
+    let mut chain = vec![own.and_then(at)];
+    chain.extend(hops.iter().copied());
+    chain.push(end);
+    let mut nodes: Vec<u32> = relays.iter().map(|r| r.num).collect();
+    nodes.extend(own);
+    nodes.extend(pick.target);
+    Some(Picked { chain, hops, nodes })
+}
+
+/// Over the map while a route is picked on it: what to do, how many hops
+/// so far, and the way back to its drawer, with them or without.
+#[component]
+pub fn RoutePickBar() -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let done = move |keep: bool| {
+        let Some(pick) = live.route_pick.get_untracked() else {
+            return;
+        };
+        let page = pick.page;
+        live.route_pick.update(|p| {
+            if let Some(p) = p {
+                if !keep {
+                    p.hops = p.kept.clone();
+                    p.picked = p.kept_picked.clone();
+                }
+                p.picking = false;
+            }
+        });
+        live.return_to_node(page);
+    };
+    move || {
+        let pick = picking(live)?;
+        let count = pick.hops.len();
+        Some(view! {
+            <div class="map-route-notice map-route-pick" role="status">
+                <span>{t!(i18n, route_pick_hint)}</span>
+                <span class="route-key">
+                    {t_string!(i18n, route_pick_count).replace("{n}", &count.to_string())}
+                </span>
+                <button
+                    type="button"
+                    class="pick-action"
+                    disabled=count == 0
+                    on:click=move |_| live.route_pick.update(|p| {
+                        if let Some(p) = p {
+                            p.hops.pop();
+                            p.picked.pop();
+                        }
+                    })
+                >
+                    {t!(i18n, route_pick_undo)}
+                </button>
+                <button type="button" class="pick-action" on:click=move |_| done(false)>
+                    {t!(i18n, route_edit_cancel)}
+                </button>
+                <button type="button" class="pick-action primary" on:click=move |_| done(true)>
+                    {t!(i18n, route_pick_done)}
+                </button>
+            </div>
+        })
     }
 }
 
@@ -831,9 +1316,9 @@ mod tests {
         assert_eq!(typed_hop("0x7f", 1).as_deref(), Some("7f"));
         assert_eq!(typed_hop("a3f", 2), None);
         assert_eq!(typed_hop("zz", 1), None);
-        // Narrower, cut; wider, only where one relay alone has it.
+        // Narrower, kept whole; wider, only where one relay alone has it.
         let hops = vec!["555c".to_owned(), "5259".to_owned()];
-        assert_eq!(rewidth(&hops, 1, &relays).unwrap(), ["55", "52"]);
+        assert_eq!(rewidth(&hops, 1, &relays).unwrap(), ["555c", "5259"]);
         assert_eq!(rewidth(&hops, 3, &relays).unwrap(), ["555c63", "525960"]);
         assert_eq!(rewidth(&["52".to_owned()], 2, &relays), None);
         assert_eq!(rewidth(&["99".to_owned()], 2, &relays), None);
@@ -849,5 +1334,46 @@ mod tests {
         assert_eq!(relays_of("52", &relays).len(), 2);
         assert!(hop_name("52", &relays, "?").1);
         assert_eq!(hop_name("99", &relays, "?").0, "?");
+    }
+
+    #[test]
+    fn a_pinned_hop_widens_to_its_own_relay() {
+        let relays = [
+            relay(2, "Punta Nariga", "5259606767"),
+            relay(3, "Punta Frouxeira", "52aa000000"),
+        ];
+        let steps = vec![
+            Step::of("52".into()),
+            Step {
+                hash: "52".into(),
+                node: Some(3),
+            },
+            Step::of("99".into()),
+        ];
+        // The shared and the unknown hold it back, the pinned one does not.
+        assert_eq!(rewidth_steps(&steps, 2, &relays).unwrap_err(), [0, 2]);
+        let wider = rewidth_steps(&steps[1..2], 2, &relays).unwrap();
+        assert_eq!(wider[0].hash, "52aa");
+        assert_eq!(wider[0].node, Some(3));
+        // Narrower always goes, keeping what each was, whole.
+        let narrower = rewidth_steps(&wider, 1, &relays).unwrap();
+        assert_eq!(narrower[0].hash, "52aa");
+        assert_eq!(narrower[0].at(1), "52");
+        assert_eq!(narrower[0].node, Some(3));
+    }
+
+    #[test]
+    fn a_hash_written_wider_widens_again() {
+        // Written at 2 B, known to none: to 1 B and back, as it was.
+        let written = vec![Step::of("abcd".into())];
+        let narrower = rewidth_steps(&written, 1, &[]).unwrap();
+        assert_eq!(narrower[0].at(1), "ab");
+        let again = rewidth_steps(&narrower, 2, &[]).unwrap();
+        assert_eq!(again[0].at(2), "abcd");
+        // Not wider than it was written.
+        assert_eq!(rewidth_steps(&written, 3, &[]).unwrap_err(), [0]);
+        assert_eq!(rewidth(&["abcd".to_owned()], 1, &[]).unwrap(), ["abcd"]);
+        assert_eq!(cut("abcd", 1), "ab");
+        assert_eq!(cut("ab", 2), "ab");
     }
 }
