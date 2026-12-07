@@ -742,6 +742,57 @@ pub fn answer(
             }
             None => error(6),
         },
+        // SEND_TELEMETRY_REQ: three bytes kept for later, alone for the
+        // radio's own telemetry, told at once; then a contact's key, for its
+        // own, asked of it over the air as SEND_BINARY_REQ's telemetry is,
+        // and told as it comes, by the first six bytes of its key.
+        0x27 if data.len() == 3 => {
+            let millivolts = radio
+                .battery_mv
+                .unwrap_or_else(|| u16::try_from(3_900 + random(250)).unwrap_or(4_000));
+            let mut push = vec![0x8b, 0];
+            push.extend(&crate::radio::me()[..6]);
+            push.extend(own_telemetry(millivolts));
+            meshctl_fakes::say!("own telemetry, {millivolts} mV");
+            vec![push]
+        }
+        0x27 => {
+            let Some(key) = data.get(3..).and_then(key_in) else {
+                return error(6);
+            };
+            let Some(to) = radio.contacts.iter().find(|c| c.key == key).cloned() else {
+                return error(2);
+            };
+            let tag: [u8; 4] = u32::try_from(random(u64::from(u32::MAX)))
+                .unwrap_or(1)
+                .to_le_bytes();
+            let mut sent = vec![0x06, u8::from(to.flood())];
+            sent.extend(tag);
+            sent.extend(3_000u32.to_le_bytes());
+            meshctl_fakes::say!("telemetry asked of {:?}", to.name);
+            // A companion tells what it shares; another, only to one
+            // logged in to it, as for SEND_BINARY_REQ.
+            let answer = if !to.ways.answers {
+                None
+            } else if to.kind == 1 {
+                crate::nodes::companion_telemetry(&to, 0xff)
+            } else {
+                to.ways.login.map(|acl| node_telemetry(acl & 3 >= 1))
+            };
+            if let Some(answer) = answer {
+                let events = events.clone();
+                let heard = heard_from(&to, PAYLOAD_RESPONSE, &tag, 4 + answer.len());
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(700 + random(1_000))).await;
+                    let _ = events.send(Event::Push(heard));
+                    let mut push = vec![0x8b, 0];
+                    push.extend(&key[..6]);
+                    push.extend(answer);
+                    let _ = events.send(Event::Push(push));
+                });
+            }
+            vec![sent]
+        }
         // GET_BATT_AND_STORAGE
         0x14 => {
             let mut frame = vec![0x0c];
@@ -1128,6 +1179,19 @@ impl Listing {
 /// How long it is down as it reboots: a companion on Wi-Fi back on it.
 pub const REBOOT_DOWN: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// The radio's own telemetry, in Cayenne LPP, as the firmware tells it: on
+/// its own channel, 1, its battery, in hundredths of a volt, and its
+/// microcontroller's temperature, in tenths of a degree, as an ESP32's or
+/// an nRF52's is; a Heltec V4 has no other sensor of its own.
+fn own_telemetry(millivolts: u16) -> Vec<u8> {
+    let mut data = vec![1, 116];
+    data.extend((millivolts / 10).to_be_bytes());
+    let tenths = 320 + i16::try_from(random(60)).unwrap_or(0);
+    data.extend([1, 103]);
+    data.extend(tenths.to_be_bytes());
+    data
+}
+
 /// Reboots it, as the firmware does: what it queued, in memory, lost; its
 /// contacts and settings, saved, kept.
 fn reboot(radio: &mut Radio) {
@@ -1247,6 +1311,29 @@ mod as_the_firmware {
         assert!(radio.lock().unwrap().queued.is_empty());
         assert!(meshctl_fakes::power_on());
         assert!(meshctl_fakes::powered());
+    }
+
+    #[tokio::test]
+    async fn telemetry_is_told_of_the_radio_at_once_and_of_a_contact_asked() {
+        let (radio, events) = radio();
+        radio.lock().unwrap().battery_mv = Some(3_870);
+        // Its own: at once, by its key, its battery and its temperature.
+        let told = answer(&[0x27, 0, 0, 0], &radio, &events);
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0][..2], [0x8b, 0]);
+        // Its key, the first six bytes: not compared, as another test may
+        // import another meanwhile.
+        assert_eq!(told[0].len(), 2 + 6 + 4 + 4);
+        assert_eq!(told[0][8..12], [1, 116, 0x01, 0x83]);
+        assert_eq!(told[0][12..14], [1, 103]);
+        // A contact's: sent, as a request is; one not kept, not found.
+        let key = [0x43; 32];
+        let ask = [&[0x27, 0, 0, 0][..], &key].concat();
+        assert_eq!(answer(&ask, &radio, &events), error(2));
+        answer(&add_contact(key), &radio, &events);
+        let sent = answer(&ask, &radio, &events);
+        assert_eq!(sent[0][0], 0x06);
+        assert_eq!(sent[0].len(), 10);
     }
 
     #[tokio::test]

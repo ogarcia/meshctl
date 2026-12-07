@@ -458,6 +458,10 @@ with its public key in its second half, and IMPORT_PRIVATE_KEY takes one
 so made, its contacts kept, as the node that key is from then on; built
 without them (`radio key_export`, on by default), it answers
 RESP_CODE_DISABLED to both, as firmware built more securely.
+SEND_TELEMETRY_REQ alone tells its own telemetry at once, as the official
+app asks for it: its battery and its microcontroller's temperature, with
+no sensor besides, as a Heltec V4's; with a contact's key, it asks the
+contact's, as SEND_BINARY_REQ's telemetry is, and tells it as it comes.
 
 Every packet it hears it logs raw first (LOG_RX_DATA), as the firmware
 does, with its SNR and RSSI: channel texts (and their echoes, `radio
