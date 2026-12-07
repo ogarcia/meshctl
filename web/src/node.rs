@@ -254,23 +254,25 @@ fn NodePage(num: u32) -> impl IntoView {
                     || live
                         .nodes
                         .with(|nodes| nodes.get(&num).is_some_and(|n| n.position.is_some()));
-                // A MeshCore radio's figures are asked of it, not heard.
-                let meshcore = live.selected_kind() == Some(RadioKind::Meshcore);
-                view! {
-                    {placed.then(|| view! {
-                        <PositionSection at=latest.position.as_ref().map(|p| p.at) />
-                    })}
-                    {if meshcore {
-                        view! { <MeshcoreStatus /> }.into_any()
-                    } else {
-                        view! {
-                            <Device packet=latest.device.clone() />
-                            <Stats packet=latest.local_stats.clone() />
-                            <Sensors latest own=true />
-                        }
-                        .into_any()
-                    }}
-                }
+                placed.then(|| view! {
+                    <PositionSection at=latest.position.as_ref().map(|p| p.at) />
+                })
+            }}
+            // A MeshCore radio's figures are asked of it, not heard: drawn
+            // once, not again with each node heard, as it keeps what it
+            // reads and how it is folded.
+            {if meshcore {
+                view! { <MeshcoreStatus /> }.into_any()
+            } else {
+                (move || {
+                    let latest = latest();
+                    view! {
+                        <Device packet=latest.device.clone() />
+                        <Stats packet=latest.local_stats.clone() />
+                        <Sensors latest own=true />
+                    }
+                })
+                .into_any()
             }}
             <Shortcuts />
             {meshcore.then(|| view! { <Advert /> <Discover /> <ConsoleSection kind=ConsoleKind::Own /> })}
