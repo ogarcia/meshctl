@@ -470,7 +470,15 @@ const H: f64 = 100.0;
 /// One chart: its title and latest value, its scale, its lines, and what
 /// the points under the pointer say.
 #[component]
-fn Chart(spec: Spec, lines: Vec<Vec<TelemetryPoint>>, start: i64, end: i64) -> impl IntoView {
+fn Chart(
+    spec: Spec,
+    lines: Vec<Vec<TelemetryPoint>>,
+    start: i64,
+    end: i64,
+    /// Where the pointer is over it, kept by whoever draws it anew.
+    #[prop(optional)]
+    hover: Option<RwSignal<Option<f64>>>,
+) -> impl IntoView {
     let Spec {
         group: _,
         title,
@@ -507,7 +515,7 @@ fn Chart(spec: Spec, lines: Vec<Vec<TelemetryPoint>>, start: i64, end: i64) -> i
         .first()
         .and_then(|points| points.last())
         .map(|p| format(p.value));
-    let hover = RwSignal::new(None::<f64>);
+    let hover = hover.unwrap_or_else(|| RwSignal::new(None::<f64>));
     let plot = NodeRef::<leptos::html::Div>::new();
     let on_move = move |ev: leptos::ev::PointerEvent| {
         if let Some(plot) = plot.get_untracked() {
@@ -619,6 +627,35 @@ fn Chart(spec: Spec, lines: Vec<Vec<TelemetryPoint>>, start: i64, end: i64) -> i
     }
 }
 
+/// One measure charted live, as it is read every few seconds: its points
+/// over the last `window` seconds to now, coming in from the right. Its
+/// scale starts at `floor`, if the measure has one.
+#[component]
+pub(crate) fn LiveChart(
+    title: String,
+    unit: &'static str,
+    floor: Option<f64>,
+    window: i64,
+    points: Signal<Vec<TelemetryPoint>>,
+) -> impl IntoView {
+    // Kept as it is drawn anew with each point read.
+    let hover = RwSignal::new(None::<f64>);
+    move || {
+        let read = points.get();
+        let end = read.last()?.at;
+        let spec = Spec {
+            group: Group::Device,
+            title: title.clone(),
+            unit,
+            decimals: 0,
+            lines: vec![(String::new(), "")],
+            floor,
+            ceiling: None,
+        };
+        Some(view! { <Chart spec lines=vec![read] start=end - window end hover /> })
+    }
+}
+
 /// The scale a chart's values go on: what the measure is held to, or else
 /// their least and most, with some room around.
 fn scale(lines: &[Vec<TelemetryPoint>], floor: Option<f64>, ceiling: Option<f64>) -> (f64, f64) {
@@ -693,7 +730,10 @@ fn moment(at: i64, window: i64) -> String {
         date.get_hours(),
         date.get_minutes(),
     );
-    if window <= 86_400 {
+    // A few minutes' while, live: to the second.
+    if window <= 600 {
+        format!("{hour:02}:{minute:02}:{:02}", date.get_seconds())
+    } else if window <= 86_400 {
         format!("{hour:02}:{minute:02}")
     } else if window <= 259_200 {
         format!("{day:02}/{month:02} {hour:02}:{minute:02}")

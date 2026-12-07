@@ -2549,6 +2549,9 @@
       .chart-group.folded h3 svg { transform: rotate(-90deg); }
       .chart-group .hidden { display: none !important; }
       .chart-group .more { margin-top: 12px; font-size: 13px; }
+      /* Under the facts, apart from them; folded, nothing below its title. */
+      .chart-group.live-noise { margin-top: 20px; }
+      .chart-group.live-noise.folded h3 { margin-bottom: 0; }
       /* A group's charts fill their rows: two share one, one takes it all,
          the last row's share what the others leave. */
       .charts { display: flex; flex-wrap: wrap; gap: 20px 32px; }

@@ -912,6 +912,12 @@ pub async fn meshcore_status(radio: RadioId) -> Result<meshctl_api::MeshcoreStat
     get(&format!("/radios/{radio}/meshcore/status")).await
 }
 
+/// How a MeshCore radio hears the air now, alone; none if its firmware does
+/// not say.
+pub async fn meshcore_air(radio: RadioId) -> Result<Option<meshctl_api::MeshcoreAir>, Failure> {
+    get(&format!("/radios/{radio}/meshcore/air")).await
+}
+
 /// A MeshCore radio's channels, by their kind.
 pub async fn meshcore_channels(radio: RadioId) -> Result<meshctl_api::MeshcoreChannels, Failure> {
     get(&format!("/radios/{radio}/meshcore/channels")).await

@@ -1196,6 +1196,8 @@
   "mc_received_how": "Recebidos, por inundação e diretos",
   "mc_flood_direct": "{flood} · {direct}",
   "mc_queue": "Em fila",
+  "mc_noise_live": "Ruído de fundo em direto",
+  "mc_noise_none": "O firmware não indica o ruído de fundo.",
   "mc_channels_hint": "Cada canal é guardado no rádio ao guardá-lo aqui. Os canais por nome tiram a chave do próprio nome: ouve-os qualquer pessoa que o saiba.",
   "mc_channel_public": "Público",
   "mc_channel_hashtag": "Por nome",

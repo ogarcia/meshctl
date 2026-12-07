@@ -2010,7 +2010,114 @@ fn MeshcoreStatus() -> impl IntoView {
         .into_any()
     };
     view! {
-        <Section title=t!(i18n, mc_status).into_any()>{body}</Section>
+        <Section title=t!(i18n, mc_status).into_any()>
+            {body}
+            <LiveNoise />
+        </Section>
+    }
+}
+
+/// How often the noise floor is read live, in seconds: as often as the
+/// firmware measures it anew.
+const NOISE_EVERY: u64 = 2;
+
+/// How long a while the live noise floor shows, in seconds.
+const NOISE_WINDOW: i64 = 180;
+
+/// A MeshCore radio's noise floor, charted live while unfolded, as the
+/// telemetry's groups fold: folded at first, as it reads the radio while
+/// open.
+#[component]
+fn LiveNoise() -> impl IntoView {
+    let i18n = use_i18n();
+    let open = RwSignal::new(false);
+    // Kept while folded, to go on from where it was when unfolded again.
+    let points = RwSignal::new(Vec::<meshctl_api::TelemetryPoint>::new());
+    let silent = RwSignal::new(false);
+    view! {
+        <div class="chart-group live-noise" class:folded=move || !open.get()>
+            <h3>
+                <button
+                    type="button"
+                    aria-expanded=move || open.get().to_string()
+                    on:click=move |_| open.update(|o| *o = !*o)
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6 9l6 6l6 -6"></path>
+                    </svg>
+                    {t!(i18n, mc_noise_live)}
+                </button>
+            </h3>
+            <Show when=move || open.get()>
+                <div class="charts">
+                    <NoiseChart points silent />
+                </div>
+            </Show>
+        </div>
+    }
+}
+
+/// The noise floor read every two seconds while shown, over the last three
+/// minutes, into what its fold keeps: what was read before, folded a while,
+/// shows with a gap for the while, and goes as it gets older.
+#[component]
+fn NoiseChart(
+    points: RwSignal<Vec<meshctl_api::TelemetryPoint>>,
+    silent: RwSignal<bool>,
+) -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    // One read at a time: a slow link never piles them up.
+    let asking = StoredValue::new(false);
+    let read = move || {
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        if asking.get_value() || silent.get_untracked() {
+            return;
+        }
+        asking.set_value(true);
+        spawn_local(async move {
+            let read = daemon::meshcore_air(radio).await;
+            asking.try_set_value(false);
+            match read {
+                Ok(Some(air)) => {
+                    let at = i64::from(crate::app::now());
+                    points.try_update(|points| {
+                        points.push(meshctl_api::TelemetryPoint {
+                            at,
+                            value: f64::from(air.noise_floor),
+                        });
+                        points.retain(|p| p.at > at - NOISE_WINDOW);
+                    });
+                }
+                Ok(None) => {
+                    silent.try_set(true);
+                }
+                // A read missed is a gap in the line.
+                Err(_) => {}
+            }
+        });
+    };
+    read();
+    if let Ok(every) = set_interval_with_handle(read, Duration::from_secs(NOISE_EVERY)) {
+        on_cleanup(move || every.clear());
+    }
+    move || {
+        if silent.get() {
+            view! { <p class="hint dim">{t!(i18n, mc_noise_none)}</p> }.into_any()
+        } else {
+            view! {
+                <crate::charts::LiveChart
+                    title=t_string!(i18n, stats_noise).to_owned()
+                    unit=" dBm"
+                    floor=Some(-120.0)
+                    window=NOISE_WINDOW
+                    points=points.into()
+                />
+            }
+            .into_any()
+        }
     }
 }
 
