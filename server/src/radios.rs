@@ -4298,6 +4298,32 @@ impl Radios {
         Ok(crate::meshcore::status(status))
     }
 
+    /// How a MeshCore radio hears the air now, alone; none if its firmware
+    /// does not say.
+    pub async fn meshcore_air(
+        &self,
+        id: RadioId,
+    ) -> Result<Option<meshctl_api::MeshcoreAir>, SettingsFailure> {
+        let mesh = self.meshcore(id)?;
+        let stats = mesh.meshcore_radio_stats().await.map_err(admin_failure)?;
+        Ok(match stats {
+            Some(meshctl_core::meshcore::protocol::Stats::Radio {
+                noise_floor,
+                last_rssi,
+                last_snr,
+                tx_air_secs,
+                rx_air_secs,
+            }) => Some(meshctl_api::MeshcoreAir {
+                noise_floor,
+                last_rssi,
+                last_snr,
+                tx_air_secs,
+                rx_air_secs,
+            }),
+            _ => None,
+        })
+    }
+
     /// What a link holds, against what the radio has and knows: a
     /// Meshtastic link for a Meshtastic radio, a MeshCore one for MeshCore.
     pub fn read_link(&self, id: RadioId, url: &str) -> Result<LinkContents, LinkFailure> {

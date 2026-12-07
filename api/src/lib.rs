@@ -1519,6 +1519,22 @@ pub struct MeshcoreStatus {
     pub receive_errors: Option<u32>,
 }
 
+/// How a MeshCore radio hears the air right now, alone: light enough to
+/// ask every second or two, as its noise floor is measured anew every two.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MeshcoreAir {
+    /// In dBm.
+    pub noise_floor: i16,
+    /// The last packet heard, in dBm.
+    pub last_rssi: i8,
+    /// The last packet heard, in dB.
+    pub last_snr: f32,
+    /// Seconds spent sending and receiving since it started.
+    pub tx_air_secs: u32,
+    pub rx_air_secs: u32,
+}
+
 /// How long what meshctl keeps is kept, each in days: `null` for ever.
 /// Whatever is left out takes its default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

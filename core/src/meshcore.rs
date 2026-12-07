@@ -554,15 +554,24 @@ impl Client {
     /// The seconds it has spent sending and receiving since it started, as
     /// its radio's figures say; none if its firmware has none.
     pub async fn airtime(&self) -> Result<Option<(u32, u32)>, AdminError> {
+        Ok(match self.radio_stats().await? {
+            Some(Stats::Radio {
+                tx_air_secs,
+                rx_air_secs,
+                ..
+            }) => Some((tx_air_secs, rx_air_secs)),
+            _ => None,
+        })
+    }
+
+    /// Its radio's figures alone, as they are now: the noise it hears, the
+    /// last packet's signal and its airtime; none if its firmware has none.
+    pub async fn radio_stats(&self) -> Result<Option<Stats>, AdminError> {
         match self
             .ask_one(command::get_stats(1), |r| matches!(r, Response::Stats(_)))
             .await
         {
-            Ok(Response::Stats(Stats::Radio {
-                tx_air_secs,
-                rx_air_secs,
-                ..
-            })) => Ok(Some((tx_air_secs, rx_air_secs))),
+            Ok(Response::Stats(stats @ Stats::Radio { .. })) => Ok(Some(stats)),
             Ok(_) => Ok(None),
             Err("the radio did not answer") => Err(AdminError::NoAnswer),
             Err(_) => Err(AdminError::NotConnected),
@@ -2195,6 +2204,13 @@ impl Mesh {
     /// started, asked for now; none if its firmware does not say.
     pub async fn meshcore_airtime(&self) -> Result<Option<(u32, u32)>, AdminError> {
         self.meshcore_session()?.client.airtime().await
+    }
+
+    /// A MeshCore radio's radio figures alone, asked for now: light enough
+    /// to ask every second or two, as its noise floor is measured anew
+    /// every two seconds.
+    pub async fn meshcore_radio_stats(&self) -> Result<Option<Stats>, AdminError> {
+        self.meshcore_session()?.client.radio_stats().await
     }
 
     /// Has the radio keep a contact, as a link gives it: its key, kind and

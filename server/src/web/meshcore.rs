@@ -13,7 +13,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
     Advert, ChannelOrder, CommandReply, Contact, Discover, Discovery, Error, ErrorCode,
-    MeshcoreChannelChange, MeshcoreChannelScope, MeshcoreChannels, MeshcoreRegions,
+    MeshcoreAir, MeshcoreChannelChange, MeshcoreChannelScope, MeshcoreChannels, MeshcoreRegions,
     MeshcoreSettings, MeshcoreStatus, MeshcoreWifi, MeshcoreWifiChange, MeshcoreWifiPassword,
     NewCommand, NewNodeLogin, NodeLogin, NodeRoute, RadioId, TelemetryAccess, TelemetryWatch,
     TelemetryWatchChange,
@@ -25,6 +25,7 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(settings, change_settings))
         .routes(routes!(status))
+        .routes(routes!(air))
         .routes(routes!(wifi, change_wifi))
         .routes(routes!(wifi_password))
         .routes(routes!(channels))
@@ -917,6 +918,33 @@ async fn change_settings(
 async fn status(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Response {
     match state.radios.meshcore_status(radio).await {
         Ok(status) => Json(status).into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// MeshCore air
+///
+/// How a MeshCore radio hears the air now, and nothing else: its noise
+/// floor, the last packet's signal and its airtime. Light enough to ask
+/// every second or two while charting it live, as its firmware measures its
+/// noise floor anew every two seconds. `null` if its firmware does not say.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/meshcore/air",
+    tag = "settings",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    responses(
+        (status = 200, description = "How it hears the air, or `null`", body = Option<MeshcoreAir>),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
+        (status = 422, description = "Not a MeshCore radio: `unsupported_kind`", body = Error),
+        (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
+    )
+)]
+async fn air(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Response {
+    match state.radios.meshcore_air(radio).await {
+        Ok(air) => Json(air).into_response(),
         Err(failure) => refused(failure),
     }
 }
