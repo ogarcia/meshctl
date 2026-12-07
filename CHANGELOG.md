@@ -3,6 +3,111 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.19.0 (2026-12-07)
+
+Radio links worked out on the map for any radio, line of sight and
+coverage; MeshCore routes tried by hand; and a MeshCore radio's noise
+floor, sensors and errors.
+
+### Radio links
+
+- In the map's menu, *Radio link* opens a panel docked at the map's right
+  on a wider screen, the map narrowing beside it, and a sheet at its foot
+  on a phone, folded down to its head when more map is needed.
+- *Line of sight*: two ends, nodes or places tapped on the map, or *Use
+  my radio*. The ground between them, the line, the first Fresnel zone
+  and its tightest spot, with the values under the pointer; the distance
+  and bearings, how clear the zone is (or how far the ground rises over
+  the line), the Irregular Terrain Model's loss point to point against
+  free space, the propagation mode, what reaches the far end against what
+  the radio hears, and the SNR it is foreseen at. Where one end is the
+  radio and the other a node it hears directly, the SNR it last heard it
+  at is said under it. The map shows the link alone, coloured by how
+  likely it is. A line of sight closed with an end placed is taken up
+  again as it was.
+- *Coverage*: where a radio is likely heard around an antenna, up to
+  50 km, in three shades (marginal, likely, with room to spare), worked
+  out on every core and kept. The coverages kept are listed, each with a
+  switch to show it; one is deleted with a bin where the mouse hovers, or
+  by sliding its row on a phone. Two switches, kept as preferences, take
+  the nodes off the map while a coverage is shown (the panel closed too)
+  and mark each antenna. The legend says the coverage's colours then.
+  The panel opens on coverage.
+- Heights, gains, frequency, power, spreading factor and bandwidth come
+  from the radio's settings, and each can be changed.
+- The ground's heights come from the Terrarium tiles, fetched as a place
+  first needs them and kept on disk; `MESHCTL_TERRAIN_URL` gives another
+  source of the same tiles. *Data* says how much room they take, and
+  forgets them.
+- It is a model of the ground alone: walls, trees and a node indoors are
+  not in it, and real links fall short of it.
+
+### MeshCore: routes by hand
+
+- A route tried from the radio's own page: the node to reach, the
+  repeaters to go through, and a trace along them, its answer below. A
+  contact's route can be tried too, before saving it.
+- The node to reach can be written by its hash, of 1, 2 or 3 bytes, when
+  the radio does not know it.
+- A route's repeaters picked on the map, one tap a hop, from the radio
+  out; a hop shared by several nodes at the width asked offers them to
+  choose from.
+
+### MeshCore: the radio's state
+
+- Its noise floor, charted live while unfolded, read every two seconds
+  as the firmware measures it.
+- Its own sensors in its status: its microcontroller's temperature and
+  any sensor of its board.
+- A node's telemetry charted from what it sends by itself; the radio's
+  own is read every minute for its charts.
+- Its error flags, and a repeater's or a room's, in words, one a line;
+  they were a number in hex.
+
+### MeshCore: the map by kind
+
+- Its map and legend tell nodes by what they are instead of by hops:
+  companions blue, repeaters violet, rooms magenta and sensors grey, rooms
+  and sensors with icons of their own and as large as repeaters. Those
+  heard directly are ringed in green, as on Meshtastic.
+
+### Meshtastic
+
+- Protobufs at ea05fa0: a battery's voltage curve (`PowerConfig.ocv`)
+  goes with backups; the MAX31865 and SGP40 sensors.
+- A channel's dialog scrolls between its heading and its buttons; it stood
+  as tall as its fields, its buttons out of reach.
+
+### Interface
+
+- On a phone, the chats have a button to the radio's channels.
+- On a phone, a dialog's buttons fill the row.
+- A node's page is drawn again only where it changed, not with every
+  packet heard; a MeshCore radio's status is asked for once.
+- A channel's mark and a route suggestion sit in the middle of their
+  card on a phone.
+
+### API
+
+- `GET /radios/{radio}/meshcore/air`: the radio's noise floor, last
+  signal and airtime, light to ask often. A MeshCore radio's status tells
+  its `sensors` and its error flags.
+- A traceroute request may carry a route, the repeaters in order; one
+  that is none or too long is a 400. To node 0, it goes to the route's
+  last hop.
+- `POST /link/profile`: the ground between two ends and the link over it.
+- `GET` and `POST /coverage`, `PATCH` and `DELETE /coverage/{id}`,
+  `GET /coverage/{id}/image` (migration 0021).
+- `DELETE /storage/terrain`; storage tells the room the terrain takes.
+- Preferences `coverage_sites_hidden` and `coverage_nodes_hidden`.
+
+### Fake radios
+
+- fake-meshcore answers `SEND_TELEMETRY_REQ`: its own telemetry at once,
+  or a contact's over the air.
+- Its `PATCH /radio` takes `errors`, the firmware's error flags, told in
+  its core figures.
+
 ## 0.18.0 (2026-12-06)
 
 MeshCore repeaters, rooms and sensors administered from the panel, every
