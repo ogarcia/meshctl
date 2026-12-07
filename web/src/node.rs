@@ -159,16 +159,33 @@ fn NodePage(num: u32) -> impl IntoView {
     // Two columns, headed by what is looked at most: where it is, and the
     // routes to it: what comes of its own accord on the left, what is asked
     // for on the right, the least likely to answer last.
+    // When its position and who it is were heard last: what those sections
+    // are drawn again for, not any packet or any node changed, as the map
+    // would load anew.
+    let position_at = Memo::new(move |_| {
+        live.latest
+            .with(|l| l.as_ref().and_then(|l| l.position.as_ref().map(|p| p.at)))
+    });
+    let info_at = Memo::new(move |_| {
+        live.latest
+            .with(|l| l.as_ref().and_then(|l| l.node_info.as_ref().map(|p| p.at)))
+    });
+    // Where it is, if it says, or the radio knows: none has no place.
+    let placed = Memo::new(move |_| {
+        let at = position_at.get();
+        let placed = at.is_some()
+            || live
+                .nodes
+                .with(|n| n.get(&num).is_some_and(|n| n.position.is_some()));
+        placed.then_some(at)
+    });
     let heard = move || {
         // A MeshCore repeater, room or sensor: what is asked of it, logged
         // in to, as it tells nothing of its own accord.
         if takes_login {
             return view! {
                 <div class="node-column">
-                    {move || {
-                        let latest = latest();
-                        view! { <PositionSection at=latest.position.as_ref().map(|p| p.at) /> }
-                    }}
+                    {move || view! { <PositionSection at=position_at.get() /> }}
                     {serves.then(|| view! { <RemoteStatus /> })}
                     <RemoteTelemetry />
                     {senses.then(|| view! { <RemoteSeries /> })}
@@ -192,22 +209,12 @@ fn NodePage(num: u32) -> impl IntoView {
         if meshcore {
             return view! {
                 <div class="node-column">
-                    {move || {
-                        let latest = latest();
-                        let placed = latest.position.is_some()
-                            || live.nodes.with(|n| n.get(&num).is_some_and(|n| n.position.is_some()));
-                        placed.then(|| view! {
-                            <PositionSection at=latest.position.as_ref().map(|p| p.at) />
-                        })
-                    }}
+                    {move || placed.get().map(|at| view! { <PositionSection at /> })}
                     <MeshcorePath />
                     <RemoteTelemetry />
                 </div>
                 <div class="node-column">
-                    {move || {
-                        let latest = latest();
-                        view! { <Identity at=latest.node_info.as_ref().map(|p| p.at) /> }
-                    }}
+                    {move || view! { <Identity at=info_at.get() /> }}
                     <TelemetryAccessSection />
                     <ConsoleSection kind=ConsoleKind::Companion />
                 </div>
@@ -216,10 +223,10 @@ fn NodePage(num: u32) -> impl IntoView {
         }
         view! {
             <div class="node-column">
+                {move || view! { <PositionSection at=position_at.get() /> }}
                 {move || {
                     let latest = latest();
                     view! {
-                        <PositionSection at=latest.position.as_ref().map(|p| p.at) />
                         <Device packet=latest.device.clone() />
                         <Stats packet=latest.local_stats.clone() />
                     }
@@ -227,12 +234,10 @@ fn NodePage(num: u32) -> impl IntoView {
             </div>
             <div class="node-column">
                 <Traces drawer />
+                {move || view! { <Identity at=info_at.get() /> }}
                 {move || {
                     let latest = latest();
-                    view! {
-                        <Identity at=latest.node_info.as_ref().map(|p| p.at) />
-                        <Sensors latest />
-                    }
+                    view! { <Sensors latest /> }
                 }}
             </div>
         }
@@ -246,18 +251,7 @@ fn NodePage(num: u32) -> impl IntoView {
         view! {
             <Link />
             <Radio />
-            {move || {
-                let latest = latest();
-                // Where it is, if it says: a radio with no position has no
-                // place for it here.
-                let placed = latest.position.is_some()
-                    || live
-                        .nodes
-                        .with(|nodes| nodes.get(&num).is_some_and(|n| n.position.is_some()));
-                placed.then(|| view! {
-                    <PositionSection at=latest.position.as_ref().map(|p| p.at) />
-                })
-            }}
+            {move || placed.get().map(|at| view! { <PositionSection at /> })}
             // A MeshCore radio's figures are asked of it, not heard: drawn
             // once, not again with each node heard, as it keeps what it
             // reads and how it is folded.
@@ -1445,13 +1439,19 @@ fn MeshcorePath() -> impl IntoView {
     let busy = RwSignal::new(false);
     let outcome = RwSignal::new(None::<Result<(), Failure>>);
     let editing = RwSignal::new(false);
-    let node = move || {
+    // Read as they change, not as any node does: the section is drawn
+    // again with them.
+    let node_memo = Memo::new(move |_| {
         live.nodes.with(|nodes| {
             nodes
                 .get(&asking.num)
                 .map(|n| (n.hops_away, n.on_radio != Some(false)))
         })
-    };
+    });
+    let node = move || node_memo.get();
+    let through = Memo::new(move |_| {
+        crate::route_edit::route_words(live, asking.num, t_string!(i18n, route_edit_unknown))
+    });
     let reset = move |_| {
         let Some(radio) = live.selected.get_untracked() else {
             return;
@@ -1628,8 +1628,7 @@ fn MeshcorePath() -> impl IntoView {
             Some(n) => t_string!(i18n, chat_hops).replace("{n}", &n.to_string()),
             None => t_string!(i18n, mc_path_none).to_owned(),
         };
-        let through =
-            crate::route_edit::route_words(live, asking.num, t_string!(i18n, route_edit_unknown));
+        let through = through.get();
         view! {
             <dl class="facts compact">
                 {wide_fact(t!(i18n, mc_path_known), path)}
@@ -1667,8 +1666,9 @@ fn MeshcorePath() -> impl IntoView {
         }
     };
     // Asked for of a contact only, as the radio asks only those.
+    let contact = Memo::new(move |_| node().is_some_and(|(_, contact)| contact));
     let section = move || {
-        let contact = node().is_some_and(|(_, contact)| contact);
+        let contact = contact.get();
         view! {
             <Section
                 title=t!(i18n, mc_path).into_any()
