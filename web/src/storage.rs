@@ -278,7 +278,57 @@ pub fn DataView() -> impl IntoView {
                 gone=Signal::derive(move || storage.with(|s| s.as_ref().map(|s| s.gone_directs)))
                 channels=false
             />
+            <h2>{t!(i18n, data_terrain)}</h2>
+            <Terrain storage />
         </section>
+    }
+}
+
+/// The terrain tiles kept for radio links: how much room they take, and
+/// forgetting them, as they are fetched again when needed.
+#[component]
+fn Terrain(storage: RwSignal<Option<Storage>>) -> impl IntoView {
+    let i18n = use_i18n();
+    let busy = RwSignal::new(false);
+    let failed = RwSignal::new(false);
+    let bytes = move || storage.with(|s| s.as_ref().map_or(0, |s| s.terrain_bytes));
+    let hint = move || {
+        if bytes() == 0 {
+            t_string!(i18n, data_terrain_none).to_owned()
+        } else {
+            t_string!(i18n, data_terrain_kept).replace("{size}", &size(i18n.get_locale(), bytes()))
+        }
+    };
+    let forget = move |_| {
+        busy.set(true);
+        failed.set(false);
+        spawn_local(async move {
+            let done = daemon::forget_terrain().await;
+            if let Ok(read) = daemon::kept().await {
+                let _ = storage.try_set(Some(read));
+            }
+            let _ = failed.try_set(done.is_err());
+            let _ = busy.try_set(false);
+        });
+    };
+    view! {
+        <div class="pref-row">
+            <div class="pref-what">
+                <span class="pref-title">{t!(i18n, data_terrain_title)}</span>
+                <span class="dim">{hint}</span>
+                {move || failed.get().then(|| view! { <span class="error">{t!(i18n, error_failed)}</span> })}
+            </div>
+            <div class="data-forget">
+                <button
+                    type="button"
+                    class="danger-outline"
+                    disabled=move || busy.get() || bytes() == 0
+                    on:click=forget
+                >
+                    {t!(i18n, data_forget)}
+                </button>
+            </div>
+        </div>
     }
 }
 

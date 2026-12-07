@@ -1110,6 +1110,12 @@ pub async fn forget_gone_directs() -> Result<meshctl_api::Cleaned, Failure> {
     cleaning("/storage/gone-directs").await
 }
 
+/// Forgets the terrain tiles kept for radio links.
+pub async fn forget_terrain() -> Result<(), Failure> {
+    let request = with_token(Request::delete(&url("/storage/terrain")));
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// Adds a radio, or changes one when given its id.
 pub async fn save_radio(
     radio: Option<RadioId>,
