@@ -19,6 +19,7 @@ mod emoji;
 mod empty;
 mod fields;
 mod language;
+mod link;
 mod link_preview;
 mod links;
 mod map;

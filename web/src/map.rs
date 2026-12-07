@@ -59,6 +59,10 @@ extern "C" {
     fn map_mini_close(element: &web_sys::HtmlElement);
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = miniRoute)]
     fn map_mini_route(element: &web_sys::HtmlElement, json: &str);
+    #[wasm_bindgen(js_namespace = meshctlMap, js_name = link)]
+    fn map_link(json: Option<String>);
+    #[wasm_bindgen(js_namespace = meshctlMap, js_name = clicks)]
+    fn map_clicks(callback: &JsValue);
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = vectorWorks)]
     fn map_vector_works() -> bool;
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = vectorFailed)]
@@ -611,6 +615,7 @@ fn MapMenu() -> impl IntoView {
                 <Show when=move || open.get()>
                     <AgeButton />
                     <crate::waypoints::WaypointsButton />
+                    <crate::link::LinkButton />
                 </Show>
             </div>
         </Show>
@@ -739,8 +744,18 @@ pub fn MapView() -> impl IntoView {
                 }
                 return;
             }
+            // A link being worked out: a node is one of its ends.
+            if num.is_some_and(|num| crate::link::node_tapped(live, num)) {
+                return;
+            }
             live.map_pick.set(num);
         });
+        // A tap off every node: an end of a link being worked out, or the
+        // node picked let go.
+        let tapped = Closure::<dyn Fn(f64, f64)>::new(move |lat, lon| {
+            crate::link::map_tapped(live, lat, lon);
+        });
+        map_clicks(&tapped.into_js_value());
         // Called by the map, not by anything reactive: what it reads, it
         // reads as it is now.
         let act = Closure::<dyn Fn(u32, String)>::new(move |num, what: String| {
@@ -1036,6 +1051,26 @@ pub fn MapView() -> impl IntoView {
         live.preferences.track();
         map_route(route_drawing.get());
     });
+    // The link's panel takes the map's right on a wider screen: the map
+    // told of its new size once laid out, as it opens and closes.
+    let linking = Memo::new(move |_| live.link.with(Option::is_some));
+    Effect::new(move |previous: Option<bool>| {
+        let now = linking.get();
+        if previous.is_some_and(|p| p != now) && element.get_untracked().is_some() {
+            request_animation_frame(map_resize);
+        }
+        now
+    });
+    // A link being worked out, its ends and the line between them, drawn
+    // again in the colours of the preferences too.
+    let link_drawing = Memo::new(move |_| crate::link::drawing(live));
+    Effect::new(move |_| {
+        if element.get().is_none() {
+            return;
+        }
+        live.preferences.track();
+        map_link(link_drawing.get());
+    });
 
     // A node to go to, asked for from its page: once the map is there, which
     // goes to it as soon as it has it.
@@ -1084,7 +1119,7 @@ pub fn MapView() -> impl IntoView {
     on_cleanup(move || resize.remove());
 
     view! {
-        <div class="map-page">
+        <div class="map-page" class:linking=move || live.link.with(Option::is_some)>
             <div class="map" node_ref=element></div>
             <div class="map-legend" class:folded=folded>
                 // Folds the legend away into itself, for more map, and back.
@@ -1142,6 +1177,7 @@ pub fn MapView() -> impl IntoView {
             </Show>
             <RouteNotice />
             <crate::route_edit::RoutePickBar />
+            <crate::link::LinkPanel />
         </div>
     }
 }

@@ -355,6 +355,10 @@ pub struct Live {
     pub radio_sheet: RwSignal<bool>,
     /// The node picked on the map, if any.
     pub map_pick: RwSignal<Option<u32>>,
+    /// A radio link being worked out on the map, if any.
+    pub link: RwSignal<Option<crate::link::LinkTool>>,
+    /// What is known of it: being asked, its profile, or why there is none.
+    pub link_answer: RwSignal<Option<crate::link::Answer>>,
     /// A node for the map to go to once it is showing, as asked from its page.
     pub map_focus: RwSignal<Option<u32>>,
     /// The node whose last traced route the map shows, if any.
@@ -480,6 +484,8 @@ impl Live {
             newer: RwSignal::new(false),
             radio_sheet: RwSignal::new(false),
             map_pick: RwSignal::new(None),
+            link: RwSignal::new(None),
+            link_answer: RwSignal::new(None),
             map_focus: RwSignal::new(None),
             map_route: RwSignal::new(None),
             map_trace: RwSignal::new(None),

@@ -1116,6 +1116,17 @@ pub async fn forget_terrain() -> Result<(), Failure> {
     answer(request.send().await).await.map(|_| ())
 }
 
+/// What lies between two ends of a radio link, and what likely gets across.
+pub async fn link_profile(
+    ask: &meshctl_api::link::LinkAsk,
+) -> Result<meshctl_api::link::LinkProfile, Failure> {
+    let request = with_token(Request::post(&url("/link/profile")))
+        .json(ask)
+        .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
 /// Adds a radio, or changes one when given its id.
 pub async fn save_radio(
     radio: Option<RadioId>,

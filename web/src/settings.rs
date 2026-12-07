@@ -1310,6 +1310,44 @@ fn khz(code: u32) -> f64 {
     }
 }
 
+/// How a Meshtastic radio sends, as its settings have it, for working out
+/// its links: the frequency it is on, the power it sends with, its
+/// spreading factor and bandwidth.
+pub fn link_radio(settings: &NodeSettings) -> Option<meshctl_api::link::LinkRadio> {
+    let lora = &settings.lora;
+    let (bandwidth, spreading_factor) = if lora.use_preset {
+        let (bandwidth, spreading_factor, _) = preset_params(settings, &lora.modem_preset)?;
+        (bandwidth, spreading_factor)
+    } else {
+        (lora.bandwidth, lora.spread_factor)
+    };
+    let limits = settings.choices.region_limits.get(&lora.region)?;
+    let advanced = lora.advanced.clone().unwrap_or_default();
+    let frequency_mhz = if advanced.override_frequency > 0.0 {
+        f64::from(advanced.override_frequency)
+    } else {
+        let band = Band::of(settings)?;
+        let slot = if advanced.frequency_slot > 0 {
+            advanced.frequency_slot
+        } else {
+            band.auto_slot
+        };
+        band.frequency(slot)
+    } + f64::from(advanced.frequency_offset);
+    // None set, the most its region allows.
+    let tx_power = if advanced.tx_power > 0 {
+        advanced.tx_power
+    } else {
+        i32::try_from(limits.power_limit).unwrap_or(i32::MAX)
+    };
+    Some(meshctl_api::link::LinkRadio {
+        frequency_mhz,
+        tx_power_dbm: f64::from(tx_power),
+        spreading_factor: u8::try_from(spreading_factor).unwrap_or(12),
+        bandwidth_khz: khz(bandwidth),
+    })
+}
+
 /// What the radio's region and bandwidth make of its frequency: how many
 /// slots there are, and the frequency of each, in MHz, from slot 1.
 struct Band {

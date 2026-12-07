@@ -1709,6 +1709,21 @@
       .mc-picked { display: block; width: 36px; height: 36px; color: var(--mc-primary); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35)); }
       .mc-picked svg { display: block; width: 36px; height: 36px; fill: currentColor; stroke: none; }
       .leaflet-marker-draggable .mc-picked { cursor: grab; }
+      .mc-link-end {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        box-sizing: border-box;
+        border-radius: 50%;
+        border: 2px solid var(--mc-surface);
+        background: var(--mc-primary);
+        color: var(--mc-on-primary);
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+      }
       .secret-field { display: flex; align-items: center; gap: 6px; }
       .secret-field input { flex: 1; min-width: 0; }
       .section-panel .note { padding: 8px 12px; }
@@ -2853,6 +2868,241 @@
       .map-menu-toggle, .map-waypoints-toggle { min-height: 0; }
       .map-waypoints-toggle svg { width: 18px; height: 18px; }
       .map-waypoints-toggle.on { color: var(--mc-primary); }
+      /* Works out a radio link: under the waypoints' button, as alike. */
+      .map-link-toggle {
+        position: absolute;
+        top: 270px;
+        left: 10px;
+        z-index: 500;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        min-height: 0;
+        padding: 0;
+        border: 1px solid var(--mc-border);
+        border-radius: 10px;
+        background: var(--mc-surface);
+        color: var(--mc-muted);
+        box-shadow: var(--mc-shadow);
+      }
+      .map-link-toggle:hover { border-color: var(--mc-border); background: var(--mc-raised); }
+      .map-link-toggle svg { width: 18px; height: 18px; }
+      .map-link-toggle.on { color: var(--mc-primary); }
+      /* A radio link being worked out: on a wider screen, docked at the
+         map's right the whole height, the map narrowed beside it so that
+         nothing of it is covered; over the map's own controls, its
+         attribution among them, where they meet. */
+      .map-page.linking .map { right: 400px; }
+      .map-page.linking .map-legend { max-width: calc(100% - 424px); }
+      .link-panel {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1100;
+        box-sizing: border-box;
+        width: 400px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        padding: 0;
+        border-left: 1px solid var(--mc-border);
+        background: var(--mc-surface);
+      }
+      /* Its head always in sight, the close button with it; the rest under
+         it, scrolled. */
+      .link-panel header {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 12px 16px 10px;
+        border-bottom: 1px solid var(--mc-border);
+      }
+      .link-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 16px 12px;
+      }
+      .link-panel h2 { margin: 0 6px 0 0; font-size: 15px; }
+      /* Only a sheet folds. */
+      .link-grip { display: none; }
+      .link-close { margin-left: auto; }
+      .link-end {
+        display: inline-flex;
+        align-items: center;
+        min-width: 0;
+        max-width: 220px;
+        min-height: 32px;
+        border: 1px solid var(--mc-border);
+        border-radius: 999px;
+        background: var(--mc-surface);
+        color: var(--mc-text);
+        font-size: 13px;
+      }
+      /* Its letter and name, which picks it to move; its cross, at its
+         right, which clears it. */
+      .link-end-pick {
+        flex: 1 1 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        min-height: 30px;
+        padding: 2px 12px 2px 3px;
+        border: 0;
+        border-radius: 999px;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+      }
+      .link-end-clear {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        min-height: 0;
+        margin-right: 2px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: none;
+        color: var(--mc-muted);
+      }
+      .link-end-clear:hover { background: var(--mc-raised); color: var(--mc-text); }
+      .link-end-clear svg { width: 14px; height: 14px; }
+      .link-end:has(.link-end-clear) .link-end-pick { padding-right: 4px; }
+      .link-end .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      /* The end the next tap moves. */
+      .link-end.next { border-color: var(--mc-primary); box-shadow: inset 0 0 0 1px var(--mc-primary); }
+      .link-end.unplaced .name { color: var(--mc-muted); }
+      .link-panel .mc-link-end { flex: none; width: 24px; height: 24px; border-width: 0; box-shadow: none; font-size: 12px; }
+      .link-end.unplaced .mc-link-end { background: var(--mc-raised); color: var(--mc-muted); }
+      /* Its title and the close button above, the ends below, each taking
+         half. */
+      .link-ends { order: 3; flex: 1 0 100%; display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .link-ends .link-end { flex: 1 1 0; max-width: none; }
+      .link-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+      .link-hint p { margin: 0; }
+      .link-own { min-height: 28px; padding: 2px 10px; font-size: 12px; }
+      .link-asking { margin: 0; font-size: 13px; }
+      /* An answer to what was asked before, while the new one comes. */
+      .link-outcome.stale { opacity: 0.55; transition: opacity 0.2s; }
+      .link-verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 8px; font-size: 14px; }
+      .link-verdict i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+      .link-verdict.good i { background: var(--mc-ok); }
+      .link-verdict.fair i { background: var(--mc-warn); }
+      .link-verdict.poor i { background: var(--mc-danger); }
+      .link-verdict span { color: var(--mc-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+      .link-profile .frame { grid-template-rows: 150px auto; }
+      .link-profile .link-ground {
+        fill: var(--mc-muted);
+        fill-opacity: 0.28;
+        stroke: var(--mc-muted);
+        stroke-width: 1.5;
+        vector-effect: non-scaling-stroke;
+      }
+      .link-profile .link-band { fill: var(--mc-chart-2); fill-opacity: 0.12; stroke: none; }
+      .link-profile .link-band-edge {
+        fill: none;
+        stroke: var(--mc-chart-2);
+        stroke-width: 1.5;
+        stroke-dasharray: 5 4;
+        vector-effect: non-scaling-stroke;
+      }
+      .link-profile .swatch.link-ground-key { height: 8px; background: var(--mc-muted); opacity: 0.6; }
+      .link-profile .swatch.link-band-key { height: 0; border-top: 2px dashed var(--mc-chart-2); border-radius: 0; }
+      /* Where the ground comes closest to the line. */
+      .link-tight {
+        position: absolute;
+        width: 9px;
+        height: 9px;
+        margin: -6px 0 0 -6px;
+        border: 2px solid var(--mc-surface);
+        border-radius: 50%;
+        background: var(--mc-text);
+        pointer-events: none;
+      }
+      .link-tight-key { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--mc-text); }
+      .link-facts {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+        gap: 10px 16px;
+        margin: 12px 0 0;
+      }
+      .link-facts div { min-width: 0; }
+      .link-facts dt { font-size: 12px; color: var(--mc-muted); }
+      .link-facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+      .link-facts small { display: block; font-size: 12px; font-weight: 400; color: var(--mc-muted); }
+      .link-note { margin: 10px 0 0; font-size: 11px; }
+      .link-params summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+      .link-param-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 8px 12px;
+        margin-top: 8px;
+      }
+      .link-param-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--mc-muted); }
+      .link-param-grid input { box-sizing: border-box; width: 100%; }
+      /* On a narrow map, a sheet up from its foot, over the map as it is. */
+      @media (max-width: 835px) {
+        .map-page.linking .map { right: 0; }
+        .map-page.linking .map-legend { max-width: calc(100% - 24px); }
+        .link-panel {
+          top: auto;
+          left: 0;
+          width: auto;
+          max-height: 60%;
+          border-left: 0;
+          border-top: 1px solid var(--mc-border);
+          border-radius: 14px 14px 0 0;
+          box-shadow: var(--mc-shadow);
+        }
+        /* Its grip, over its head: tapped or dragged, it folds the sheet
+           down to that head, for more map to tap ends on, and back. */
+        .link-panel header { position: relative; padding-top: 20px; touch-action: none; user-select: none; }
+        .link-grip {
+          display: block;
+          position: absolute;
+          top: 0;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 72px;
+          height: 20px;
+          min-height: 0;
+          padding: 0;
+          border: 0;
+          background: none;
+        }
+        .link-grip::before {
+          content: "";
+          display: block;
+          width: 36px;
+          height: 4px;
+          margin: 8px auto 0;
+          border-radius: 2px;
+          background: var(--mc-border);
+        }
+        .link-panel.folded header { border-bottom: 0; }
+        /* Folded, down out of sight but its head, the map's page cutting
+           off the rest; there and back smoothly, and with the finger as it
+           is dragged. */
+        .map-page.linking { overflow: hidden; }
+        .link-panel { transition: transform 0.22s ease; }
+        .link-panel.dragging { transition: none; }
+        .link-panel.folded { transform: translateY(calc(100% - var(--link-head, 0px))); }
+      }
       /* A waypoint: its emoji on a disc, edged to stand out on any map. */
       .mc-waypoint {
         display: flex;

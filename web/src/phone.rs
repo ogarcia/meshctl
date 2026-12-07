@@ -415,7 +415,7 @@ fn hardware_back(live: Live) -> bool {
 
 /// Whether the panel is laid out for a phone, as its styles are below
 /// that width.
-fn narrow() -> bool {
+pub fn narrow() -> bool {
     window()
         .match_media("(max-width: 835px)")
         .ok()

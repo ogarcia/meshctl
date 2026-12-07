@@ -207,9 +207,10 @@ window.meshctlMap = (() => {
     showSpot();
     // A click off every node lets the picked one go.
     map.on("click", (click) => {
-      if (!pickAt(click, click.event)) {
-        pick && pick(null);
-      }
+      if (pickAt(click, click.event)) return;
+      // Or, a link being worked out, is where one of its ends goes.
+      if (clickedAt) clickedAt(click.lat, wrapLon(click.lon));
+      else if (pick) pick(null);
     });
     // A route keeps its sides a few pixels apart, whatever the zoom.
     // Not with an engine that moves it aside itself, at any zoom.
@@ -264,6 +265,7 @@ window.meshctlMap = (() => {
     drawMarkers();
     drawWaypoints();
     labelAll();
+    drawLink();
     centre();
     centreWaypoint();
     place();
@@ -320,6 +322,71 @@ window.meshctlMap = (() => {
     map.setView(lat, lon, Math.max(map.zoom(), FOCUS_ZOOM), false);
   }
 
+  // A radio link being worked out: its two ends, each a round mark with
+  // its letter, and the line between them, coloured as clear as it is. And,
+  // meanwhile, where a click off every node goes.
+  let linkLayer = null;
+  let shownLink = null;
+  let clickedAt = null;
+
+  const LINK_COLOR = {
+    clear: "--mc-route-good",
+    partial: "--mc-route-fair",
+    blocked: "--mc-route-poor",
+  };
+
+  // Told `(lat, lon)` of a click off every node, or null for the usual: the
+  // node picked let go.
+  function clicks(callback) {
+    clickedAt = callback || null;
+  }
+
+  // As JSON: {a: [lat, lon] | null, b: [lat, lon] | null, state: "clear" |
+  // "partial" | "blocked" | null}, null while not known; or null, none.
+  // Both ends placed: the link alone on the map, every node, waypoint and
+  // route away, and back as an end is cleared.
+  const linkAlone = () => !!(shownLink && shownLink.a && shownLink.b);
+
+  function link(json) {
+    const before = linkAlone();
+    shownLink = json ? JSON.parse(json) : null;
+    if (map && linkAlone() !== before) {
+      drawMarkers();
+      drawWaypoints();
+      drawRoute();
+    }
+    drawLink();
+  }
+
+  function drawLink() {
+    if (linkLayer) linkLayer.remove();
+    linkLayer = null;
+    if (!map || !shownLink) return;
+    linkLayer = map.layer();
+    const { a, b, state } = shownLink;
+    if (a && b) {
+      linkLayer.line([a, b], { color: color("--mc-route-casing"), weight: 7, opacity: 0.85 });
+      linkLayer.line([a, b], {
+        color: color(LINK_COLOR[state] || "--mc-route-unknown"),
+        weight: 3,
+        opacity: 0.95,
+        // Dashed until it is known how clear it is.
+        dash: state ? null : "8 6",
+      });
+    }
+    for (const [at, letter] of [[a, "A"], [b, "B"]]) {
+      if (!at) continue;
+      linkLayer.marker(at[0], at[1], {
+        html: `<span class="mc-link-end">${letter}</span>`,
+        size: [26, 26],
+        anchor: [13, 13],
+        // Over every pin, the node it may be on too.
+        z: 3000,
+        interactive: false,
+      });
+    }
+  }
+
   function close() {
     opening++;
     opened = null;
@@ -340,6 +407,8 @@ window.meshctlMap = (() => {
     preview = null;
     routeLayer = null;
     shownRoute = null;
+    // The link stays, drawn again on the map opened anew.
+    linkLayer = null;
     beforeRoute = null;
     // A map opened anew takes in the route it shows, as for the first time.
     routeShown = null;
@@ -711,6 +780,7 @@ window.meshctlMap = (() => {
   function drawWaypoints() {
     waypointLayer.clear();
     fenceLayer.clear();
+    if (linkAlone()) return;
     // Fences in the accent, dashed and faintly filled: an area, not a road.
     const fence = {
       color: color("--mc-primary"),
@@ -923,6 +993,7 @@ window.meshctlMap = (() => {
 
   function drawMarkers() {
     markers.clear();
+    if (linkAlone()) return;
     for (const node of visible()) {
       markers.marker(node.lat, node.lon, {
         ...pin(node),
@@ -991,7 +1062,7 @@ window.meshctlMap = (() => {
   function drawRoute() {
     if (routeLayer) routeLayer.remove();
     routeLayer = null;
-    if (!map || !shownRoute) return;
+    if (!map || !shownRoute || linkAlone()) return;
     routeLayer = map.layer();
     // A wider band under each line, of the colour that stands apart from the
     // tiles (light on a dark map, dark on a light one), as road maps edge
@@ -1465,7 +1536,7 @@ window.meshctlMap = (() => {
 
   return {
     open, close, nodes, waypoints, focusWaypoint, bounds, focus, route, stay, reset, resize, view, mini, miniRoute,
-    miniClose, picker, pickerAt, pickerClose, spot, vectorWorks,
+    miniClose, picker, pickerAt, pickerClose, spot, vectorWorks, link, clicks,
     vectorFailed: () => vectorFailed,
   };
 })();
