@@ -1503,6 +1503,9 @@ pub struct MeshcoreStatus {
     pub uptime: Option<u32>,
     /// What waits to be sent.
     pub queue: Option<u8>,
+    /// What went wrong since its figures were last cleared, a bit each,
+    /// as a repeater's status says it; 0 for nothing.
+    pub errors: Option<u16>,
     /// In dBm.
     pub noise_floor: Option<i16>,
     pub last_rssi: Option<i8>,

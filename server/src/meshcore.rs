@@ -328,9 +328,10 @@ pub fn status(status: meshctl_core::meshcore::Status) -> MeshcoreStatus {
         battery_mv,
         uptime_secs,
         queue,
-        ..
+        errors,
     }) = status.core
     {
+        shown.errors = Some(errors);
         shown.battery_mv = shown.battery_mv.or(Some(battery_mv));
         shown.uptime = Some(uptime_secs);
         shown.queue = Some(queue);
