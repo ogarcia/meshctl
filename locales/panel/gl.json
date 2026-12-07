@@ -1198,6 +1198,7 @@
   "mc_queue": "En cola",
   "mc_noise_live": "Ruído de fondo en directo",
   "mc_noise_none": "O seu firmware non informa do ruído de fondo.",
+  "mc_mcu_temperature": "Temperatura do microcontrolador",
   "mc_channels_hint": "Cada canle gárdase na radio ao gardala aquí. As canles por nome toman a súa chave do propio nome: óeas calquera que o saiba.",
   "mc_channel_public": "Pública",
   "mc_channel_hashtag": "Por nome",

@@ -2007,6 +2007,21 @@ fn MeshcoreStatus() -> impl IntoView {
                 }}
                 {s.receive_errors.map(|n| fact(t!(i18n, stats_rx_bad), number(n)))}
                 {s.queue.map(|n| fact(t!(i18n, mc_queue), n.to_string()))}
+                // What its own sensors read: its battery's voltage is above
+                // already; on its own channel, a temperature is its
+                // microcontroller's.
+                {s.sensors
+                    .iter()
+                    .filter(|r| !(r.channel == 1 && r.kind == "voltage"))
+                    .map(|r| {
+                        let name = if r.channel == 1 && r.kind == "temperature" {
+                            t_string!(i18n, mc_mcu_temperature).to_owned()
+                        } else {
+                            reading_name(i18n, &r.kind, r.channel)
+                        };
+                        fact(name, reading_text(i18n, r))
+                    })
+                    .collect_view()}
             </dl>
         }
         .into_any()
@@ -3613,8 +3628,13 @@ fn series_words(i18n: I18nContext<Locale>, reading: &meshctl_api::SeriesReading)
 
 fn reading_words(i18n: I18nContext<Locale>, reading: &meshctl_api::SensorReading) -> String {
     let name = reading_name(i18n, &reading.kind, reading.channel);
+    format!("{name} {}", reading_text(i18n, reading))
+}
+
+/// What a reading reads, with its unit: a place as its coordinates.
+fn reading_text(i18n: I18nContext<Locale>, reading: &meshctl_api::SensorReading) -> String {
     let values = &reading.values;
-    let value = match reading.kind.as_str() {
+    match reading.kind.as_str() {
         "place" => format!(
             "{:.5}, {:.5}",
             values.first().copied().unwrap_or_default(),
@@ -3628,8 +3648,7 @@ fn reading_words(i18n: I18nContext<Locale>, reading: &meshctl_api::SensorReading
             .map(|v| format!("{v}"))
             .collect::<Vec<_>>()
             .join(", "),
-    };
-    format!("{name} {value}")
+    }
 }
 
 /// How a MeshCore repeater or room says it is doing, asked of it.

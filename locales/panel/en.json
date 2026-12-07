@@ -1198,6 +1198,7 @@
   "mc_queue": "Queued",
   "mc_noise_live": "Live noise floor",
   "mc_noise_none": "Its firmware does not report its noise floor.",
+  "mc_mcu_temperature": "Microcontroller temperature",
   "mc_channels_hint": "Each channel is saved on the radio as it is saved here. Channels by name take their key from the name itself: anyone who knows it hears them.",
   "mc_channel_public": "Public",
   "mc_channel_hashtag": "By name",
