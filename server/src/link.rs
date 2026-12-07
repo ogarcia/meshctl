@@ -97,6 +97,10 @@ pub async fn profile(terrain: &Terrain, ask: &LinkAsk) -> Result<LinkProfile, Li
         free_space_db: loss.intermediate.a_fs_db,
         loss_db: loss.loss_db,
         mode: match loss.intermediate.mode {
+            // The model takes a link as in sight up to where both horizons
+            // meet, as they do on one ridge that each end sees: still, the
+            // ground is in the way, and the signal bends over it.
+            PropagationMode::LineOfSight if clearance < 0.0 => LinkMode::Diffraction,
             PropagationMode::LineOfSight => LinkMode::LineOfSight,
             PropagationMode::Diffraction => LinkMode::Diffraction,
             PropagationMode::Troposcatter => LinkMode::Troposcatter,
