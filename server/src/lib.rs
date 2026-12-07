@@ -8,6 +8,7 @@
 mod auto_replies;
 mod backups;
 mod channels;
+mod coverage;
 mod export;
 mod keys;
 mod link;

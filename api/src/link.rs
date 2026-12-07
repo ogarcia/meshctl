@@ -145,6 +145,73 @@ pub enum LinkMode {
     Troposcatter,
 }
 
+/// The farthest a coverage is worked out to, in metres.
+pub const COVERAGE_MOST_M: f64 = 50_000.0;
+
+/// From how many dB over the weakest heard a link is taken as good, and
+/// from how many as with room to spare: how coverage is coloured.
+pub const MARGIN_GOOD_DB: f64 = 10.0;
+pub const MARGIN_ROOMY_DB: f64 = 20.0;
+
+/// A coverage asked for: where its antenna is, how far around, the
+/// antennas it is heard with, and the radio.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CoverageAsk {
+    /// What it is called in the list of coverages.
+    #[cfg_attr(feature = "openapi", schema(example = "Monte de San Pedro"))]
+    pub name: String,
+    /// The node it is of, if any.
+    #[serde(default)]
+    pub node: Option<u32>,
+    pub site: LinkEnd,
+    /// How far around, in metres, up to [`COVERAGE_MOST_M`].
+    #[cfg_attr(feature = "openapi", schema(example = 15000.0))]
+    pub radius_m: f64,
+    /// The antenna it is heard with everywhere: its height above the
+    /// ground, in metres, and its gain, in dBi.
+    #[serde(default = "stock_height")]
+    #[cfg_attr(feature = "openapi", schema(example = 2.0))]
+    pub receiver_height_m: f64,
+    #[serde(default = "stock_gain")]
+    #[cfg_attr(feature = "openapi", schema(example = 2.0))]
+    pub receiver_gain_dbi: f64,
+    pub radio: LinkRadio,
+}
+
+/// A hand-held antenna's height.
+fn stock_height() -> f64 {
+    2.0
+}
+
+/// A coverage worked out and kept: what was asked, where its image lies on
+/// the map, and whether it is shown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Coverage {
+    pub id: i64,
+    pub ask: CoverageAsk,
+    /// The image's edges, in degrees: it is drawn in the map's own
+    /// projection, Web Mercator, between them.
+    pub south: f64,
+    pub west: f64,
+    pub north: f64,
+    pub east: f64,
+    pub shown: bool,
+    /// When it was worked out, in seconds since the epoch.
+    pub created_at: i64,
+}
+
+/// A change to a kept coverage: its name, or whether it is shown.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CoverageChange {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub shown: Option<bool>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -26,7 +26,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod auto_replies;
 mod backups;
+mod coverage;
 pub use auto_replies::Keeping;
+pub use coverage::Edges as CoverageEdges;
 mod link_previews;
 pub use link_previews::Kept as KeptPreview;
 mod meshcore_packets;

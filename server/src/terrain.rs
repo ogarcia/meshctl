@@ -66,6 +66,21 @@ impl Point {
         y.atan2(x).to_degrees().rem_euclid(360.0)
     }
 
+    /// The place some way off, going a way, in degrees from north, along
+    /// the great circle.
+    pub fn going(self, bearing: f64, distance_m: f64) -> Point {
+        let delta = distance_m / EARTH_RADIUS_M;
+        let way = bearing.to_radians();
+        let lat = self.lat.to_radians();
+        let to_lat = (lat.sin() * delta.cos() + lat.cos() * delta.sin() * way.cos()).asin();
+        let to_lon = self.lon.to_radians()
+            + (way.sin() * delta.sin() * lat.cos()).atan2(delta.cos() - lat.sin() * to_lat.sin());
+        Point {
+            lat: to_lat.to_degrees(),
+            lon: (to_lon.to_degrees() + 540.0).rem_euclid(360.0) - 180.0,
+        }
+    }
+
     /// The place a fraction of the way to another, along the great circle.
     /// The ends are the places themselves, to the last bit.
     pub fn towards(self, to: Point, fraction: f64) -> Point {
