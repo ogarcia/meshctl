@@ -1815,5 +1815,7 @@
   "coverage_nodes": "Nós",
   "coverage_sites": "Centros",
   "coverage_delete": "Apagar",
-  "coverage_swipe_hint": "Deslize uma cobertura para a esquerda para a apagar"
+  "coverage_swipe_hint": "Deslize uma cobertura para a esquerda para a apagar",
+  "link_snr": "SNR previsto",
+  "link_snr_heard": "Ouvido em direto: {snr} dB, há {ago}"
 }

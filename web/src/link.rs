@@ -1320,7 +1320,7 @@ fn Outcome() -> impl IntoView {
                 <div class="link-outcome" class:stale=asking>
                     <VerdictLine profile=profile.clone() />
                     <ProfileChart profile=profile.clone() wavelength=asked.radio.wavelength_m() />
-                    <Facts profile />
+                    <Facts profile radio=asked.radio />
                     <p class="link-note dim">{t!(i18n, link_note)}</p>
                 </div>
             }
@@ -1347,10 +1347,32 @@ fn VerdictLine(profile: LinkProfile) -> impl IntoView {
     }
 }
 
-/// Each thing worked out, named.
+/// Each thing worked out, named; the SNR foreseen with the one the radio
+/// last heard, where one end is the radio and the other a node it hears
+/// directly.
 #[component]
-fn Facts(profile: LinkProfile) -> impl IntoView {
+fn Facts(profile: LinkProfile, radio: LinkRadio) -> impl IntoView {
     let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    // The other end's SNR as last heard, and when.
+    let heard = move || {
+        let own = live
+            .status
+            .with(|s| s.as_ref()?.local.as_ref().map(|l| l.num))?;
+        let (a, b) = live.link.with(|tool| {
+            let tool = tool.as_ref()?;
+            Some((tool.a?.node, tool.b?.node))
+        })?;
+        let other = match (a, b) {
+            (Some(a), Some(b)) if a == own => b,
+            (Some(a), Some(b)) if b == own => a,
+            _ => return None,
+        };
+        live.nodes.with(|nodes| {
+            let node = nodes.get(&other)?;
+            (!node.via_mqtt && node.hops_away == Some(0)).then_some((node.snr?, node.last_heard?))
+        })
+    };
     let fact = |name: String, value: String, more: Option<String>| {
         view! {
             <div>
@@ -1410,6 +1432,15 @@ fn Facts(profile: LinkProfile) -> impl IntoView {
                         t_string!(i18n, link_sensitivity)
                             .replace("{dbm}", &format!("{:.1}", p.sensitivity_dbm)),
                     ),
+                )}
+                {fact(
+                    t_string!(i18n, link_snr).to_owned(),
+                    format!("{:.1} dB", p.received_dbm - radio.noise_dbm()),
+                    heard().map(|(snr, at)| {
+                        t_string!(i18n, link_snr_heard)
+                            .replace("{snr}", &format!("{snr:.1}"))
+                            .replace("{ago}", &crate::mesh::ago(live.now.get(), at))
+                    }),
                 )}
             </dl>
         }

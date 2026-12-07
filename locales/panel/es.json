@@ -1815,5 +1815,7 @@
   "coverage_nodes": "Nodos",
   "coverage_sites": "Centros",
   "coverage_delete": "Borrar",
-  "coverage_swipe_hint": "Desliza una cobertura a la izquierda para borrarla"
+  "coverage_swipe_hint": "Desliza una cobertura a la izquierda para borrarla",
+  "link_snr": "SNR previsto",
+  "link_snr_heard": "Oído en directo: {snr} dB, hace {ago}"
 }

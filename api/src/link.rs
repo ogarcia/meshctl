@@ -67,7 +67,13 @@ impl LinkRadio {
             11 => -17.5,
             _ => -20.0,
         };
-        -174.0 + 10.0 * (self.bandwidth_khz * 1000.0).log10() + NOISE_FIGURE_DB + below_noise
+        self.noise_dbm() + below_noise
+    }
+
+    /// The noise it hears across its bandwidth, its receiver's own too, in
+    /// dBm: what a signal's SNR is over.
+    pub fn noise_dbm(&self) -> f64 {
+        -174.0 + 10.0 * (self.bandwidth_khz * 1000.0).log10() + NOISE_FIGURE_DB
     }
 
     /// The length of its wave, in metres.

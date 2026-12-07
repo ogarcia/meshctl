@@ -1815,5 +1815,7 @@
   "coverage_nodes": "Nodes",
   "coverage_sites": "Centres",
   "coverage_delete": "Delete",
-  "coverage_swipe_hint": "Swipe a coverage left to delete it"
+  "coverage_swipe_hint": "Swipe a coverage left to delete it",
+  "link_snr": "Predicted SNR",
+  "link_snr_heard": "Heard directly: {snr} dB, {ago} ago"
 }
