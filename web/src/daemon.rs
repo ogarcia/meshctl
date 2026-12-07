@@ -593,13 +593,20 @@ pub async fn traceroutes(radio: RadioId) -> Result<Vec<Traceroute>, Failure> {
     Ok(requests.iter().filter_map(Traceroute::of).collect())
 }
 
-/// Traces the route to a node, on a channel: a request of its kind.
-pub async fn trace(radio: RadioId, node: u32, channel: u32) -> Result<Traceroute, Failure> {
+/// Traces the route to a node, on a channel: a request of its kind; on a
+/// MeshCore radio, along the route given, if any, rather than its own.
+pub async fn trace(
+    radio: RadioId,
+    node: u32,
+    channel: u32,
+    route: Option<meshctl_api::NodeRoute>,
+) -> Result<Traceroute, Failure> {
     let new = meshctl_api::NewRequest {
         node,
         kind: meshctl_api::RequestKind::Traceroute,
         channel,
         seconds: None,
+        route,
     };
     let request = ask(radio, &new).await?;
     Traceroute::of(&request).ok_or(Failure::Unreachable)

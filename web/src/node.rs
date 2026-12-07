@@ -277,6 +277,8 @@ fn NodePage(num: u32) -> impl IntoView {
             <Shortcuts />
             {meshcore.then(|| view! { <Advert /> <Discover /> <ConsoleSection kind=ConsoleKind::Own /> })}
             <Share />
+            // A route given by hand to try: from the heading.
+            {meshcore.then(|| view! { <crate::route_edit::RouteDrawer open=live.trying_route /> })}
         }
         .into_any()
     };

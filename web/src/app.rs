@@ -276,6 +276,9 @@ pub struct Live {
     pub came_from: RwSignal<Page>,
     /// Whether the open node's removal is offered, in its drawer.
     pub removing: RwSignal<bool>,
+    /// Whether a route to trace along is being given, in its drawer: from
+    /// the radio's own page.
+    pub trying_route: RwSignal<bool>,
     /// Whether the window to add from a link is open.
     pub adding_link: RwSignal<Option<crate::links::LinkWant>>,
     /// A link to add offered from elsewhere, as a contact or a channel
@@ -434,6 +437,7 @@ impl Live {
             came_from: RwSignal::new(Page::Map),
             history: RwSignal::new(false),
             removing: RwSignal::new(false),
+            trying_route: RwSignal::new(false),
             adding_link: RwSignal::new(None),
             offered_link: RwSignal::new(None),
             map_spot: RwSignal::new(None),
@@ -938,6 +942,7 @@ impl Live {
     fn show_node(self, node: u32) {
         self.node.set(Some(node));
         self.history.set(false);
+        self.trying_route.set(false);
         self.removing.set(false);
         self.requests.set(Vec::new());
         self.latest.set(None);
@@ -1046,6 +1051,7 @@ impl Live {
                 kind,
                 channel,
                 seconds,
+                route: None,
             };
             let done = daemon::ask(radio, &new).await;
             // A login it went first with is over, either way.
@@ -1099,7 +1105,7 @@ impl Live {
         };
         self.ask_error.set(None);
         spawn_local(async move {
-            match daemon::trace(radio, node, channel).await {
+            match daemon::trace(radio, node, channel, None).await {
                 Ok(traceroute) => {
                     // A MeshCore radio sends one whenever asked.
                     if self.selected_kind() != Some(meshctl_api::RadioKind::Meshcore) {
@@ -1155,7 +1161,7 @@ impl Live {
     }
 
     /// Puts a traceroute in the list, or where it was, as it is now.
-    fn keep_traceroute(self, traceroute: Traceroute) {
+    pub(crate) fn keep_traceroute(self, traceroute: Traceroute) {
         self.traceroutes.update(|traceroutes| {
             match traceroutes.iter_mut().find(|t| t.id == traceroute.id) {
                 Some(kept) => *kept = traceroute,
@@ -2191,6 +2197,7 @@ const GEAR: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/set
 const TRASH: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/trash.svg");
 const HISTORY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/history.svg");
 const DOWNLOAD: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/download.svg");
+const ROUTE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/route.svg");
 const BELL_OFF: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/bell-off.svg");
 const DOTS_VERTICAL: &str =
     include_str!("../vendor/tabler-icons-3.51.0/icons/outline/dots-vertical.svg");
@@ -3470,6 +3477,20 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                         ></button>
                     }
                 });
+                // A route given by hand, traced: from a MeshCore radio's
+                // own page.
+                let can_try = page == Page::Node && local && kind == Some(RadioKind::Meshcore);
+                let try_route = can_try.then(|| {
+                    view! {
+                        <button
+                            class="icon-button spare"
+                            title=move || t_string!(i18n, route_try_title)
+                            aria-label=move || t_string!(i18n, route_try_title)
+                            inner_html=ROUTE
+                            on:click=move |_| live.trying_route.set(true)
+                        ></button>
+                    }
+                });
                 // Another node's settings, as its admin.
                 let can_admin = page == Page::Node && !local && administered;
                 // A MeshCore one only once logged in to as its admin: its
@@ -3525,30 +3546,33 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                 let can_history = history.is_some();
                 let can_export = export.is_some().then_some(node);
                 let muting = (page == Page::Chat).then_some(peer);
-                let more = (can_remove || can_history || can_export.is_some() || muting.is_some())
-                    .then(|| match muting {
-                        Some(mute) => {
-                            view! { <HeadingMore can_history can_remove mute /> }.into_any()
+                let more = (can_remove
+                    || can_history
+                    || can_export.is_some()
+                    || can_try
+                    || muting.is_some())
+                .then(|| match muting {
+                    Some(mute) => view! { <HeadingMore can_history can_remove mute /> }.into_any(),
+                    None => {
+                        let favor = can_favor.then_some(node);
+                        let ignore = can_ignore.then_some(node);
+                        let mute_node = can_mute_node.then_some(node);
+                        view! {
+                            <HeadingMore
+                                can_history
+                                can_remove
+                                can_admin
+                                may_admin=Signal::derive(may_admin)
+                                export=can_export
+                                can_try
+                                favor
+                                ignore
+                                mute_node
+                            />
                         }
-                        None => {
-                            let favor = can_favor.then_some(node);
-                            let ignore = can_ignore.then_some(node);
-                            let mute_node = can_mute_node.then_some(node);
-                            view! {
-                                <HeadingMore
-                                    can_history
-                                    can_remove
-                                    can_admin
-                                    may_admin=Signal::derive(may_admin)
-                                    export=can_export
-                                    favor
-                                    ignore
-                                    mute_node
-                                />
-                            }
-                            .into_any()
-                        }
-                    });
+                        .into_any()
+                    }
+                });
                 // The three dots last, against the edge, as menus go.
                 view! {
                     {remove}
@@ -3557,6 +3581,7 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                     {ignore}
                     {history}
                     {export}
+                    {try_route}
                     {admin}
                     {forget}
                     {mute}
@@ -3695,6 +3720,10 @@ fn HeadingMore(
     /// The node whose page to export from it, if any.
     #[prop(default = None)]
     export: Option<u32>,
+    /// Whether a route given by hand can be traced from it: on a MeshCore
+    /// radio's own page.
+    #[prop(optional)]
+    can_try: bool,
     /// The node to mark a favourite from it, or no longer, if any.
     #[prop(default = None)]
     favor: Option<u32>,
@@ -3827,6 +3856,15 @@ fn HeadingMore(
                                 }>
                                     <span class="icon" inner_html=DOWNLOAD></span>
                                     {t!(i18n, node_export)}
+                                </button>
+                            }
+                        })}
+                    {can_try
+                        .then(|| {
+                            view! {
+                                <button role="menuitem" on:click=choose(live.trying_route)>
+                                    <span class="icon" inner_html=ROUTE></span>
+                                    {t!(i18n, route_try_title)}
                                 </button>
                             }
                         })}

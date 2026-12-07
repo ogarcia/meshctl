@@ -90,6 +90,7 @@ pub fn AccessListPanel() -> impl IntoView {
                 kind: RequestKind::AccessList,
                 channel: 0,
                 seconds: None,
+                route: None,
             };
             match daemon::ask(radio, &new).await {
                 Ok(request) => {

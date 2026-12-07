@@ -11,6 +11,7 @@ use crate::daemon::{self, Failure};
 use crate::i18n::{t, t_string, use_i18n};
 use crate::node::Drawer;
 use crate::radios::Switch;
+use crate::traces::{TraceCard, TracerouteId, TracerouteStatus};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use meshctl_api::{ErrorCode, NodeRoute};
@@ -104,6 +105,31 @@ pub fn suggestions<'a>(query: &str, width: u8, relays: &'a [Relay]) -> Vec<&'a R
 /// The repeaters and rooms the radio knows, with their keys: all a route
 /// can go through, but the radio's own and the node it goes to.
 fn relays(live: Live, to: u32) -> Vec<Relay> {
+    known_of(live, to, &["REPEATER", "ROOM"])
+}
+
+/// The nodes a trace can go to and back from: those that pass it on,
+/// repeaters, rooms and sensors, the last two when set to.
+fn ends(live: Live) -> Vec<Relay> {
+    known_of(live, 0, &["REPEATER", "ROOM", "SENSOR"])
+}
+
+/// Whether a trace can go to a node and back: one that passes it on.
+fn traceable(live: Live, num: u32) -> bool {
+    live.nodes.with(|nodes| {
+        nodes
+            .get(&num)
+            .is_some_and(|n| matches!(n.role.as_deref(), Some("REPEATER" | "ROOM" | "SENSOR")))
+    })
+}
+
+/// The most repeaters a route traced goes through: there and back through
+/// each, and the node, in the 63 hashes a trace holds.
+pub const TRACE_RELAYS: usize = 31;
+
+/// The nodes of those roles the radio knows, with their keys, by name; but
+/// its own and the one given.
+fn known_of(live: Live, but: u32, roles: &[&str]) -> Vec<Relay> {
     let own = live.status.with(|s| {
         s.as_ref()
             .and_then(|s| s.local.as_ref())
@@ -112,8 +138,8 @@ fn relays(live: Live, to: u32) -> Vec<Relay> {
     live.nodes.with(|nodes| {
         let mut relays: Vec<Relay> = nodes
             .values()
-            .filter(|n| n.num != to && Some(n.num) != own)
-            .filter(|n| matches!(n.role.as_deref(), Some("REPEATER" | "ROOM")))
+            .filter(|n| n.num != but && Some(n.num) != own)
+            .filter(|n| n.role.as_deref().is_some_and(|role| roles.contains(&role)))
             .filter_map(|n| {
                 Some(Relay {
                     num: n.num,
@@ -167,29 +193,49 @@ pub fn route_words(live: Live, num: u32, unknown: &str) -> Option<String> {
 }
 
 /// Giving a node's route by hand, in a drawer: how many bytes a hop, straight
-/// or through which repeaters, and saving it to the radio.
+/// or through which repeaters; saving it to the radio, and tracing along it
+/// to see it work. With no node given, the one to go to is picked first:
+/// one that passes a trace on.
 #[component]
-pub fn RouteDrawer(open: RwSignal<bool>, num: u32) -> impl IntoView {
+pub fn RouteDrawer(
+    open: RwSignal<bool>,
+    /// The node whose route it is; picked in the drawer if none.
+    #[prop(optional, into)]
+    num: Option<u32>,
+) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
+    let fixed = num.is_some();
+    let target = RwSignal::new(num);
     let width = RwSignal::new(1u8);
     let direct = RwSignal::new(false);
     let hops = RwSignal::new(Vec::<String>::new());
     let query = RwSignal::new(String::new());
+    let looking = RwSignal::new(String::new());
     let problem = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
-    let known = Memo::new(move |_| relays(live, num));
-    // On opening, the route the radio has, or none yet: as wide as the
-    // radio sends its own, if it says.
+    let tried = RwSignal::new(None::<TracerouteId>);
+    let known = Memo::new(move |_| relays(live, target.get().unwrap_or_default()));
+    // Picked anew each time it opens, when picked in it.
+    Effect::new(move |_| {
+        if open.get() && !fixed {
+            target.set(None);
+            looking.set(String::new());
+        }
+    });
+    // On opening, or once the node is picked, the route the radio has, or
+    // none yet: as wide as the radio sends its own, if it says.
     Effect::new(move |_| {
         if !open.get() {
             return;
         }
+        let picked = target.get();
         problem.set(None);
         query.set(String::new());
+        tried.set(None);
         let route = untrack(|| {
             live.nodes
-                .with(|nodes| nodes.get(&num).and_then(|n| n.route.clone()))
+                .with(|nodes| picked.and_then(|num| nodes.get(&num)?.route.clone()))
         });
         match route {
             Some(route) => {
@@ -374,18 +420,20 @@ pub fn RouteDrawer(open: RwSignal<bool>, num: u32) -> impl IntoView {
             </ul>
         })
     };
+    let route = move || NodeRoute {
+        hash_size: width.get_untracked(),
+        hops: if direct.get_untracked() {
+            Vec::new()
+        } else {
+            hops.get_untracked()
+        },
+    };
     let save = move |_| {
-        let Some(radio) = live.selected.get_untracked() else {
+        let (Some(radio), Some(num)) = (live.selected.get_untracked(), target.get_untracked())
+        else {
             return;
         };
-        let route = NodeRoute {
-            hash_size: width.get_untracked(),
-            hops: if direct.get_untracked() {
-                Vec::new()
-            } else {
-                hops.get_untracked()
-            },
-        };
+        let route = route();
         busy.set(true);
         problem.set(None);
         spawn_local(async move {
@@ -410,9 +458,67 @@ pub fn RouteDrawer(open: RwSignal<bool>, num: u32) -> impl IntoView {
             }
         });
     };
+    // Traced along, there and back: what it answers below, as it comes.
+    let try_it = move |_| {
+        let (Some(radio), Some(num)) = (live.selected.get_untracked(), target.get_untracked())
+        else {
+            return;
+        };
+        let route = route();
+        busy.set(true);
+        problem.set(None);
+        tried.set(None);
+        spawn_local(async move {
+            let done = daemon::trace(radio, num, 0, Some(route)).await;
+            let _ = busy.try_set(false);
+            match done {
+                Ok(traceroute) => {
+                    let _ = tried.try_set(Some(traceroute.id));
+                    live.keep_traceroute(traceroute);
+                }
+                Err(failure) => {
+                    let text = match failure {
+                        Failure::Rejected(ErrorCode::TooSoon) => t_string!(i18n, ask_too_soon),
+                        Failure::Rejected(ErrorCode::RadioNotConnected) => {
+                            t_string!(i18n, node_not_connected)
+                        }
+                        _ => t_string!(i18n, error_failed),
+                    };
+                    let _ = problem.try_set(Some(text.to_owned()));
+                }
+            }
+        });
+    };
     // Through none is straight to it: said so, with the switch.
-    let ready = move || !busy.get() && (direct.get() || hops.with(|h| !h.is_empty()));
-    let title = Signal::derive(move || t_string!(i18n, route_edit_title).to_owned());
+    let ready = move || {
+        !busy.get() && target.get().is_some() && (direct.get() || hops.with(|h| !h.is_empty()))
+    };
+    // Kept by the radio, its route can be saved; passing a trace on, it can
+    // be traced to, with few enough hops to come back.
+    let savable = move || {
+        target.get().is_some_and(|num| {
+            live.nodes
+                .with(|nodes| nodes.get(&num).is_some_and(|n| n.on_radio != Some(false)))
+        })
+    };
+    let testable = move || target.get().is_some_and(|num| traceable(live, num));
+    let too_long = move || !direct.get() && hops.with(Vec::len) > TRACE_RELAYS;
+    let tracing = move || {
+        tried.get().is_some_and(|id| {
+            live.traceroutes.with(|traces| {
+                traces
+                    .iter()
+                    .any(|t| t.id == id && t.status == TracerouteStatus::Pending)
+            })
+        })
+    };
+    let title = Signal::derive(move || {
+        if fixed {
+            t_string!(i18n, route_edit_title).to_owned()
+        } else {
+            t_string!(i18n, route_try_title).to_owned()
+        }
+    });
     let foot = ViewFn::from(move || {
         view! {
             <div class="route-foot">
@@ -420,16 +526,122 @@ pub fn RouteDrawer(open: RwSignal<bool>, num: u32) -> impl IntoView {
                 <button type="button" on:click=move |_| open.set(false)>
                     {t!(i18n, route_edit_cancel)}
                 </button>
-                <button type="button" class="primary" disabled=move || !ready() on:click=save>
-                    {t!(i18n, route_edit_save)}
-                </button>
+                <Show when=testable>
+                    <button
+                        type="button"
+                        class:primary=move || !savable()
+                        disabled=move || !ready() || too_long() || tracing()
+                        title=move || {
+                            too_long()
+                                .then(|| {
+                                    t_string!(i18n, route_try_too_long)
+                                        .replace("{most}", &TRACE_RELAYS.to_string())
+                                })
+                        }
+                        on:click=try_it
+                    >
+                        {t!(i18n, route_try_button)}
+                    </button>
+                </Show>
+                <Show when=savable>
+                    <button type="button" class="primary" disabled=move || !ready() on:click=save>
+                        {t!(i18n, route_edit_save)}
+                    </button>
+                </Show>
             </div>
         }
     });
+    // What the trace sent from here answered, or that it waits.
+    let answer = move || {
+        let id = tried.get()?;
+        let traceroute = live
+            .traceroutes
+            .with(|traces| traces.iter().find(|t| t.id == id).cloned())?;
+        Some(view! {
+            <div class="field route-tried">
+                <TraceCard traceroute />
+            </div>
+        })
+    };
+    // The node to go to, when picked here: looked for among those a trace
+    // can go to, by name or hash.
+    let pick = move || {
+        if fixed {
+            return None;
+        }
+        let picked = target
+            .get()
+            .and_then(|num| ends(live).into_iter().find(|end| end.num == num));
+        Some(match picked {
+            Some(end) => view! {
+                <div class="field">
+                    <span class="dim">{t!(i18n, route_try_to)}</span>
+                    <div class="route-hops"><div class="radio-row route-hop route-end">
+                        <span class="who">
+                            <span class="name">{end.name.clone()}</span>
+                            <code>{end.hash(1)}</code>
+                        </span>
+                        <button
+                            type="button"
+                            class="icon-button"
+                            title=move || t_string!(i18n, route_try_other)
+                            aria-label=move || t_string!(i18n, route_try_other)
+                            on:click=move |_| target.set(None)
+                            inner_html=CLOSE
+                        ></button>
+                    </div></div>
+                </div>
+            }
+            .into_any(),
+            None => {
+                let found = move || {
+                    let all = ends(live);
+                    suggestions(&looking.get(), 1, &all)
+                        .into_iter()
+                        .take(SHOWN)
+                        .map(|end| {
+                            let num = end.num;
+                            view! {
+                                <li>
+                                    <button type="button" on:click=move |_| target.set(Some(num))>
+                                        <span class="name">{end.name.clone()}</span>
+                                        <code>{end.hash(1)}</code>
+                                    </button>
+                                </li>
+                            }
+                        })
+                        .collect_view()
+                };
+                view! {
+                    <div class="field">
+                        <span class="dim">{t!(i18n, route_try_to)}</span>
+                        <input
+                            type="search"
+                            placeholder=move || t_string!(i18n, route_try_search)
+                            prop:value=move || looking.get()
+                            on:input=move |ev| looking.set(event_target_value(&ev))
+                        />
+                        <ul class="route-found">{found}</ul>
+                    </div>
+                }
+                .into_any()
+            }
+        })
+    };
     view! {
         <Drawer open title foot>
             <div class="route-edit">
-                <p class="hint dim">{t!(i18n, route_edit_hint)}</p>
+                <p class="hint dim">
+                    {move || {
+                        if fixed {
+                            t_string!(i18n, route_edit_hint)
+                        } else {
+                            t_string!(i18n, route_try_hint)
+                        }
+                    }}
+                </p>
+                {pick}
+                <Show when=move || target.get().is_some()>
                 <div class="field">
                     <span class="dim">{t!(i18n, route_edit_width)}</span>
                     <div
@@ -494,6 +706,8 @@ pub fn RouteDrawer(open: RwSignal<bool>, num: u32) -> impl IntoView {
                         />
                         {found}
                     </div>
+                </Show>
+                {answer}
                 </Show>
             </div>
         </Drawer>
