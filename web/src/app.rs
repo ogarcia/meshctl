@@ -106,6 +106,9 @@ pub enum Page {
     /// On a phone: the selected radio's channels and direct conversations,
     /// which a wider screen has aside.
     Chats,
+    /// On a phone: the selected radio's channels to edit, from its chats,
+    /// with no other of its settings.
+    Channels,
     /// On a phone: the rest, that a wider screen has in its bars: the radio's
     /// own node and settings, the radios, the preferences.
     More,
@@ -2175,6 +2178,7 @@ fn Content() -> impl IntoView {
         Shown::Page(Page::Node) => view! { <NodeView /> }.into_any(),
         Shown::Page(Page::Packets) => view! { <PacketsView /> }.into_any(),
         Shown::Page(Page::RadioSettings) => view! { <SettingsView /> }.into_any(),
+        Shown::Page(Page::Channels) => view! { <SettingsView channels=true /> }.into_any(),
         Shown::Page(Page::NodeSettings) => {
             let live = expect_context::<Live>();
             (move || live.node.get().map(|node| view! { <SettingsView node /> })).into_any()
@@ -3043,7 +3047,20 @@ fn Topbar() -> impl IntoView {
             </div>
         }
         .into_any(),
-        Page::Chats => view! { <h1 class="page-title">{t!(i18n, page_chats)}</h1> }.into_any(),
+        // On a phone: the way to the radio's channels, to edit them.
+        Page::Chats => view! {
+            <h1 class="page-title">{t!(i18n, page_chats)}</h1>
+            <div class="actions">
+                <button
+                    class="icon-button"
+                    title=move || t_string!(i18n, chats_edit_channels)
+                    aria-label=move || t_string!(i18n, chats_edit_channels)
+                    inner_html=GEAR
+                    on:click=move |_| live.go(Page::Channels)
+                ></button>
+            </div>
+        }
+        .into_any(),
         Page::More => view! { <h1 class="page-title">{t!(i18n, page_more)}</h1> }.into_any(),
         Page::Node => match live.node.get() {
             Some(node) => view! { <PeerHeading peer=Peer::Node { node } /> }.into_any(),
@@ -3053,6 +3070,7 @@ fn Topbar() -> impl IntoView {
             <h1>{t!(i18n, nav_radio_settings)}</h1>
         }
         .into_any(),
+        Page::Channels => view! { <h1>{t!(i18n, settings_tab_channels)}</h1> }.into_any(),
         // Back to their menu from one of its screens, and from it to its
         // page, whose node it is, and said by its name.
         Page::NodeSettings => match live.node.get() {

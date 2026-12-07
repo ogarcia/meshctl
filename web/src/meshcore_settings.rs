@@ -319,8 +319,10 @@ fn Row(title: AnyView, hint: AnyView, children: Children) -> impl IntoView {
     }
 }
 
+/// A MeshCore radio's settings, by tabs; or its channels alone, with no
+/// other tab to go to, as a phone's list of chats opens them.
 #[component]
-pub fn MeshcoreSettingsView() -> impl IntoView {
+pub fn MeshcoreSettingsView(#[prop(optional)] channels: bool) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
     let loaded = RwSignal::new(None::<MeshcoreSettings>);
@@ -329,7 +331,13 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
     // Said until the tab changes or it is saved again: the radio is read
     // back at once, which would take it away before it is seen.
     let busy = RwSignal::new(false);
-    let tab = live.meshcore_tab;
+    // Its channels alone, of a tab of their own: the one kept, where the
+    // settings open, stays as it was.
+    let tab = if channels {
+        RwSignal::new(MeshcoreTab::Channels)
+    } else {
+        live.meshcore_tab
+    };
 
     // Read on opening, and again each time the radio is read: after a change
     // above all. What is being edited stays, unless nothing was.
@@ -566,6 +574,7 @@ pub fn MeshcoreSettingsView() -> impl IntoView {
         <div class="node-settings">
             <div
                 class="segmented fitted settings-tabs"
+                class:gone=channels
                 role="tablist"
                 node_ref=strip
                 style=move || format!("--n: {}; --at: {}; {}", TABS.len(), at.get(), pill.get())

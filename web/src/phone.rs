@@ -25,7 +25,7 @@ fn tab_of(page: Page) -> Page {
     match page {
         Page::Map => Page::Map,
         Page::Nodes | Page::Node | Page::NodeSettings => Page::Nodes,
-        Page::Chats | Page::Chat => Page::Chats,
+        Page::Chats | Page::Chat | Page::Channels => Page::Chats,
         Page::Packets => Page::Packets,
         Page::More
         | Page::RadioSettings
@@ -61,7 +61,7 @@ pub fn is_tab(page: Page) -> bool {
 /// own way back.
 pub fn back_of(page: Page) -> Option<Page> {
     match page {
-        Page::Chat => Some(Page::Chats),
+        Page::Chat | Page::Channels => Some(Page::Chats),
         Page::RadioSettings
         | Page::Preferences
         | Page::Radios

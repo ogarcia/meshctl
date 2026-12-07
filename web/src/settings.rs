@@ -216,7 +216,13 @@ pub fn sure(
 /// The settings of the radio, or, as its admin over the mesh, of another
 /// node: the same tabs, each read from the node and changed on it.
 #[component]
-pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
+pub fn SettingsView(
+    #[prop(optional)] node: Option<u32>,
+    /// The radio's channels alone, with no other tab to go to, as a
+    /// phone's list of chats opens them.
+    #[prop(optional)]
+    channels: bool,
+) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
     provide_context(SettingsOf(node));
@@ -240,7 +246,12 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
     let busy = RwSignal::new(false);
     // Kept in the page's state, so that it opens where it was left, or where
     // a shortcut to a tab asks.
-    let tab = live.settings_tab;
+    // Its channels alone, of a tab of their own: the one kept stays.
+    let tab = if channels {
+        RwSignal::new(Tab::Channels)
+    } else {
+        live.settings_tab
+    };
     // A node's: its menu, where they open, or one of its screens.
     let screen = live.node_screen;
     if node.is_some() {
@@ -714,7 +725,7 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
             when=shown
             fallback=move || {
                 move || match meshcore_ready.get() {
-                    Some(_) => view! { <crate::meshcore_settings::MeshcoreSettingsView /> }.into_any(),
+                    Some(_) => view! { <crate::meshcore_settings::MeshcoreSettingsView channels /> }.into_any(),
                     None => unavailable.into_any(),
                 }
             }
@@ -742,6 +753,7 @@ pub fn SettingsView(#[prop(optional)] node: Option<u32>) -> impl IntoView {
                 {node.is_none().then(|| view! {
                     <div
                         class="segmented fitted settings-tabs"
+                        class:gone=channels
                         role="tablist"
                         node_ref=strip
                         style=move || format!("--n: {}; --at: {}; {}", TABS.len(), at.get(), pill.get())
