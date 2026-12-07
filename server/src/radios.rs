@@ -461,13 +461,21 @@ fn meshcore_trace_routes(
         .iter()
         .map(Vec::as_slice)
         .collect();
-    let resolved = hops_of(&known_nodes(mesh), &back_relays, true);
+    let known = known_nodes(mesh);
+    let resolved = hops_of(&known, &back_relays, true);
     let relay = |hop: &meshctl_api::RouteHop, snr: Option<f32>| Hop {
         node: hop.likely,
         snr,
         hash: Some(hop.hash.clone()),
         guess: hop.likely.is_some()
             && !(hop.nodes.as_slice() == [hop.likely.unwrap_or_default()] && hop.hash.len() >= 4),
+    };
+    // A node traced by its hash alone, 0, guessed as a relay is.
+    let end = |snr: Option<f32>| match traced.hops.get(middle) {
+        Some(hash) if target == 0 => hops_of(&known, &[hash.as_slice()], true)
+            .first()
+            .map_or_else(|| Hop::known(None, snr), |hop| relay(hop, snr)),
+        _ => Hop::known(Some(target), snr),
     };
     let mut towards = vec![Hop::known(Some(origin), None)];
     towards.extend(
@@ -477,8 +485,8 @@ fn meshcore_trace_routes(
             .enumerate()
             .map(|(i, hop)| relay(hop, snr(i))),
     );
-    towards.push(Hop::known(Some(target), snr(middle)));
-    let mut back = vec![Hop::known(Some(target), None)];
+    towards.push(end(snr(middle)));
+    let mut back = vec![end(None)];
     back.extend(
         resolved
             .iter()
@@ -2663,10 +2671,13 @@ impl Radios {
             return Err(AskFailure::InvalidChannel);
         }
         // A route to trace along: of a MeshCore radio's trace only.
+        // Node 0 is the route's last hop, a node known by its hash alone.
+        let to_hash = new.node == 0;
         let along = match &new.route {
+            None if to_hash => return Err(AskFailure::InvalidNode),
             None => None,
             Some(route) if meshcore && new.kind == RequestKind::Traceroute => {
-                Some(trace_path(route).ok_or(AskFailure::BadRoute)?)
+                Some(trace_path(route, to_hash).ok_or(AskFailure::BadRoute)?)
             }
             Some(_) => return Err(AskFailure::Unsupported),
         };
@@ -2738,9 +2749,10 @@ impl Radios {
                 (None, RequestKind::Ping, _) => mesh.meshcore_ping(new.node).await,
                 (None, RequestKind::Route, _) => mesh.meshcore_discover(new.node).await,
                 // Along the path it keeps, there and back, at no pace.
-                (None, RequestKind::Traceroute, _) => {
-                    mesh.meshcore_traceroute(new.node, along).await
-                }
+                (None, RequestKind::Traceroute, _) => match along {
+                    Some(along) if to_hash => mesh.meshcore_trace_to_hash(along).await,
+                    along => mesh.meshcore_traceroute(new.node, along).await,
+                },
                 (None, RequestKind::Series, _) => {
                     mesh.meshcore_series(new.node, new.seconds.unwrap_or(SERIES_SECONDS))
                         .await
@@ -6302,17 +6314,22 @@ fn route_path(route: &NodeRoute) -> Option<mesh::ContactPath> {
 }
 
 /// A route to trace along, as the API writes it: a route, of hops few
-/// enough to go through there, to the node, and back.
-fn trace_path(route: &NodeRoute) -> Option<meshctl_core::meshcore::TracePath> {
+/// enough to go through there, to the node, and back. To a node known by
+/// its hash alone, that node is its last hop, and it has one at least.
+fn trace_path(route: &NodeRoute, to_hash: bool) -> Option<meshctl_core::meshcore::TracePath> {
     let path = route_path(route)?;
     let size = usize::from(path.hash_size);
     let relays: Vec<Vec<u8>> = path.path.chunks(size).map(<[u8]>::to_vec).collect();
-    (relays.len() * 2 < meshctl_core::meshcore::TRACE_HOPS).then_some(
-        meshctl_core::meshcore::TracePath {
-            width: path.hash_size,
-            relays,
-        },
-    )
+    // There and back through each relay, and the node once.
+    let hashes = if to_hash {
+        (relays.len() * 2).checked_sub(1)?
+    } else {
+        relays.len() * 2 + 1
+    };
+    (hashes <= meshctl_core::meshcore::TRACE_HOPS).then_some(meshctl_core::meshcore::TracePath {
+        width: path.hash_size,
+        relays,
+    })
 }
 
 /// What a radio refusing a change of settings means for the API.
@@ -6844,13 +6861,18 @@ mod tests {
         // A multibyte letter is no hex, nor cut in two.
         assert!(route_path(&route(1, &["ñ"])).is_none());
         // Traced along: each hop on its own, and few enough to come back.
-        let along = trace_path(&route(2, &["a3f2", "7f01"])).unwrap();
+        let along = trace_path(&route(2, &["a3f2", "7f01"]), false).unwrap();
         assert_eq!(along.width, 2);
         assert_eq!(along.relays, [vec![0xa3, 0xf2], vec![0x7f, 0x01]]);
-        assert!(trace_path(&route(1, &[])).unwrap().relays.is_empty());
-        assert!(trace_path(&route(1, &["a3"; 31])).is_some());
-        assert!(trace_path(&route(1, &["a3"; 32])).is_none());
-        assert!(trace_path(&route(1, &["zz"])).is_none());
+        assert!(trace_path(&route(1, &[]), false).unwrap().relays.is_empty());
+        assert!(trace_path(&route(1, &["a3"; 31]), false).is_some());
+        assert!(trace_path(&route(1, &["a3"; 32]), false).is_none());
+        assert!(trace_path(&route(1, &["zz"]), false).is_none());
+        // To a node by its hash, the last hop: one at least, and one more.
+        assert!(trace_path(&route(1, &[]), true).is_none());
+        assert!(trace_path(&route(1, &["a3"]), true).is_some());
+        assert!(trace_path(&route(1, &["a3"; 32]), true).is_some());
+        assert!(trace_path(&route(1, &["a3"; 33]), true).is_none());
     }
 
     #[test]

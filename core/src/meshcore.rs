@@ -3107,26 +3107,7 @@ impl Mesh {
             return Err(AdminError::Unsupported);
         }
         if let Some(along) = along {
-            // A hash as a trace takes it: a three-byte one as its first two.
-            let mode = if along.width >= 2 { 1 } else { 0 };
-            let size = 1usize << mode;
-            let relays: Vec<Vec<u8>> = along
-                .relays
-                .iter()
-                .map(|h| h[..size.min(h.len())].to_vec())
-                .collect();
-            let hops: Vec<Vec<u8>> = relays
-                .iter()
-                .cloned()
-                .chain([key[..size].to_vec()])
-                .chain(relays.iter().rev().cloned())
-                .collect();
-            if hops.len() > TRACE_HOPS || hops.iter().any(|h| h.len() != size) {
-                return Err(AdminError::Refused("ILLEGAL_ARG".to_owned()));
-            }
-            return self
-                .send_trace(&session, num, mode, hops.concat(), Some(hops))
-                .await;
+            return self.trace_along(&session, num, &key, along).await;
         }
         let (path_len, path) = session
             .paths
@@ -3152,6 +3133,50 @@ impl Mesh {
             .chain(relays.iter().rev().cloned())
             .collect();
         self.send_trace(&session, num, mode, hops.concat(), Some(hops))
+            .await
+    }
+
+    /// Traces the way along a route given to a node known by no more than
+    /// the start of its key, the route's last hop, and back: as
+    /// [`Mesh::meshcore_traceroute`] does, to node 0.
+    pub async fn meshcore_trace_to_hash(&self, along: TracePath) -> Result<u32, AdminError> {
+        let session = self.meshcore_session()?;
+        let mut relays = along.relays;
+        let end = relays.pop().ok_or(AdminError::UnknownNode)?;
+        let along = TracePath {
+            width: along.width,
+            relays,
+        };
+        self.trace_along(&session, 0, &end, along).await
+    }
+
+    /// Sends a trace along the relays given to the node of that key, or of
+    /// that start of one, and back the same way: each hash as a trace takes
+    /// it, a three-byte one as its first two.
+    async fn trace_along(
+        &self,
+        session: &Session,
+        num: u32,
+        key: &[u8],
+        along: TracePath,
+    ) -> Result<u32, AdminError> {
+        let mode = if along.width >= 2 { 1 } else { 0 };
+        let size = 1usize << mode;
+        let relays: Vec<Vec<u8>> = along
+            .relays
+            .iter()
+            .map(|h| h[..size.min(h.len())].to_vec())
+            .collect();
+        let hops: Vec<Vec<u8>> = relays
+            .iter()
+            .cloned()
+            .chain([key[..size.min(key.len())].to_vec()])
+            .chain(relays.iter().rev().cloned())
+            .collect();
+        if hops.len() > TRACE_HOPS || hops.iter().any(|h| h.len() != size) {
+            return Err(AdminError::Refused("ILLEGAL_ARG".to_owned()));
+        }
+        self.send_trace(session, num, mode, hops.concat(), Some(hops))
             .await
     }
 
