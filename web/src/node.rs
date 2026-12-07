@@ -2005,6 +2005,7 @@ fn MeshcoreStatus() -> impl IntoView {
                 }}
                 {s.receive_errors.map(|n| fact(t!(i18n, stats_rx_bad), number(n)))}
                 {s.queue.map(|n| fact(t!(i18n, mc_queue), n.to_string()))}
+                {s.errors.filter(|&e| e != 0).map(|e| fact(t!(i18n, remote_errors), error_words(i18n, u32::from(e))))}
                 // What its own sensors read: its battery's voltage is above
                 // already; on its own channel, a temperature is its
                 // microcontroller's.
@@ -3649,6 +3650,28 @@ fn reading_text(i18n: I18nContext<Locale>, reading: &meshctl_api::SensorReading)
     }
 }
 
+/// What went wrong on a MeshCore node, as its error flags say, a bit each,
+/// until its figures are cleared: in words, any bit not known by its
+/// number.
+fn error_words(i18n: I18nContext<Locale>, bits: u32) -> impl IntoView {
+    let mut words: Vec<String> = Vec::new();
+    for bit in 0..32 {
+        if bits & (1 << bit) == 0 {
+            continue;
+        }
+        words.push(match bit {
+            0 => t_string!(i18n, mc_error_full).to_owned(),
+            1 => t_string!(i18n, mc_error_busy).to_owned(),
+            2 => t_string!(i18n, mc_error_deaf).to_owned(),
+            3 => t_string!(i18n, mc_error_watchdog).to_owned(),
+            8 => t_string!(i18n, mc_error_bad_text).to_owned(),
+            _ => t_string!(i18n, mc_error_other).replace("{n}", &bit.to_string()),
+        });
+    }
+    // One a line: each a sentence of its own.
+    view! { <span class="lines">{words.into_iter().map(|w| view! { <span>{w}</span> }).collect_view()}</span> }
+}
+
 /// How a MeshCore repeater or room says it is doing, asked of it.
 #[component]
 fn RemoteStatus() -> impl IntoView {
@@ -3686,7 +3709,7 @@ fn RemoteStatus() -> impl IntoView {
                 {s.receive_airtime.map(|t| fact(t!(i18n, remote_receive_airtime), duration(u64::from(t))))}
                 {fact(t!(i18n, remote_queue), s.queue.to_string())}
                 {s.receive_errors.map(|e| fact(t!(i18n, remote_receive_errors), e.to_string()))}
-                {(s.errors != 0).then(|| fact(t!(i18n, remote_errors), format!("{:#06x}", s.errors)))}
+                {(s.errors != 0).then(|| fact(t!(i18n, remote_errors), error_words(i18n, s.errors)))}
                 {s.posted.map(|p| fact(t!(i18n, remote_posted), p.to_string()))}
                 {s.pushed.map(|p| fact(t!(i18n, remote_pushed), p.to_string()))}
             </dl>

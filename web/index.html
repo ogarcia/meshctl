@@ -2084,6 +2084,8 @@
       }
       /* Short values, figures: narrower columns, two even on a phone. */
       .facts.compact { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+      /* A value of several sentences, one a line. */
+      .facts .lines > span { display: block; }
       /* Three short figures, as a ping's: in one row, even on a phone. */
       .facts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
       .facts .wide { grid-column: 1 / -1; }
