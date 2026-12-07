@@ -5573,6 +5573,11 @@
          row is narrower; removing it is apart from the rest, on the left. */
       .radio-editor .buttons button { min-width: min(112px, calc((100% - 16px) / 3)); }
       .radio-editor .buttons .danger { margin-right: auto; }
+      /* On a phone, the row's width between them, two or three, each as
+         its words need. */
+      @media (max-width: 835px) {
+        .radio-editor .buttons button { flex: 1 1 auto; }
+      }
       /* Adding a radio: the welcome's cards and fields, in a dialog, and the
          radios plugged in to pick from. */
       .radio-editor fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
