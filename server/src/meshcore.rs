@@ -321,6 +321,7 @@ pub fn status(status: meshctl_core::meshcore::Status) -> MeshcoreStatus {
         battery_mv: status.battery_mv,
         storage_used_kb: status.storage_used_kb,
         storage_total_kb: status.storage_total_kb,
+        sensors: crate::radios::sensor_readings(&status.telemetry),
         ..MeshcoreStatus::default()
     };
     if let Some(Stats::Core {

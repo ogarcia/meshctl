@@ -375,6 +375,10 @@ pub struct Status {
     pub core: Option<Stats>,
     pub radio: Option<Stats>,
     pub packets: Option<Stats>,
+    /// What its own sensors read: its battery and its microcontroller's
+    /// temperature on its own channel, 1, and any sensor of its board on
+    /// the next; none if its firmware does not say.
+    pub telemetry: Vec<answers::Reading>,
 }
 
 /// What an error code says, as the firmware names it.
@@ -627,6 +631,14 @@ impl Client {
                     Stats::Packets { .. } => status.packets = Some(stats),
                 }
             }
+        }
+        if let Ok(Response::Telemetry { data, .. }) = self
+            .ask_one(command::get_own_telemetry(), |r| {
+                matches!(r, Response::Telemetry { .. })
+            })
+            .await
+        {
+            status.telemetry = answers::telemetry(&data);
         }
         Ok(status)
     }

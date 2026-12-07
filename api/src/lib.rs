@@ -1517,6 +1517,10 @@ pub struct MeshcoreStatus {
     pub received_flood: Option<u32>,
     pub received_direct: Option<u32>,
     pub receive_errors: Option<u32>,
+    /// What its own sensors read: its battery and its microcontroller's
+    /// temperature on channel 1, and any sensor of its board on the next.
+    #[serde(default)]
+    pub sensors: Vec<SensorReading>,
 }
 
 /// How a MeshCore radio hears the air right now, alone: light enough to

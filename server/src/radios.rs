@@ -918,15 +918,22 @@ pub(crate) fn telemetry_reply(
     readings: &[meshctl_core::meshcore::answers::Reading],
 ) -> meshctl_api::RequestReply {
     meshctl_api::RequestReply::Telemetry {
-        readings: readings
-            .iter()
-            .map(|r| meshctl_api::SensorReading {
-                channel: u32::from(r.channel),
-                kind: lpp_name(r.kind),
-                values: r.values.clone(),
-            })
-            .collect(),
+        readings: sensor_readings(readings),
     }
+}
+
+/// What a MeshCore node's sensors read, each as the API tells it.
+pub(crate) fn sensor_readings(
+    readings: &[meshctl_core::meshcore::answers::Reading],
+) -> Vec<meshctl_api::SensorReading> {
+    readings
+        .iter()
+        .map(|r| meshctl_api::SensorReading {
+            channel: u32::from(r.channel),
+            kind: lpp_name(r.kind),
+            values: r.values.clone(),
+        })
+        .collect()
 }
 
 /// What a Cayenne LPP type reads, by name; others by their number.

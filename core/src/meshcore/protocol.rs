@@ -105,6 +105,7 @@ pub mod command {
     const SET_CHANNEL: u8 = 0x20;
     const SET_OTHER_PARAMS: u8 = 0x26;
     const GET_STATS: u8 = 0x38;
+    const SEND_TELEMETRY_REQ: u8 = 0x27;
     const SEND_ANON_REQ: u8 = 0x39;
     const SEND_LOGIN: u8 = 0x1a;
     const SEND_BINARY_REQ: u8 = 0x32;
@@ -404,6 +405,12 @@ pub mod command {
     /// Answered with `Stats` of that kind: 0 core, 1 radio, 2 packets.
     pub fn get_stats(kind: u8) -> Vec<u8> {
         vec![GET_STATS, kind]
+    }
+
+    /// The radio's own telemetry, its three bytes kept for later as none:
+    /// answered at once with `Telemetry`, by the radio's own key.
+    pub fn get_own_telemetry() -> Vec<u8> {
+        vec![SEND_TELEMETRY_REQ, 0, 0, 0]
     }
 
     /// An anonymous request to a node, by its whole key: no login, and it
@@ -829,6 +836,13 @@ pub enum Response {
         rssi: i8,
         data: Vec<u8>,
     },
+    /// A node's telemetry, by the first six bytes of its key, in Cayenne
+    /// LPP. Its code is a push's, but meshctl only ever asks for the radio's
+    /// own, which the firmware answers at once with it: an answer.
+    Telemetry {
+        prefix: [u8; 6],
+        data: Vec<u8>,
+    },
     /// Pushed: a login was taken.
     LoggedIn(LoggedIn),
     /// Pushed: a login was refused, by the first six bytes of the node's key.
@@ -951,6 +965,10 @@ impl Response {
                 snr: snr(*data.first()?),
                 rssi: data.get(1)?.cast_signed(),
                 data: data.get(3..)?.to_vec(),
+            },
+            0x8b => Self::Telemetry {
+                prefix: bytes_at(data, 1)?,
+                data: data.get(7..).unwrap_or_default().to_vec(),
             },
             0x8c => Self::BinaryResponse {
                 tag: bytes_at(data, 1)?,
@@ -1663,6 +1681,21 @@ mod tests {
         );
         assert_eq!(command::set_position(1, -1)[5..], (-1i32).to_le_bytes());
         assert_eq!(command::get_stats(2), [0x38, 2]);
+    }
+
+    #[test]
+    fn the_radios_own_telemetry_is_an_answer() {
+        assert_eq!(command::get_own_telemetry(), [0x27, 0, 0, 0]);
+        let told = [&[0x8b, 0][..], &[1, 2, 3, 4, 5, 6], &[1, 116, 0x01, 0x83]].concat();
+        let answer = Response::parse(&told).unwrap();
+        assert_eq!(
+            answer,
+            Response::Telemetry {
+                prefix: [1, 2, 3, 4, 5, 6],
+                data: vec![1, 116, 0x01, 0x83],
+            }
+        );
+        assert!(!answer.is_push());
     }
 
     #[test]
