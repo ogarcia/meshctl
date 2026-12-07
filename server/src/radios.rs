@@ -292,6 +292,9 @@ pub enum AskFailure {
     TooSoon {
         wait: i64,
     },
+    /// A route to trace along that is none: hashes of 1 to 3 bytes in
+    /// hex, the same each, and few enough to go there and back.
+    BadRoute,
     /// It needs a login, which the radio could not make.
     Login(LoginFailure),
     Failed(anyhow::Error),
@@ -2659,6 +2662,14 @@ impl Radios {
         if !meshcore && !has_channel(&mesh, new.channel) {
             return Err(AskFailure::InvalidChannel);
         }
+        // A route to trace along: of a MeshCore radio's trace only.
+        let along = match &new.route {
+            None => None,
+            Some(route) if meshcore && new.kind == RequestKind::Traceroute => {
+                Some(trace_path(route).ok_or(AskFailure::BadRoute)?)
+            }
+            Some(_) => return Err(AskFailure::Unsupported),
+        };
         if self.store.is_asking(id, new.node, new.kind).await? {
             return Err(AskFailure::Pending);
         }
@@ -2727,7 +2738,9 @@ impl Radios {
                 (None, RequestKind::Ping, _) => mesh.meshcore_ping(new.node).await,
                 (None, RequestKind::Route, _) => mesh.meshcore_discover(new.node).await,
                 // Along the path it keeps, there and back, at no pace.
-                (None, RequestKind::Traceroute, _) => mesh.meshcore_traceroute(new.node).await,
+                (None, RequestKind::Traceroute, _) => {
+                    mesh.meshcore_traceroute(new.node, along).await
+                }
                 (None, RequestKind::Series, _) => {
                     mesh.meshcore_series(new.node, new.seconds.unwrap_or(SERIES_SECONDS))
                         .await
@@ -4197,6 +4210,7 @@ impl Radios {
                         kind: RequestKind::Regions,
                         channel: 0,
                         seconds: None,
+                        route: None,
                     },
                 )
                 .await;
@@ -6287,6 +6301,20 @@ fn route_path(route: &NodeRoute) -> Option<mesh::ContactPath> {
     })
 }
 
+/// A route to trace along, as the API writes it: a route, of hops few
+/// enough to go through there, to the node, and back.
+fn trace_path(route: &NodeRoute) -> Option<meshctl_core::meshcore::TracePath> {
+    let path = route_path(route)?;
+    let size = usize::from(path.hash_size);
+    let relays: Vec<Vec<u8>> = path.path.chunks(size).map(<[u8]>::to_vec).collect();
+    (relays.len() * 2 < meshctl_core::meshcore::TRACE_HOPS).then_some(
+        meshctl_core::meshcore::TracePath {
+            width: path.hash_size,
+            relays,
+        },
+    )
+}
+
 /// What a radio refusing a change of settings means for the API.
 /// What a MeshCore radio would not do, as it names it, as a setting it
 /// cannot have; the rest as any radio's.
@@ -6815,6 +6843,14 @@ mod tests {
         assert!(route_path(&route(3, &["a3f27f"; 21])).is_some());
         // A multibyte letter is no hex, nor cut in two.
         assert!(route_path(&route(1, &["ñ"])).is_none());
+        // Traced along: each hop on its own, and few enough to come back.
+        let along = trace_path(&route(2, &["a3f2", "7f01"])).unwrap();
+        assert_eq!(along.width, 2);
+        assert_eq!(along.relays, [vec![0xa3, 0xf2], vec![0x7f, 0x01]]);
+        assert!(trace_path(&route(1, &[])).unwrap().relays.is_empty());
+        assert!(trace_path(&route(1, &["a3"; 31])).is_some());
+        assert!(trace_path(&route(1, &["a3"; 32])).is_none());
+        assert!(trace_path(&route(1, &["zz"])).is_none());
     }
 
     #[test]

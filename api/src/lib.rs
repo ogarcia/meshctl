@@ -2614,7 +2614,7 @@ pub enum RequestStatus {
 }
 
 /// Something to ask a node for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NewRequest {
     /// The node's number.
@@ -2628,6 +2628,11 @@ pub struct NewRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(example = 86_400))]
     pub seconds: Option<u32>,
+    /// For a MeshCore `traceroute`: the repeaters to go through to the node,
+    /// in order from the radio out, instead of the path the radio keeps;
+    /// none, straight to it. Back the same way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<NodeRoute>,
 }
 
 pub type RequestId = i64;

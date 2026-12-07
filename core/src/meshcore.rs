@@ -1647,6 +1647,19 @@ const ASK_WAIT: Duration = Duration::from_secs(15);
 /// heard straight comes back in a second or two.
 const PING_WAIT: Duration = Duration::from_secs(10);
 
+/// The most hashes a trace goes along, there and back: one less than the
+/// firmware's 64, as each hop leaves its SNR in the packet's path, which
+/// takes no more than 63.
+pub const TRACE_HOPS: usize = 63;
+
+/// A route given to trace along: the repeaters to the node, in order from
+/// the radio out, each by the start of its key, of `width` bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TracePath {
+    pub width: u8,
+    pub relays: Vec<Vec<u8>>,
+}
+
 /// A ping's tag: of whom and when, as a trace goes by one of its own.
 fn ping_tag(num: u32) -> u32 {
     let nanos = std::time::SystemTime::now()
@@ -3070,12 +3083,17 @@ impl Mesh {
     }
 
     /// Traces the way to a repeater, a room or a sensor and back, along the
-    /// path the radio keeps to it, of a hop at least: each hop on it passes
-    /// it on with the SNR it heard it at. A room or a sensor passes it back
-    /// only when set to repeat, which it is not out of the box. Its tag, which its answer comes as an
+    /// path the radio keeps to it, of a hop at least, or along the one
+    /// given: each hop on it passes it on with the SNR it heard it at. A
+    /// room or a sensor passes it back only when set to repeat, which it is
+    /// not out of the box. Its tag, which its answer comes as an
     /// [`Event::Traced`] with; [`AdminError::NoPath`] for one with no such
     /// path, [`AdminError::Unsupported`] for a node that passes nothing on.
-    pub async fn meshcore_traceroute(&self, num: u32) -> Result<u32, AdminError> {
+    pub async fn meshcore_traceroute(
+        &self,
+        num: u32,
+        along: Option<TracePath>,
+    ) -> Result<u32, AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
         let passes_on = self.read(|state| {
@@ -3087,6 +3105,28 @@ impl Mesh {
         });
         if !passes_on {
             return Err(AdminError::Unsupported);
+        }
+        if let Some(along) = along {
+            // A hash as a trace takes it: a three-byte one as its first two.
+            let mode = if along.width >= 2 { 1 } else { 0 };
+            let size = 1usize << mode;
+            let relays: Vec<Vec<u8>> = along
+                .relays
+                .iter()
+                .map(|h| h[..size.min(h.len())].to_vec())
+                .collect();
+            let hops: Vec<Vec<u8>> = relays
+                .iter()
+                .cloned()
+                .chain([key[..size].to_vec()])
+                .chain(relays.iter().rev().cloned())
+                .collect();
+            if hops.len() > TRACE_HOPS || hops.iter().any(|h| h.len() != size) {
+                return Err(AdminError::Refused("ILLEGAL_ARG".to_owned()));
+            }
+            return self
+                .send_trace(&session, num, mode, hops.concat(), Some(hops))
+                .await;
         }
         let (path_len, path) = session
             .paths

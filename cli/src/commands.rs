@@ -702,6 +702,7 @@ pub fn trace(context: &Context, wanted: &str) -> Result<()> {
             kind: RequestKind::Traceroute,
             channel: 0,
             seconds: None,
+            route: None,
         },
     )?;
     if !context.json {

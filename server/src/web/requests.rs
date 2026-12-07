@@ -107,6 +107,7 @@ async fn list(
     request_body = NewRequest,
     responses(
         (status = 202, description = "Sent", body = Request),
+        (status = 400, description = "A route to trace along that is none: hashes of 1 to 3 bytes in hex, as many each, and few enough to go there and back", body = Error),
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "There is no such radio", body = Error),
         (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
@@ -142,6 +143,7 @@ async fn ask(
             }),
         )
             .into_response(),
+        Err(AskFailure::BadRoute) => error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest),
         Err(AskFailure::Login(failure)) => super::meshcore::login_failed(failure),
         Err(AskFailure::Failed(err)) => failed(&err),
     }
