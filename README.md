@@ -155,7 +155,7 @@ also needs it, put [tasticsplitter](https://github.com/ogarcia/tasticsplitter)
 ### In a container
 
 Each release, and every push to master, builds an image, for amd64 and arm64:
-`latest` is the last release (`0.18.0`, `0.18` name them too), `master` the
+`latest` is the last release (`0.19.0`, `0.19` name them too), `master` the
 last commit. To try it on your own machine:
 
 ```sh
