@@ -291,11 +291,9 @@ fn NodePage(num: u32) -> impl IntoView {
                 {move || if is_own.get() { mine() } else { heard() }}
             </div>
             // Eye-catching, but long: below what is looked at most. Of a
-            // MeshCore node but the radio's own, there is none to chart.
-            {move || {
-                (!meshcore || is_own.get())
-                    .then(|| view! { <crate::charts::Telemetry num own=is_own.get() /> })
-            }}
+            // MeshCore node, what it told of its telemetry of its own accord,
+            // as followed from firmware 1.19; none, nothing.
+            {move || view! { <crate::charts::Telemetry num own=is_own.get() /> }}
             {move || {
                 (!is_own.get()).then(|| view! {
                     <TracesDrawer open=drawer />

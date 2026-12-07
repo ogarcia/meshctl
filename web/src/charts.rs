@@ -140,6 +140,16 @@ fn specs(
             floor: None,
             ceiling: None,
         },
+        // A MeshCore node's own temperature, its microcontroller's.
+        Spec {
+            group: Group::Device,
+            title: t_string!(i18n, mc_mcu_temperature).to_owned(),
+            unit: " °C",
+            decimals: 1,
+            lines: vec![(String::new(), "device.mcu_temperature")],
+            floor: None,
+            ceiling: None,
+        },
         Spec {
             group: Group::Device,
             title: t_string!(i18n, chart_airtime).to_owned(),
@@ -286,11 +296,15 @@ pub fn Telemetry(
                 .unwrap_or(chosen)
         }
     });
+    // A MeshCore node's telemetry comes as no packet: read again each
+    // minute, as its radio's own is read.
+    let minute = Memo::new(move |_| live.now.get() / 60);
     // Read again as the while changes, and as the node tells something new,
     // which its latest of each kind follows.
     Effect::new(move |_| {
         let window = window.get();
         live.latest.track();
+        minute.track();
         let Some(radio) = live.selected.get_untracked() else {
             return;
         };
