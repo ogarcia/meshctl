@@ -40,6 +40,10 @@ sha2 = "0.11"
 # small blocking client, with rustls and webpki's roots, which a container or
 # a phone without certificates of its own can use too.
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+# How much of a signal gets across a radio link, over the ground between.
+longley-rice = "0.2"
+# The heights of the ground, from the Terrarium tiles they come in.
+png = "0.18"
 # A reaction is one emoji: one grapheme, as the MeshCore apps tell it.
 unicode-segmentation = "1"
 # The interface trunk builds into web/dist. When it has not been built the

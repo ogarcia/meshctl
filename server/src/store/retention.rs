@@ -202,6 +202,8 @@ impl Store {
             nodes: count("SELECT COUNT(*) FROM node").await?,
             gone_channels: gone(gone_channel_chats, gone_channel_messages),
             gone_directs: gone(gone_direct_chats, gone_direct_messages),
+            // Not the database's: told by whoever keeps them.
+            terrain_bytes: 0,
         })
     }
 

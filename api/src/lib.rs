@@ -24,6 +24,7 @@ pub fn meshcore_text_bytes(channel_sender: Option<&str>) -> usize {
 
 pub mod auto_replies;
 pub mod events;
+pub mod link;
 pub mod mark;
 pub mod waypoints;
 
@@ -156,6 +157,13 @@ pub enum ErrorCode {
     /// Meshtastic radio takes a `.cfg`, as its apps and this API make; a
     /// MeshCore radio, the JSON this API makes.
     InvalidBackup,
+    /// Not a radio link that can be worked out: an end nowhere on earth,
+    /// the same place at both ends, an antenna lower than 0.5 m or higher
+    /// than 3000 m, or a radio outside 20 MHz to 20 GHz.
+    InvalidRadioLink,
+    /// The heights of the ground could not be had: their tiles cannot be
+    /// fetched, as with no connection to the internet.
+    NoTerrain,
 }
 
 /// The body of every error the API answers with.
@@ -1601,6 +1609,9 @@ pub struct Storage {
     pub gone_channels: Gone,
     /// The direct messages with nodes meshctl no longer keeps.
     pub gone_directs: Gone,
+    /// The room the terrain tiles kept for radio links take, in bytes.
+    #[serde(default)]
+    pub terrain_bytes: u64,
 }
 
 /// Conversations left behind, and their messages.
@@ -2883,7 +2894,7 @@ pub struct LoraSettings {
 }
 
 /// How the radio transmits, beyond what most need.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LoraAdvanced {
     /// In dBm, 0 for the most its region allows, which is at most that

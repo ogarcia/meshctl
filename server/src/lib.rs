@@ -10,6 +10,7 @@ mod backups;
 mod channels;
 mod export;
 mod keys;
+mod link;
 mod link_previews;
 mod links;
 mod lora;
@@ -26,6 +27,7 @@ mod sections;
 mod sending;
 mod settings;
 mod store;
+mod terrain;
 pub use radio_log::{DEFAULT_PORT as DEFAULT_SYSLOG_PORT, Settings as SyslogSettings};
 mod watches;
 mod waypoints;
@@ -156,6 +158,7 @@ pub async fn run_until(
 
     let store = Store::open(&config.data).await?;
     let radios = Radios::start(store.clone()).await?;
+    radios.use_terrain(terrain::Terrain::new(config.data.join("terrain")));
     if let Some(host) = config.host {
         radios.set_host(host).await;
     }

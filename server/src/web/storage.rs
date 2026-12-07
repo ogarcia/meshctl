@@ -19,6 +19,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(clean))
         .routes(routes!(forget_gone_channels))
         .routes(routes!(forget_gone_directs))
+        .routes(routes!(forget_terrain))
 }
 
 fn failed(err: &anyhow::Error) -> Response {
@@ -156,6 +157,29 @@ async fn forget_gone_channels(State(state): State<AppState>) -> Response {
 async fn forget_gone_directs(State(state): State<AppState>) -> Response {
     match state.radios.forget_gone_directs().await {
         Ok(cleaned) => Json(cleaned).into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Forget the terrain
+///
+/// Forgets the terrain tiles kept for radio links, on disk and in memory:
+/// they are fetched again when next needed.
+#[utoipa::path(
+    delete,
+    path = "/storage/terrain",
+    tag = "storage",
+    responses(
+        (status = 204, description = "Forgotten"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+    )
+)]
+async fn forget_terrain(State(state): State<AppState>) -> Response {
+    let Some(terrain) = state.radios.terrain() else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
+    match terrain.clear().await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }
 }

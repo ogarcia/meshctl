@@ -3943,6 +3943,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "longley-rice"
+version = "0.2.0"
+
+[[package]]
 name = "lora-mqtt"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4217,10 +4221,12 @@ dependencies = [
  "getrandom 0.4.3",
  "http-body-util",
  "jiff 1.1.0",
+ "longley-rice",
  "meshctl-api",
  "meshctl-core",
  "meshctl-locales",
  "meshctl-proto",
+ "png",
  "prost",
  "prost-reflect",
  "rust-embed",

@@ -1375,6 +1375,8 @@ pub struct Radios {
     statusless: Arc<Mutex<std::collections::HashSet<(RadioId, u32)>>>,
     /// The app it runs within, if any.
     host: Arc<std::sync::OnceLock<Arc<dyn crate::Host>>>,
+    /// The heights of the ground, for radio links, if given.
+    terrain: Arc<std::sync::OnceLock<crate::terrain::Terrain>>,
     /// The conversation each client of the event stream shows, and is seen,
     /// by the number it was given.
     viewing: Arc<Mutex<HashMap<u64, meshctl_api::events::Viewing>>>,
@@ -1412,6 +1414,7 @@ impl Radios {
             settings_turns: Arc::default(),
             statusless: Arc::default(),
             host: Arc::default(),
+            terrain: Arc::default(),
             viewing: Arc::default(),
             waypoint_sent: Arc::default(),
             device_position: Arc::default(),
@@ -1637,7 +1640,21 @@ impl Radios {
 
     /// What is kept, and how much room it takes.
     pub async fn storage(&self) -> Result<meshctl_api::Storage> {
-        self.store.storage().await
+        let mut storage = self.store.storage().await?;
+        if let Some(terrain) = self.terrain() {
+            storage.terrain_bytes = terrain.bytes().await;
+        }
+        Ok(storage)
+    }
+
+    /// Where the heights of the ground are read from, for radio links, and
+    /// kept: given once, as it starts.
+    pub fn use_terrain(&self, terrain: crate::terrain::Terrain) {
+        let _ = self.terrain.set(terrain);
+    }
+
+    pub fn terrain(&self) -> Option<&crate::terrain::Terrain> {
+        self.terrain.get()
     }
 
     /// Cleans away what is kept for longer than it is kept: the packets but
