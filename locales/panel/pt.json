@@ -1253,6 +1253,8 @@
   "route_try_other": "Escolher outro",
   "route_try_button": "Testar",
   "route_try_too_long": "Demasiados saltos para ir e voltar: {most} no máximo.",
+  "route_edit_no_match": "Não é nenhum repetidor ou sala conhecido nem um hash de {n} B.",
+  "route_try_no_match": "Não é nenhum nó conhecido nem um hash de 1, 2 ou 3 bytes.",
   "mc_route_there": "Ida",
   "mc_route_back": "Volta",
   "mc_route_hint": "Pedi-la procura por inundação a rota até ele e a de volta, salto a salto: sai para o ar. Se o rádio não tiver nenhuma, fica com a encontrada; se tiver uma, continua com ela. Só responde um nó que partilhe a sua telemetria básica, algo que os companheiros não fazem de fábrica, ou um repetidor, sala ou sensor em que se possa entrar.",

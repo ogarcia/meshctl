@@ -1253,6 +1253,8 @@
   "route_try_other": "Escoller outro",
   "route_try_button": "Probar",
   "route_try_too_long": "Demasiados saltos para ir e volver: {most} como moito.",
+  "route_edit_no_match": "Non é ningún repetidor ou sala coñecido nin un hash de {n} B.",
+  "route_try_no_match": "Non é ningún nodo coñecido nin un hash de 1, 2 ou 3 bytes.",
   "mc_route_there": "Ida",
   "mc_route_back": "Volta",
   "mc_route_hint": "Pedila busca por inundación a ruta ata el e a de volta, salto a salto: sae ao aire. Se a radio non ten ningunha, queda coa atopada; se ten unha, segue con ela. Só contesta un nodo que comparta a súa telemetría básica, algo que os compañeiros non fan de fábrica, ou un repetidor, sala ou sensor no que se poida entrar.",

@@ -191,11 +191,18 @@ pub fn quality(snr: Option<f32>) -> &'static str {
 }
 
 #[component]
-pub fn TraceCard(traceroute: Traceroute) -> impl IntoView {
+pub fn TraceCard(
+    traceroute: Traceroute,
+    /// The hash of the node traced, when known by no more: node 0.
+    #[prop(default = None)]
+    end: Option<String>,
+) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
     let at = u32::try_from(traceroute.at).unwrap_or_default();
     let target = traceroute.target;
+    // Node 0, by its hash alone.
+    let hashed = (target == 0).then(|| end.unwrap_or_else(|| "?".to_owned()));
     let clock = awaiting_clock(traceroute.status == TracerouteStatus::Pending);
     let status = match traceroute.status {
         TracerouteStatus::Pending => view! {
@@ -240,9 +247,10 @@ pub fn TraceCard(traceroute: Traceroute) -> impl IntoView {
     // An answered one, as text to paste anywhere.
     let copy = (traceroute.status == TracerouteStatus::Done).then(|| {
         let traceroute = traceroute.clone();
+        let hashed = hashed.clone();
         view! {
             <crate::clipboard::CopyButton
-                text=move |()| as_text(live, i18n, &traceroute)
+                text=move |()| as_text(live, i18n, &traceroute, hashed.as_deref())
                 label=Signal::derive(move || t_string!(i18n, trace_copy).to_owned())
                 class="copy"
             />
@@ -256,7 +264,12 @@ pub fn TraceCard(traceroute: Traceroute) -> impl IntoView {
                 // whole, where both do not fit, and the name is cut short
                 // where it alone does not.
                 <strong class="target">
-                    <span class="name">{move || node_name(live, target)}</span>
+                    <span class="name">
+                        {match hashed {
+                            Some(hash) => hash.into_any(),
+                            None => (move || node_name(live, target)).into_any(),
+                        }}
+                    </span>
                     {move || {
                         live.nodes
                             .with(|nodes| nodes.get(&target).is_some_and(|n| n.long_name.is_some()))
@@ -289,7 +302,12 @@ pub fn TraceCard(traceroute: Traceroute) -> impl IntoView {
 /// Ida (2): ART1 → stlo (11.2 dB) → AERO (12.0 dB) → KMs7 (-6.8 dB)
 /// Vuelta (3): KMs7 → z4p4 (-7.2 dB) → AERO (0.5 dB) → stlo (11.8 dB) → ART1 (12.2 dB)
 /// ```
-fn as_text(live: Live, i18n: I18nContext<Locale>, traceroute: &Traceroute) -> String {
+fn as_text(
+    live: Live,
+    i18n: I18nContext<Locale>,
+    traceroute: &Traceroute,
+    hashed: Option<&str>,
+) -> String {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(
         traceroute.at as f64 * 1000.0,
     ));
@@ -315,8 +333,10 @@ fn as_text(live: Live, i18n: I18nContext<Locale>, traceroute: &Traceroute) -> St
             .collect::<Vec<_>>()
             .join(" → ")
     };
-    let title =
-        t_string!(i18n, trace_text_title).replace("{name}", &node_title(live, traceroute.target));
+    let title = t_string!(i18n, trace_text_title).replace(
+        "{name}",
+        &hashed.map_or_else(|| node_title(live, traceroute.target), str::to_owned),
+    );
     format!(
         "{title} · {when}\n{} ({}): {}\n{} ({}): {}",
         t_string!(i18n, trace_towards),

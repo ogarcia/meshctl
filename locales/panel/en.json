@@ -1253,6 +1253,8 @@
   "route_try_other": "Pick another",
   "route_try_button": "Try",
   "route_try_too_long": "Too many hops to go and come back: {most} at most.",
+  "route_edit_no_match": "No known repeater or room, nor a hash of {n} B.",
+  "route_try_no_match": "No known node, nor a hash of 1, 2 or 3 bytes.",
   "mc_route_there": "There",
   "mc_route_back": "Back",
   "mc_route_hint": "Asking for it floods the mesh for the route to it and back, hop by hop: it goes on the air. The radio keeps the one found if it has none; if it has one, it goes on with it. Only a node that shares its base telemetry answers, which companions do not out of the box, or a repeater, room or sensor that can be logged in to.",

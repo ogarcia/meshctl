@@ -207,6 +207,9 @@ pub fn RouteDrawer(
     let live = expect_context::<Live>();
     let fixed = num.is_some();
     let target = RwSignal::new(num);
+    // Or, picked in it, a node known by no more than its hash, written.
+    let end = RwSignal::new(None::<String>);
+    let chosen = move || target.with(Option::is_some) || end.with(Option::is_some);
     let width = RwSignal::new(1u8);
     let direct = RwSignal::new(false);
     let hops = RwSignal::new(Vec::<String>::new());
@@ -220,6 +223,7 @@ pub fn RouteDrawer(
     Effect::new(move |_| {
         if open.get() && !fixed {
             target.set(None);
+            end.set(None);
             looking.set(String::new());
         }
     });
@@ -252,6 +256,7 @@ pub fn RouteDrawer(
                         if let Ok(settings) = daemon::meshcore_settings(radio).await
                             && let Some(bytes) = settings.path_hash_bytes
                             && hops.with_untracked(Vec::is_empty)
+                            && end.with_untracked(Option::is_none)
                         {
                             let _ = width.try_set(bytes.clamp(1, 3));
                         }
@@ -264,10 +269,17 @@ pub fn RouteDrawer(
         if to == width.get_untracked() {
             return;
         }
-        match known.with_untracked(|relays| hops.with_untracked(|h| rewidth(h, to, relays))) {
-            Some(again) if again.len() <= most_hops(to) => {
+        // The node written by its hash too, among those it may be.
+        let again = known.with_untracked(|relays| hops.with_untracked(|h| rewidth(h, to, relays)));
+        let end_again = match end.get_untracked() {
+            Some(hash) => rewidth(&[hash], to, &ends(live)).map(|mut e| e.pop()),
+            None => Some(None),
+        };
+        match again.zip(end_again) {
+            Some((again, end_again)) if again.len() <= most_hops(to) => {
                 problem.set(None);
                 hops.set(again);
+                end.set(end_again);
                 width.set(to);
             }
             Some(_) => problem.set(Some(t_string!(i18n, route_edit_too_long).to_owned())),
@@ -381,6 +393,7 @@ pub fn RouteDrawer(
             .take(SHOWN)
             .cloned()
             .collect();
+        let nothing = shown.is_empty() && typed.is_none();
         let items = shown
             .into_iter()
             .map(|relay| {
@@ -413,10 +426,19 @@ pub fn RouteDrawer(
                 </li>
             }
         });
+        // Nothing that fits: said so, rather than an empty box.
+        let none = nothing.then(|| {
+            view! {
+                <li class="nothing dim">
+                    {t_string!(i18n, route_edit_no_match).replace("{n}", &w.to_string())}
+                </li>
+            }
+        });
         Some(view! {
             <ul class="route-found">
                 {written}
                 {items}
+                {none}
             </ul>
         })
     };
@@ -460,11 +482,19 @@ pub fn RouteDrawer(
     };
     // Traced along, there and back: what it answers below, as it comes.
     let try_it = move |_| {
-        let (Some(radio), Some(num)) = (live.selected.get_untracked(), target.get_untracked())
-        else {
+        let Some(radio) = live.selected.get_untracked() else {
             return;
         };
-        let route = route();
+        let mut route = route();
+        // To a node by its hash alone: node 0, the last hop.
+        let num = match (target.get_untracked(), end.get_untracked()) {
+            (Some(num), _) => num,
+            (None, Some(hash)) => {
+                route.hops.push(hash);
+                0
+            }
+            (None, None) => return,
+        };
         busy.set(true);
         problem.set(None);
         tried.set(None);
@@ -490,9 +520,7 @@ pub fn RouteDrawer(
         });
     };
     // Through none is straight to it: said so, with the switch.
-    let ready = move || {
-        !busy.get() && target.get().is_some() && (direct.get() || hops.with(|h| !h.is_empty()))
-    };
+    let ready = move || !busy.get() && chosen() && (direct.get() || hops.with(|h| !h.is_empty()));
     // Kept by the radio, its route can be saved; passing a trace on, it can
     // be traced to, with few enough hops to come back.
     let savable = move || {
@@ -501,7 +529,8 @@ pub fn RouteDrawer(
                 .with(|nodes| nodes.get(&num).is_some_and(|n| n.on_radio != Some(false)))
         })
     };
-    let testable = move || target.get().is_some_and(|num| traceable(live, num));
+    let testable =
+        move || end.with(Option::is_some) || target.get().is_some_and(|num| traceable(live, num));
     let too_long = move || !direct.get() && hops.with(Vec::len) > TRACE_RELAYS;
     let tracing = move || {
         tried.get().is_some_and(|id| {
@@ -559,7 +588,7 @@ pub fn RouteDrawer(
             .with(|traces| traces.iter().find(|t| t.id == id).cloned())?;
         Some(view! {
             <div class="field route-tried">
-                <TraceCard traceroute />
+                <TraceCard traceroute end=end.get() />
             </div>
         })
     };
@@ -569,48 +598,95 @@ pub fn RouteDrawer(
         if fixed {
             return None;
         }
-        let picked = target
-            .get()
-            .and_then(|num| ends(live).into_iter().find(|end| end.num == num));
+        // Picked among those known, by its name, or written, by its hash.
+        let picked = match (target.get(), end.get()) {
+            (Some(num), _) => ends(live)
+                .into_iter()
+                .find(|known| known.num == num)
+                .map(|known| (known.name.clone(), known.hash(width.get()))),
+            (None, Some(hash)) => Some((unknown(), hash)),
+            (None, None) => None,
+        };
         Some(match picked {
-            Some(end) => view! {
+            Some((name, hash)) => view! {
                 <div class="field">
                     <span class="dim">{t!(i18n, route_try_to)}</span>
-                    <div class="route-hops"><div class="radio-row route-hop route-end">
-                        <span class="who">
-                            <span class="name">{end.name.clone()}</span>
-                            <code>{end.hash(1)}</code>
-                        </span>
-                        <button
-                            type="button"
-                            class="icon-button"
-                            title=move || t_string!(i18n, route_try_other)
-                            aria-label=move || t_string!(i18n, route_try_other)
-                            on:click=move |_| target.set(None)
-                            inner_html=CLOSE
-                        ></button>
-                    </div></div>
+                    <div class="route-hops">
+                        <div class="radio-row route-hop route-end">
+                            <span class="who">
+                                <span class="name">{name}</span>
+                                <code>{hash}</code>
+                            </span>
+                            <button
+                                type="button"
+                                class="icon-button"
+                                title=move || t_string!(i18n, route_try_other)
+                                aria-label=move || t_string!(i18n, route_try_other)
+                                on:click=move |_| {
+                                    end.set(None);
+                                    target.set(None);
+                                }
+                                inner_html=CLOSE
+                            ></button>
+                        </div>
+                    </div>
                 </div>
             }
             .into_any(),
             None => {
+                // Written by its hash, of 1, 2 or 3 bytes: as wide a route.
+                let take_written = move |hash: String| {
+                    let w = u8::try_from(hash.len() / 2).unwrap_or(1);
+                    problem.set(None);
+                    tried.set(None);
+                    direct.set(false);
+                    hops.set(Vec::new());
+                    width.set(w);
+                    end.set(Some(hash));
+                };
                 let found = move || {
+                    let text = looking.get();
                     let all = ends(live);
-                    suggestions(&looking.get(), 1, &all)
+                    let typed = (1..=3u8).find_map(|w| {
+                        typed_hop(&text, w)
+                            .filter(|hop| !all.iter().any(|known| known.hash(w) == *hop))
+                    });
+                    let shown: Vec<Relay> = suggestions(&text, 1, &all)
                         .into_iter()
                         .take(SHOWN)
-                        .map(|end| {
-                            let num = end.num;
+                        .cloned()
+                        .collect();
+                    let nothing = shown.is_empty() && typed.is_none() && !text.trim().is_empty();
+                    let written = typed.map(|hash| {
+                        let pick = hash.clone();
+                        view! {
+                            <li>
+                                <button type="button" on:click=move |_| take_written(pick.clone())>
+                                    <span class="name">{t!(i18n, route_edit_add_typed)}</span>
+                                    <code>{hash}</code>
+                                </button>
+                            </li>
+                        }
+                    });
+                    let items = shown
+                        .into_iter()
+                        .map(|known| {
+                            let num = known.num;
                             view! {
                                 <li>
                                     <button type="button" on:click=move |_| target.set(Some(num))>
-                                        <span class="name">{end.name.clone()}</span>
-                                        <code>{end.hash(1)}</code>
+                                        <span class="name">{known.name.clone()}</span>
+                                        <code>{known.hash(1)}</code>
                                     </button>
                                 </li>
                             }
                         })
-                        .collect_view()
+                        .collect_view();
+                    // Nothing that fits: said so, rather than an empty box.
+                    let none = nothing.then(|| {
+                        view! { <li class="nothing dim">{t!(i18n, route_try_no_match)}</li> }
+                    });
+                    view! { {written} {items} {none} }
                 };
                 view! {
                     <div class="field">
@@ -620,6 +696,21 @@ pub fn RouteDrawer(
                             placeholder=move || t_string!(i18n, route_try_search)
                             prop:value=move || looking.get()
                             on:input=move |ev| looking.set(event_target_value(&ev))
+                            on:keydown=move |ev| {
+                                if ev.key() == "Enter"
+                                    && let Some(hash) = (1..=3u8)
+                                        .find_map(|w| typed_hop(&looking.get_untracked(), w))
+                                {
+                                    ev.prevent_default();
+                                    // That of a node known, alone: that node.
+                                    let w = u8::try_from(hash.len() / 2).unwrap_or(1);
+                                    let all = ends(live);
+                                    match all.iter().filter(|k| k.hash(w) == hash).collect::<Vec<_>>()[..] {
+                                        [known] => target.set(Some(known.num)),
+                                        _ => take_written(hash),
+                                    }
+                                }
+                            }
                         />
                         <ul class="route-found">{found}</ul>
                     </div>
@@ -641,7 +732,7 @@ pub fn RouteDrawer(
                     }}
                 </p>
                 {pick}
-                <Show when=move || target.get().is_some()>
+                <Show when=chosen>
                 <div class="field">
                     <span class="dim">{t!(i18n, route_edit_width)}</span>
                     <div

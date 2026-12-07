@@ -1253,6 +1253,8 @@
   "route_try_other": "Elegir otro",
   "route_try_button": "Probar",
   "route_try_too_long": "Demasiados saltos para ir y volver: {most} como mucho.",
+  "route_edit_no_match": "No es ningún repetidor o sala conocido ni un hash de {n} B.",
+  "route_try_no_match": "No es ningún nodo conocido ni un hash de 1, 2 o 3 bytes.",
   "mc_route_there": "Ida",
   "mc_route_back": "Vuelta",
   "mc_route_hint": "Pedirla busca por inundación la ruta hasta él y la de vuelta, salto a salto: sale al aire. Si la radio no tiene ninguna, se queda con la encontrada; si tiene una, sigue con ella. Solo contesta un nodo que comparta su telemetría básica, algo que los compañeros no hacen de fábrica, o un repetidor, sala o sensor en el que se pueda entrar.",
