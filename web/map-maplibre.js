@@ -444,8 +444,12 @@ window.meshctlMapLibre = (() => {
 
     const addShape = (shape) => {
       if (!styled()) return;
-      map.addSource(shape.id, { type: "geojson", data: shape.data });
-      for (const layer of shape.layers) map.addLayer({ ...layer, source: shape.id });
+      map.addSource(shape.id, shape.source || { type: "geojson", data: shape.data });
+      // An image under every line of ours, over the map's own.
+      const under = shape.under
+        ? map.getStyle().layers.find((l) => l.id.startsWith("mc-") && l.type !== "raster")?.id
+        : undefined;
+      for (const layer of shape.layers) map.addLayer({ ...layer, source: shape.id }, under);
     };
     const removeShape = (shape) => {
       for (const layer of shape.layers) if (map.getLayer(layer.id)) map.removeLayer(layer.id);
@@ -610,6 +614,30 @@ window.meshctlMapLibre = (() => {
           ],
           style,
         ),
+      image: (url, [[south, west], [north, east]], opacity) => {
+        const shapeId = `${id}-${count++}`;
+        keep({
+          id: shapeId,
+          source: {
+            type: "image",
+            url,
+            coordinates: [
+              [west, north],
+              [east, north],
+              [east, south],
+              [west, south],
+            ],
+          },
+          under: true,
+          layers: [
+            {
+              id: `${shapeId}-image`,
+              type: "raster",
+              paint: { "raster-opacity": opacity ?? 1, "raster-fade-duration": 0 },
+            },
+          ],
+        });
+      },
       clear: () => {
         shapes.forEach(removeShape);
         shapes = [];

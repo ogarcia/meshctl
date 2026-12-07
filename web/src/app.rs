@@ -359,6 +359,10 @@ pub struct Live {
     pub link: RwSignal<Option<crate::link::LinkTool>>,
     /// What is known of it: being asked, its profile, or why there is none.
     pub link_answer: RwSignal<Option<crate::link::Answer>>,
+    /// The coverages kept, once read.
+    pub coverages: RwSignal<Option<Vec<meshctl_api::link::Coverage>>>,
+    /// The address of each one's image, read once, in the browser.
+    pub coverage_urls: RwSignal<std::collections::BTreeMap<i64, String>>,
     /// A node for the map to go to once it is showing, as asked from its page.
     pub map_focus: RwSignal<Option<u32>>,
     /// The node whose last traced route the map shows, if any.
@@ -486,6 +490,8 @@ impl Live {
             map_pick: RwSignal::new(None),
             link: RwSignal::new(None),
             link_answer: RwSignal::new(None),
+            coverages: RwSignal::new(None),
+            coverage_urls: RwSignal::new(std::collections::BTreeMap::new()),
             map_focus: RwSignal::new(None),
             map_route: RwSignal::new(None),
             map_trace: RwSignal::new(None),

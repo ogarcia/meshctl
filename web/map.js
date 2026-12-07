@@ -266,6 +266,7 @@ window.meshctlMap = (() => {
     drawWaypoints();
     labelAll();
     drawLink();
+    drawCoverages();
     centre();
     centreWaypoint();
     place();
@@ -325,6 +326,51 @@ window.meshctlMap = (() => {
   // A radio link being worked out: its two ends, each a round mark with
   // its letter, and the line between them, coloured as clear as it is. And,
   // meanwhile, where a click off every node goes.
+  // The coverages shown: each an image over the map, under every line.
+  let coverageLayer = null;
+  let shownCoverages = [];
+  // Whether they are wanted alone on the map, the nodes away.
+  let coveragesAlone = false;
+
+  // As JSON: {alone, shown: [{url, south, west, north, east, name, site:
+  // [lat, lon] | null}]}: whether they are alone on the map, the images'
+  // addresses and edges, and where each antenna is, marked unless left out.
+  function coverages(json) {
+    const before = linkAlone();
+    const got = json ? JSON.parse(json) : { alone: false, shown: [] };
+    shownCoverages = got.shown;
+    coveragesAlone = got.alone;
+    if (map && linkAlone() !== before) {
+      drawMarkers();
+      drawWaypoints();
+      drawRoute();
+    }
+    drawCoverages();
+  }
+
+  function drawCoverages() {
+    if (!map) return;
+    if (!coverageLayer) coverageLayer = map.layer();
+    coverageLayer.clear();
+    for (const c of shownCoverages) {
+      coverageLayer.image(c.url, [[c.south, c.west], [c.north, c.east]], 1);
+    }
+    for (const c of shownCoverages) {
+      if (!c.site) continue;
+      const tip = element("div", "mc-tip-title");
+      tip.append(element("span", "", c.name));
+      coverageLayer.marker(c.site[0], c.site[1], {
+        html: '<span class="mc-coverage-site"></span>',
+        size: [14, 14],
+        anchor: [7, 7],
+        tooltip: tip,
+        tooltipAnchor: [0, -7],
+        // Under every pin: the node it may be on says more.
+        z: -100,
+      });
+    }
+  }
+
   let linkLayer = null;
   let shownLink = null;
   let clickedAt = null;
@@ -343,9 +389,10 @@ window.meshctlMap = (() => {
 
   // As JSON: {a: [lat, lon] | null, b: [lat, lon] | null, state: "clear" |
   // "partial" | "blocked" | null}, null while not known; or null, none.
-  // Both ends placed: the link alone on the map, every node, waypoint and
-  // route away, and back as an end is cleared.
-  const linkAlone = () => !!(shownLink && shownLink.a && shownLink.b);
+  // Both ends placed, or the coverages wanted alone: the link and the
+  // coverages alone on the map, every node, waypoint and route away, and
+  // back as an end is cleared or the coverages let go.
+  const linkAlone = () => coveragesAlone || !!(shownLink && shownLink.a && shownLink.b);
 
   function link(json) {
     const before = linkAlone();
@@ -409,6 +456,7 @@ window.meshctlMap = (() => {
     shownRoute = null;
     // The link stays, drawn again on the map opened anew.
     linkLayer = null;
+    coverageLayer = null;
     beforeRoute = null;
     // A map opened anew takes in the route it shows, as for the first time.
     routeShown = null;
@@ -1205,6 +1253,38 @@ window.meshctlMap = (() => {
 
   // Where the map was left for the radio, as JSON {south, west, north,
   // east}, or null if it never was.
+  // Goes to an area, as asked: as JSON, {south, west, north, east}. Taken
+  // as the person's own move: nothing places the map elsewhere after.
+  function area(json) {
+    if (!map) return;
+    const { south, west, north, east } = JSON.parse(json);
+    touched = true;
+    const pad = 24;
+    map.fit([[south, west], [north, east]], {
+      paddingTopLeft: [pad, pad],
+      paddingBottomRight: [pad, pad + coveredFoot()],
+    });
+  }
+
+  // How much of the map's foot is under something over it, in pixels: the
+  // radio link's sheet on a phone, or the legend. Only what spans across
+  // the map, not what stands beside it, as the panel on a wide screen.
+  const OVER_SHEET = ".link-panel";
+  function coveredFoot() {
+    if (!opened) return 0;
+    const page = opened.target.closest(".map-page") || document;
+    const area = opened.target.getBoundingClientRect();
+    let foot = 0;
+    for (const e of page.querySelectorAll(`${OVER_SHEET}, ${OVER_FOOT}`)) {
+      const r = e.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (r.left >= area.right || r.right <= area.left) continue;
+      if (r.top <= area.top || r.top >= area.bottom) continue;
+      foot = Math.max(foot, area.bottom - r.top);
+    }
+    return foot;
+  }
+
   function view(json) {
     savedView = json ? JSON.parse(json) : null;
     place();
@@ -1273,7 +1353,7 @@ window.meshctlMap = (() => {
   // What is over the map, a popup kept clear of: the buttons down its left,
   // pushing it right; the legend at its foot, pushing it up; the notices at
   // its top, pushing it down. Each only where it is level with the popup.
-  const OVER_LEFT = ".leaflet-control-zoom, .mc-zoom-all, .map-menu-toggle, .map-age, .map-waypoints-toggle";
+  const OVER_LEFT = ".leaflet-control-zoom, .mc-zoom-all, .map-menu-toggle, .map-age, .map-waypoints-toggle, .map-link-toggle";
   const OVER_FOOT = ".map-legend";
   const OVER_TOP = ".map-route-notice, .notice, .map-offline > *";
   // Room left about a popup, in pixels.
@@ -1536,7 +1616,7 @@ window.meshctlMap = (() => {
 
   return {
     open, close, nodes, waypoints, focusWaypoint, bounds, focus, route, stay, reset, resize, view, mini, miniRoute,
-    miniClose, picker, pickerAt, pickerClose, spot, vectorWorks, link, clicks,
+    miniClose, picker, pickerAt, pickerClose, spot, vectorWorks, link, clicks, coverages, area,
     vectorFailed: () => vectorFailed,
   };
 })();

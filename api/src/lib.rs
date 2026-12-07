@@ -3691,6 +3691,12 @@ pub struct Preferences {
     /// default they show a preview of it, which the daemon asks their site
     /// for.
     pub no_link_previews: bool,
+    /// Whether the coverages on the map leave out a mark where each antenna
+    /// is: by default they show it.
+    pub coverage_sites_hidden: bool,
+    /// Whether the nodes are away from the map while a coverage is shown on
+    /// it, for the coverages alone: by default they stay.
+    pub coverage_nodes_hidden: bool,
 }
 
 /// A column of the nodes list to sort by, and which way.
@@ -3869,7 +3875,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&Preferences::default()).unwrap(),
-            r#"{"theme":"system","accent":"amber","map_engine":"png","map_theme":"page","map_colors":"full","map_legend_folded":false,"language":null,"nodes_sort":null,"telemetry_window":null,"telemetry_folded":0,"packets_with_own":false,"sections_folded":0,"no_link_previews":false}"#
+            r#"{"theme":"system","accent":"amber","map_engine":"png","map_theme":"page","map_colors":"full","map_legend_folded":false,"language":null,"nodes_sort":null,"telemetry_window":null,"telemetry_folded":0,"packets_with_own":false,"sections_folded":0,"no_link_previews":false,"coverage_sites_hidden":false,"coverage_nodes_hidden":false}"#
         );
     }
 

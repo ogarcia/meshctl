@@ -12,10 +12,14 @@
 use crate::app::Live;
 use crate::daemon::{self, Failure};
 use crate::i18n::{Locale, t, t_string, use_i18n};
+
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_i18n::I18nContext;
-use meshctl_api::link::{FRESNEL_CLEAR, LinkAsk, LinkEnd, LinkMode, LinkProfile, LinkRadio};
+use meshctl_api::link::{
+    Coverage, CoverageAsk, CoverageChange, FRESNEL_CLEAR, LinkAsk, LinkEnd, LinkMode, LinkProfile,
+    LinkRadio,
+};
 use meshctl_api::{ErrorCode, Peer, RadioId, RadioKind};
 
 /// An antenna's height above the ground taken at first, in metres: held in
@@ -36,7 +40,10 @@ const STOCK_RADIO: LinkRadio = LinkRadio {
 
 /// From how many dB over the weakest heard a link is taken as good: what
 /// fading and the model's own error take away now and then.
-const GOOD_MARGIN: f64 = 10.0;
+const GOOD_MARGIN: f64 = meshctl_api::link::MARGIN_GOOD_DB;
+
+/// How far around a coverage goes at first, in kilometres.
+const STOCK_RADIUS_KM: f64 = 10.0;
 
 /// How far the sheet's head is dragged, in pixels, to fold or unfold it.
 const FOLD_PULL: f64 = 40.0;
@@ -83,11 +90,26 @@ pub struct LinkTool {
     pub radio: Option<LinkRadio>,
     /// Which end a tap moves once both are placed.
     pub next: End,
+    /// What is worked out: the link between two ends, or the coverage
+    /// around A, its antenna, heard with B's.
+    pub mode: Mode,
+    /// How far around a coverage goes, in kilometres.
+    pub radius_km: f64,
+}
+
+/// What the tool works out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Sight,
+    Coverage,
 }
 
 impl LinkTool {
     /// What to ask the daemon, once both ends are placed and the radio read.
     fn ask(&self) -> Option<LinkAsk> {
+        if self.mode != Mode::Sight {
+            return None;
+        }
         let end = |place: LinkPlace, index: usize| LinkEnd {
             latitude: place.lat,
             longitude: place.lon,
@@ -173,8 +195,15 @@ pub fn active(live: Live) -> bool {
     live.link.with_untracked(Option::is_some)
 }
 
-/// Starts working one out, with no end placed yet, and with how the radio
-/// sends as its settings say.
+thread_local! {
+    /// A line of sight left with an end placed, taken up again as the tool
+    /// is opened anew for the same radio.
+    static LEFT: std::cell::RefCell<Option<LinkTool>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Starts working one out: the line of sight left with an end placed, if
+/// any, as it was; else a coverage, with no antenna placed yet, and with
+/// how the radio sends as its settings say.
 pub fn open(live: Live) {
     untrack(|| {
         let Some(radio) = live.selected.get() else {
@@ -182,6 +211,10 @@ pub fn open(live: Live) {
         };
         live.map_pick.set(None);
         live.link_answer.set(None);
+        if let Some(left) = LEFT.take().filter(|t| t.on == radio) {
+            live.link.set(Some(left));
+            return;
+        }
         live.link.set(Some(LinkTool {
             on: radio,
             a: None,
@@ -190,6 +223,8 @@ pub fn open(live: Live) {
             gains: [STOCK_GAIN; 2],
             radio: None,
             next: End::A,
+            mode: Mode::Coverage,
+            radius_km: STOCK_RADIUS_KM,
         }));
         let meshcore = live.selected_kind() == Some(RadioKind::Meshcore);
         spawn_local(async move {
@@ -219,8 +254,14 @@ pub fn open(live: Live) {
     });
 }
 
-/// Stops working it out.
+/// Stops working it out: a line of sight with an end placed left for the
+/// next time.
 pub fn close(live: Live) {
+    let left = live
+        .link
+        .get_untracked()
+        .filter(|t| t.mode == Mode::Sight && (t.a.is_some() || t.b.is_some()));
+    LEFT.set(left);
     live.link.set(None);
     live.link_answer.set(None);
 }
@@ -231,9 +272,10 @@ fn put(live: Live, place: LinkPlace) {
         let Some(tool) = tool else {
             return;
         };
-        let end = match (tool.a, tool.b) {
-            (None, _) => End::A,
-            (_, None) => End::B,
+        // A coverage has only its antenna, A.
+        let end = match (tool.mode, tool.a, tool.b) {
+            (Mode::Coverage, ..) | (_, None, _) => End::A,
+            (_, _, None) => End::B,
             _ => tool.next,
         };
         match end {
@@ -279,7 +321,9 @@ pub fn map_tapped(live: Live, lat: f64, lon: f64) {
 pub fn drawing(live: Live) -> Option<String> {
     let (a, b) = live.link.with(|tool| {
         let tool = tool.as_ref()?;
-        Some((tool.a, tool.b))
+        // A coverage's antenna only: B is how it is heard, anywhere.
+        let b = (tool.mode == Mode::Sight).then_some(tool.b).flatten();
+        Some((tool.a, b))
     })?;
     let at = |place: Option<LinkPlace>| place.map(|p| [p.lat, p.lon]);
     // Coloured only by an answer to these very ends.
@@ -293,6 +337,136 @@ pub fn drawing(live: Live) -> Option<String> {
             .then(|| Verdict::of(profile.margin_db()).state())
     });
     serde_json::to_string(&serde_json::json!({ "a": at(a), "b": at(b), "state": state })).ok()
+}
+
+/// Reads the coverages kept, once: as the map is first opened.
+pub fn read_coverages(live: Live) {
+    if live.coverages.with_untracked(Option::is_some) {
+        return;
+    }
+    spawn_local(async move {
+        if let Ok(coverages) = daemon::coverages().await {
+            live.coverages.set(Some(coverages));
+        }
+    });
+}
+
+thread_local! {
+    /// The coverages whose images are being read.
+    static READING: std::cell::RefCell<std::collections::BTreeSet<i64>> =
+        std::cell::RefCell::default();
+}
+
+/// Reads a coverage's image, once, for the browser to have it at an
+/// address of its own.
+fn read_image(live: Live, id: i64) {
+    if !READING.with(|r| r.borrow_mut().insert(id)) {
+        return;
+    }
+    spawn_local(async move {
+        let url = daemon::coverage_image(id).await.ok().and_then(|png| {
+            let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(png.as_slice()));
+            let options = web_sys::BlobPropertyBag::new();
+            options.set_type("image/png");
+            let blob =
+                web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options).ok()?;
+            web_sys::Url::create_object_url_with_blob(&blob).ok()
+        });
+        match url {
+            Some(url) => live.coverage_urls.update(|urls| {
+                urls.insert(id, url);
+            }),
+            // Read again when next wanted.
+            None => {
+                READING.with(|r| r.borrow_mut().remove(&id));
+            }
+        }
+    });
+}
+
+/// What the map draws of the coverages shown, as JSON: whether they are
+/// alone on it, and those whose images are read, each with where its
+/// antenna is unless that is left out; the others' asked for meanwhile.
+pub fn coverage_drawing(live: Live) -> String {
+    let shown: Vec<Coverage> = live
+        .coverages
+        .with(|all| all.iter().flatten().filter(|c| c.shown).cloned().collect());
+    let sites = live.preferences.with(|p| !p.coverage_sites_hidden);
+    let drawn: Vec<serde_json::Value> = live.coverage_urls.with(|urls| {
+        shown
+            .iter()
+            .filter_map(|c| {
+                let Some(url) = urls.get(&c.id) else {
+                    untrack(|| read_image(live, c.id));
+                    return None;
+                };
+                Some(serde_json::json!({
+                    "url": url,
+                    "south": c.south,
+                    "west": c.west,
+                    "north": c.north,
+                    "east": c.east,
+                    "name": c.ask.name,
+                    "site": sites.then_some([c.ask.site.latitude, c.ask.site.longitude]),
+                }))
+            })
+            .collect()
+    });
+    // The nodes away while a coverage is shown, if so preferred; never while
+    // a line of sight is worked out, whose ends may be nodes.
+    let sight = live
+        .link
+        .with(|t| t.as_ref().is_some_and(|t| t.mode == Mode::Sight));
+    let alone = !shown.is_empty() && !sight && live.preferences.with(|p| p.coverage_nodes_hidden);
+    serde_json::to_string(&serde_json::json!({ "alone": alone, "shown": drawn }))
+        .unwrap_or_default()
+}
+
+/// Forgets a coverage, here and in the daemon, its image's address let go.
+fn forget_coverage(live: Live, id: i64) {
+    live.coverages.update(|all| {
+        if let Some(all) = all {
+            all.retain(|c| c.id != id);
+        }
+    });
+    if let Some(url) = live
+        .coverage_urls
+        .try_update(|urls| urls.remove(&id))
+        .flatten()
+    {
+        let _ = web_sys::Url::revoke_object_url(&url);
+    }
+    READING.with(|r| r.borrow_mut().remove(&id));
+    spawn_local(async move {
+        let _ = daemon::forget_coverage(id).await;
+    });
+}
+
+/// Takes the map to a coverage, all of it.
+fn go_to(coverage: &Coverage) {
+    let area = serde_json::json!({
+        "south": coverage.south,
+        "west": coverage.west,
+        "north": coverage.north,
+        "east": coverage.east,
+    });
+    crate::map::map_area(&area.to_string());
+}
+
+/// Shows a coverage on the map, or hides it.
+fn show_coverage(live: Live, id: i64, shown: bool) {
+    live.coverages.update(|all| {
+        if let Some(c) = all.iter_mut().flatten().find(|c| c.id == id) {
+            c.shown = shown;
+        }
+    });
+    spawn_local(async move {
+        let change = CoverageChange {
+            shown: Some(shown),
+            ..CoverageChange::default()
+        };
+        let _ = daemon::change_coverage(id, &change).await;
+    });
 }
 
 /// A length, in metres or kilometres as fits it.
@@ -333,27 +507,51 @@ const TOWER: &str =
 const SWAP: &str =
     include_str!("../vendor/tabler-icons-3.51.0/icons/outline/arrows-left-right.svg");
 const CLOSE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/x.svg");
+const TRASH: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/trash.svg");
 
-/// In the map's menu: starts working out a link, or stops.
+/// In the map's menu: opens the tool, on the coverages unless a line of
+/// sight was left with an end placed; or closes it. In the accent while it
+/// is open or a coverage is shown.
 #[component]
 pub fn LinkButton() -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
-    let on = move || live.link.with(Option::is_some);
+    let open_now = move || live.link.with(Option::is_some);
     let said = move || t_string!(i18n, link_tool);
     view! {
         <button
             type="button"
             class="map-link-toggle"
-            class:on=on
-            aria-pressed=move || on().to_string()
+            class:on=move || open_now() || coverage_shown(live)
+            aria-pressed=move || open_now().to_string()
             title=said
             aria-label=said
             inner_html=TOWER
             on:click=move |_| {
-                if active(live) { close(live) } else { open(live) }
+                if active(live) {
+                    close(live);
+                } else {
+                    open(live);
+                }
             }
         ></button>
+    }
+}
+
+/// Whether some coverage is shown on the map.
+pub fn coverage_shown(live: Live) -> bool {
+    live.coverages
+        .with(|all| all.iter().flatten().any(|c| c.shown))
+}
+
+/// The colours of the coverages shown, in the map's legend.
+#[component]
+pub fn CoverageLegend() -> impl IntoView {
+    let i18n = use_i18n();
+    view! {
+        <span><i class="coverage-fair"></i>{t!(i18n, coverage_fair)}</span>
+        <span><i class="coverage-good"></i>{t!(i18n, coverage_good)}</span>
+        <span><i class="coverage-roomy"></i>{t!(i18n, coverage_roomy)}</span>
     }
 }
 
@@ -424,6 +622,16 @@ fn Panel() -> impl IntoView {
     let hint = move || {
         live.link.with(|tool| {
             let tool = tool.as_ref()?;
+            if tool.mode == Mode::Coverage {
+                return Some(
+                    if tool.a.is_some() {
+                        t_string!(i18n, link_hint_site_move)
+                    } else {
+                        t_string!(i18n, link_hint_site)
+                    }
+                    .to_owned(),
+                );
+            }
             let (words, end) = match (tool.a, tool.b) {
                 (None, _) => (t_string!(i18n, link_hint_place), End::A),
                 (_, None) => (t_string!(i18n, link_hint_place), End::B),
@@ -442,6 +650,10 @@ fn Panel() -> impl IntoView {
         });
     };
     let swap_said = move || t_string!(i18n, link_swap);
+    let coverage = move || coverage_mode(live);
+    // A coverage being worked out, and why the last could not be.
+    let working = RwSignal::new(false);
+    let failure = RwSignal::new(None::<Failure>);
     let close_said = move || t_string!(i18n, link_close);
     // The radio's own node, for the end to place next: while it says where
     // it is, an end is still to place, and it is not the other.
@@ -457,10 +669,15 @@ fn Panel() -> impl IntoView {
                 lon: position.longitude,
             })
         })?;
-        // Not wanted with both placed, nor when it is one of them.
+        // Not wanted with both placed, nor when it is one of them; for a
+        // coverage, with its antenna placed, or its own coverage kept.
+        let kept = live
+            .coverages
+            .with(|all| all.iter().flatten().any(|c| c.ask.node == Some(num)));
         let placed = live.link.with(|tool| {
             tool.as_ref().is_none_or(|t| {
-                (t.a.is_some() && t.b.is_some())
+                (t.mode == Mode::Coverage && (t.a.is_some() || kept))
+                    || (t.a.is_some() && t.b.is_some())
                     || t.a.map(|a| a.node) == Some(Some(num))
                     || t.b.map(|b| b.node) == Some(Some(num))
             })
@@ -584,19 +801,24 @@ fn Panel() -> impl IntoView {
                         dragged.set_value(false);
                     }
                 ></button>
-                <h2>{t!(i18n, link_tool)}</h2>
+                <ModeTabs />
                 <div class="link-ends">
                     <EndChip end=End::A />
-                    <button
-                        type="button"
-                        class="icon-button"
-                        disabled=move || !both()
-                        title=swap_said
-                        aria-label=swap_said
-                        inner_html=SWAP
-                        on:click=swap
-                    ></button>
-                    <EndChip end=End::B />
+                    <Show when=coverage>
+                        <CoverageWork working=working failure=failure />
+                    </Show>
+                    <Show when=move || !coverage()>
+                        <button
+                            type="button"
+                            class="icon-button"
+                            disabled=move || !both()
+                            title=swap_said
+                            aria-label=swap_said
+                            inner_html=SWAP
+                            on:click=swap
+                        ></button>
+                        <EndChip end=End::B />
+                    </Show>
                 </div>
                 <button
                     type="button"
@@ -626,10 +848,388 @@ fn Panel() -> impl IntoView {
                             })
                     }}
                 </div>
-                <Outcome />
+                {move || {
+                    if coverage() {
+                        view! {
+                            {move || {
+                                failure
+                                    .get()
+                                    .map(|f| view! { <p class="note bad">{failed(i18n, &f)}</p> })
+                            }}
+                            <CoverageKey />
+                            <CoverageList />
+                        }
+                            .into_any()
+                    } else {
+                        view! { <Outcome /> }.into_any()
+                    }
+                }}
+                // Last, as what is worked out with is the least looked at.
                 <Params />
             </div>
         </section>
+    }
+}
+
+/// Whether the tool works out a coverage.
+fn coverage_mode(live: Live) -> bool {
+    live.link
+        .with(|t| t.as_ref().is_some_and(|t| t.mode == Mode::Coverage))
+}
+
+/// What the tool works out, picked: a link, or a coverage.
+#[component]
+fn ModeTabs() -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let tab = move |mode: Mode, label: &'static str| {
+        let on = move || {
+            live.link
+                .with(|t| t.as_ref().is_some_and(|t| t.mode == mode))
+        };
+        view! {
+            <button
+                type="button"
+                role="tab"
+                class:on=on
+                aria-selected=move || on().to_string()
+                on:click=move |_| live.link.update(|tool| {
+                    if let Some(tool) = tool {
+                        tool.mode = mode;
+                    }
+                })
+            >
+                {label}
+            </button>
+        }
+    };
+    view! {
+        <div class="link-modes" role="tablist">
+            {move || tab(Mode::Coverage, t_string!(i18n, link_coverage))}
+            {move || tab(Mode::Sight, t_string!(i18n, link_sight))}
+        </div>
+    }
+}
+
+/// The colours of a coverage, said.
+#[component]
+fn CoverageKey() -> impl IntoView {
+    let i18n = use_i18n();
+    view! {
+        <div class="coverage-key">
+            <span><i class="fair"></i>{t!(i18n, coverage_fair)}</span>
+            <span><i class="good"></i>{t!(i18n, coverage_good)}</span>
+            <span><i class="roomy"></i>{t!(i18n, coverage_roomy)}</span>
+        </div>
+    }
+}
+
+/// Works out the coverage around the antenna placed, with what the tool
+/// has; kept and shown once done. Beside the antenna: whether it is under
+/// way, and why it failed, are said under it.
+#[component]
+fn CoverageWork(working: RwSignal<bool>, failure: RwSignal<Option<Failure>>) -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let ask = move || {
+        live.link.with(|tool| {
+            let tool = tool.as_ref()?;
+            let site = tool.a?;
+            let name = match site.node {
+                Some(num) => crate::chat::title(live, Peer::Node { node: num }),
+                None => format!("{:.4}, {:.4}", site.lat, site.lon),
+            };
+            Some(CoverageAsk {
+                name,
+                node: site.node,
+                site: LinkEnd {
+                    latitude: site.lat,
+                    longitude: site.lon,
+                    height_m: tool.heights[0],
+                    gain_dbi: tool.gains[0],
+                },
+                radius_m: tool.radius_km * 1000.0,
+                receiver_height_m: tool.heights[1],
+                receiver_gain_dbi: tool.gains[1],
+                radio: tool.radio?,
+            })
+        })
+    };
+    let work = move |_| {
+        let Some(ask) = untrack(ask) else {
+            return;
+        };
+        working.set(true);
+        failure.set(None);
+        spawn_local(async move {
+            match daemon::work_out_coverage(&ask).await {
+                Ok(coverage) => {
+                    go_to(&coverage);
+                    live.coverages.update(|all| {
+                        all.get_or_insert_with(Vec::new).insert(0, coverage);
+                    });
+                }
+                Err(err) => failure.set(Some(err)),
+            }
+            working.set(false);
+        });
+    };
+    view! {
+        <button
+            type="button"
+            class="primary coverage-work"
+            disabled=move || working.get() || ask().is_none()
+            on:click=work
+        >
+            {move || {
+                if working.get() {
+                    t_string!(i18n, coverage_working)
+                } else {
+                    t_string!(i18n, coverage_work)
+                }
+            }}
+        </button>
+    }
+}
+
+/// The coverages kept, each shown on the map or not, and forgotten; over
+/// them, whether the nodes stay on the map with them, and the antennas'
+/// marks.
+#[component]
+fn CoverageList() -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    // The row slid open to delete it, one at most.
+    let open = RwSignal::new(None::<i64>);
+    // Whether the first row is yet to peek, here.
+    let peek = StoredValue::new(true);
+    let nodes = Signal::derive(move || live.preferences.with(|p| !p.coverage_nodes_hidden));
+    let sites = Signal::derive(move || live.preferences.with(|p| !p.coverage_sites_hidden));
+    view! {
+        <section class="coverage-list">
+            <div class="coverage-list-head">
+                <h3>{t!(i18n, coverage_kept)}</h3>
+                <label class="coverage-switch">
+                    <crate::radios::Switch
+                        on=nodes
+                        label=Signal::derive(move || t_string!(i18n, coverage_nodes).to_owned())
+                        flip=move |_| {
+                            let mut preferences = live.preferences.get_untracked();
+                            preferences.coverage_nodes_hidden = !preferences.coverage_nodes_hidden;
+                            live.prefer(preferences);
+                        }
+                    />
+                    <span>{t!(i18n, coverage_nodes)}</span>
+                </label>
+                <label class="coverage-switch">
+                    <crate::radios::Switch
+                        on=sites
+                        label=Signal::derive(move || t_string!(i18n, coverage_sites).to_owned())
+                        flip=move |_| {
+                            let mut preferences = live.preferences.get_untracked();
+                            preferences.coverage_sites_hidden = !preferences.coverage_sites_hidden;
+                            live.prefer(preferences);
+                        }
+                    />
+                    <span>{t!(i18n, coverage_sites)}</span>
+                </label>
+            </div>
+            {move || {
+                let all = live.coverages.get().unwrap_or_default();
+                if all.is_empty() {
+                    return view! { <p class="dim">{t!(i18n, coverage_none)}</p> }.into_any();
+                }
+                // The first row peeks once, the first time there is one.
+                let peek_first = peek.get_value();
+                peek.set_value(false);
+                view! {
+                    {all
+                        .into_iter()
+                        .enumerate()
+                        .map(|(at, coverage)| {
+                            view! {
+                                <CoverageRow coverage=coverage open=open peek=peek_first && at == 0 />
+                            }
+                        })
+                        .collect_view()}
+                    <p class="coverage-swipe-hint dim">{t!(i18n, coverage_swipe_hint)}</p>
+                }
+                    .into_any()
+            }}
+        </section>
+    }
+}
+
+/// How far a coverage's row slides to show its delete button, in pixels.
+const ROW_REVEAL: f64 = 88.0;
+/// How far a finger goes before a row is surely slid, not tapped.
+const ROW_HELD: f64 = 8.0;
+
+thread_local! {
+    /// Whether a row has peeked already, since the page was opened.
+    static PEEKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A coverage kept: its name, which takes the map to it, and its switch,
+/// shown on the map or not. Deleted with a cross where a mouse hovers, or
+/// slid left by a finger, for a delete button behind it.
+#[component]
+fn CoverageRow(
+    coverage: Coverage,
+    /// The row slid open, one at most.
+    open: RwSignal<Option<i64>>,
+    /// To slide a little and back, once, to show it slides.
+    peek: bool,
+) -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let forget_said = move || t_string!(i18n, coverage_forget);
+    let go_said = move || t_string!(i18n, coverage_go);
+    let id = coverage.id;
+    let shown = coverage.shown;
+    let name = coverage.ask.name.clone();
+    let detail = format!(
+        "{} · {:.0} MHz · SF{}",
+        length(coverage.ask.radius_m),
+        coverage.ask.radio.frequency_mhz,
+        coverage.ask.radio.spreading_factor,
+    );
+    let is_open = move || open.get() == Some(id);
+    // The finger on it: which, where it went down, and whether the row was
+    // open then.
+    let drag = StoredValue::new(None::<(i32, f64, f64, bool)>);
+    // While slid, how far left, in pixels.
+    let offset = RwSignal::new(None::<f64>);
+    // Whether the last press slid it: its click is not a tap.
+    let slid = StoredValue::new(false);
+    let on_down = move |ev: leptos::ev::PointerEvent| {
+        if ev.pointer_type() == "mouse" {
+            return;
+        }
+        let at = (f64::from(ev.client_x()), f64::from(ev.client_y()));
+        drag.set_value(Some((ev.pointer_id(), at.0, at.1, untrack(is_open))));
+        slid.set_value(false);
+    };
+    let on_move = move |ev: leptos::ev::PointerEvent| {
+        let Some((finger, x, y, was_open)) = drag.get_value() else {
+            return;
+        };
+        if ev.pointer_id() != finger {
+            return;
+        }
+        let dx = f64::from(ev.client_x()) - x;
+        let dy = f64::from(ev.client_y()) - y;
+        if offset.get_untracked().is_none() {
+            // Up or down first: the list scrolls, the row stays.
+            if dy.abs() > ROW_HELD && dy.abs() > dx.abs() {
+                drag.set_value(None);
+                return;
+            }
+            if dx.abs() <= ROW_HELD {
+                return;
+            }
+            slid.set_value(true);
+        }
+        let from = if was_open { -ROW_REVEAL } else { 0.0 };
+        offset.set(Some((from + dx).clamp(-ROW_REVEAL, 0.0)));
+    };
+    let on_up = move |_| {
+        drag.set_value(None);
+        if let Some(at) = offset.get_untracked() {
+            open.set((at < -ROW_REVEAL / 2.0).then_some(id));
+        }
+        offset.set(None);
+    };
+    let on_cancel = move |_| {
+        drag.set_value(None);
+        offset.set(None);
+    };
+    // A tap, not the end of a slide; on a row open, it closes it.
+    let tapped = move || {
+        if slid.get_value() {
+            slid.set_value(false);
+            return false;
+        }
+        if untrack(is_open) {
+            open.set(None);
+            return false;
+        }
+        true
+    };
+    let placed = move || {
+        let at = offset
+            .get()
+            .unwrap_or(if is_open() { -ROW_REVEAL } else { 0.0 });
+        format!("transform: translateX({at:.0}px)")
+    };
+    let peeking =
+        RwSignal::new(peek && crate::chat::by_touch() && !PEEKED.with(|p| p.replace(true)));
+    view! {
+        <div class="coverage-row" class:open=is_open>
+            // Behind the row, for a finger: what slid it.
+            <button
+                type="button"
+                class="coverage-delete"
+                aria-label=forget_said
+                tabindex=move || if is_open() { "0" } else { "-1" }
+                on:click=move |_| {
+                    open.set(None);
+                    forget_coverage(live, id);
+                }
+            >
+                {t!(i18n, coverage_delete)}
+            </button>
+            <div
+                class="coverage-row-front"
+                class:sliding=move || offset.get().is_some()
+                class:peek=move || peeking.get()
+                style=placed
+                on:pointerdown=on_down
+                on:pointermove=on_move
+                on:pointerup=on_up
+                on:pointercancel=on_cancel
+                on:animationend=move |_| peeking.set(false)
+            >
+                // Before its name for a mouse, after it for a finger, which
+                // finds it at the end of the row as on a phone.
+                <crate::radios::Switch
+                    on=Signal::derive(move || shown)
+                    label=Signal::derive(move || t_string!(i18n, coverage_show).to_owned())
+                    flip=move |_| {
+                        if tapped() {
+                            show_coverage(live, id, !shown);
+                        }
+                    }
+                />
+                // Its name takes the map to it, shown.
+                <button
+                    type="button"
+                    class="coverage-go"
+                    title=go_said
+                    on:click=move |_| {
+                        if tapped() {
+                            if !shown {
+                                show_coverage(live, id, true);
+                            }
+                            go_to(&coverage);
+                        }
+                    }
+                >
+                    <span class="name">{name}</span>
+                    <span class="detail dim">{detail}</span>
+                </button>
+                // For a mouse, where it hovers: at the end, where a finger
+                // finds its delete button.
+                <button
+                    type="button"
+                    class="icon-button coverage-forget"
+                    title=forget_said
+                    aria-label=forget_said
+                    inner_html=TRASH
+                    on:click=move |_| forget_coverage(live, id)
+                ></button>
+            </div>
+        </div>
     }
 }
 
@@ -1069,10 +1669,27 @@ fn Params() -> impl IntoView {
         <details class="link-params">
             <summary>{t!(i18n, link_params)}</summary>
             <div class="link-param-grid">
-                {field!(link_height_a, "0.5", |t| Some(t.heights[0]), |t, v| t.heights[0] = v)}
-                {field!(link_height_b, "0.5", |t| Some(t.heights[1]), |t, v| t.heights[1] = v)}
-                {field!(link_gain_a, "0.5", |t| Some(t.gains[0]), |t, v| t.gains[0] = v)}
-                {field!(link_gain_b, "0.5", |t| Some(t.gains[1]), |t, v| t.gains[1] = v)}
+                {move || {
+                    if coverage_mode(live) {
+                        // A coverage's antenna, and the one it is heard with.
+                        view! {
+                            {field!(link_site_height, "0.5", |t| Some(t.heights[0]), |t, v| t.heights[0] = v)}
+                            {field!(link_receiver_height, "0.5", |t| Some(t.heights[1]), |t, v| t.heights[1] = v)}
+                            {field!(link_site_gain, "0.5", |t| Some(t.gains[0]), |t, v| t.gains[0] = v)}
+                            {field!(link_receiver_gain, "0.5", |t| Some(t.gains[1]), |t, v| t.gains[1] = v)}
+                            {field!(link_radius, "1", |t| Some(t.radius_km), |t, v| t.radius_km = v.clamp(0.5, 50.0))}
+                        }
+                        .into_any()
+                    } else {
+                        view! {
+                            {field!(link_height_a, "0.5", |t| Some(t.heights[0]), |t, v| t.heights[0] = v)}
+                            {field!(link_height_b, "0.5", |t| Some(t.heights[1]), |t, v| t.heights[1] = v)}
+                            {field!(link_gain_a, "0.5", |t| Some(t.gains[0]), |t, v| t.gains[0] = v)}
+                            {field!(link_gain_b, "0.5", |t| Some(t.gains[1]), |t, v| t.gains[1] = v)}
+                        }
+                        .into_any()
+                    }
+                }}
                 {field!(
                     link_frequency, "0.001",
                     |t| t.radio.map(|r| r.frequency_mhz),

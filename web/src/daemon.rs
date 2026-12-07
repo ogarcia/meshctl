@@ -1127,6 +1127,47 @@ pub async fn link_profile(
     response.json().await.map_err(|_| Failure::Unreachable)
 }
 
+/// Every coverage kept, the newest first.
+pub async fn coverages() -> Result<Vec<meshctl_api::link::Coverage>, Failure> {
+    get("/coverage").await
+}
+
+/// Works a coverage out, kept and shown: it takes a while.
+pub async fn work_out_coverage(
+    ask: &meshctl_api::link::CoverageAsk,
+) -> Result<meshctl_api::link::Coverage, Failure> {
+    let request = with_token(Request::post(&url("/coverage")))
+        .json(ask)
+        .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+/// Renames a coverage, or shows it or hides it.
+pub async fn change_coverage(
+    id: i64,
+    change: &meshctl_api::link::CoverageChange,
+) -> Result<meshctl_api::link::Coverage, Failure> {
+    let request = with_token(Request::patch(&url(&format!("/coverage/{id}"))))
+        .json(change)
+        .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+/// Forgets a coverage.
+pub async fn forget_coverage(id: i64) -> Result<(), Failure> {
+    let request = with_token(Request::delete(&url(&format!("/coverage/{id}"))));
+    answer(request.send().await).await.map(|_| ())
+}
+
+/// A coverage's image, as PNG.
+pub async fn coverage_image(id: i64) -> Result<Vec<u8>, Failure> {
+    let request = with_token(Request::get(&url(&format!("/coverage/{id}/image"))));
+    let response = answer(request.send().await).await?;
+    response.binary().await.map_err(|_| Failure::Unreachable)
+}
+
 /// Adds a radio, or changes one when given its id.
 pub async fn save_radio(
     radio: Option<RadioId>,

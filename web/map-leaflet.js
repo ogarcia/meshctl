@@ -53,6 +53,10 @@ window.meshctlLeaflet = (() => {
         : {}),
     });
     map.attributionControl.setPrefix(false);
+    // Images over the map, coverages: over the tiles, under every line.
+    const images = map.createPane("mcImages");
+    images.style.zIndex = 350;
+    images.style.pointerEvents = "none";
     L.tileLayer(TILES, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
     return wrap(map);
   }
@@ -178,7 +182,8 @@ window.meshctlLeaflet = (() => {
   //          map does not take it
   //   line(points, style), ring(lat, lon, pixels, style),
   //   circle(lat, lon, metres, style), rect([[south, west], [north,
-  //   east]], style), clear(), remove()
+  //   east]], style), image(url, [[south, west], [north, east]], opacity):
+  //   in the map's projection, under every line, clear(), remove()
   //
   // A style is {color, weight, opacity, dash, cap, fill, fillOpacity}: a
   // dash as "8 6", fill a colour (none, no fill).
@@ -239,6 +244,8 @@ window.meshctlLeaflet = (() => {
       circle: (lat, lon, metres, style) =>
         L.circle([lat, lon], { ...lineStyle(style), radius: metres }).addTo(layer),
       rect: (bounds, style) => L.rectangle(bounds, lineStyle(style)).addTo(layer),
+      image: (url, bounds, opacity) =>
+        L.imageOverlay(url, bounds, { opacity: opacity ?? 1, pane: "mcImages", interactive: false }).addTo(layer),
       clear: () => layer.clearLayers(),
       remove: () => layer.remove(),
     };

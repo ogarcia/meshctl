@@ -63,6 +63,10 @@ extern "C" {
     fn map_link(json: Option<String>);
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = clicks)]
     fn map_clicks(callback: &JsValue);
+    #[wasm_bindgen(js_namespace = meshctlMap, js_name = coverages)]
+    fn map_coverages(json: &str);
+    #[wasm_bindgen(js_namespace = meshctlMap, js_name = area)]
+    pub fn map_area(json: &str);
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = vectorWorks)]
     fn map_vector_works() -> bool;
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = vectorFailed)]
@@ -1061,6 +1065,16 @@ pub fn MapView() -> impl IntoView {
         }
         now
     });
+    // The coverages kept, read as the map is first opened, and those shown
+    // drawn over it as they and their images come.
+    crate::link::read_coverages(live);
+    let coverage_drawing = Memo::new(move |_| crate::link::coverage_drawing(live));
+    Effect::new(move |_| {
+        if element.get().is_none() {
+            return;
+        }
+        map_coverages(&coverage_drawing.get());
+    });
     // A link being worked out, its ends and the line between them, drawn
     // again in the colours of the preferences too.
     let link_drawing = Memo::new(move |_| crate::link::drawing(live));
@@ -1150,14 +1164,25 @@ pub fn MapView() -> impl IntoView {
                         <path d="M15 6l-6 6l6 6"></path>
                     </svg>
                 </button>
+                // A coverage's colours instead of the nodes' while one is
+                // shown: both would be too much legend.
                 <div class="map-legend-items">
-                    <span><i class="local"></i>{t!(i18n, map_local)}</span>
-                    <span><i class="direct"></i>{t!(i18n, map_direct)}</span>
-                    <span><i class="near"></i>{t!(i18n, map_near)}</span>
-                    <span><i class="mid"></i>{t!(i18n, map_mid)}</span>
-                    <span><i class="far"></i>{t!(i18n, map_far)}</span>
-                    <span><b class="icon router"></b>{t!(i18n, map_router)}</span>
-                    <span><b class="icon base"></b>{t!(i18n, map_base)}</span>
+                    <Show
+                        when=move || crate::link::coverage_shown(live)
+                        fallback=move || {
+                            view! {
+                                <span><i class="local"></i>{t!(i18n, map_local)}</span>
+                                <span><i class="direct"></i>{t!(i18n, map_direct)}</span>
+                                <span><i class="near"></i>{t!(i18n, map_near)}</span>
+                                <span><i class="mid"></i>{t!(i18n, map_mid)}</span>
+                                <span><i class="far"></i>{t!(i18n, map_far)}</span>
+                                <span><b class="icon router"></b>{t!(i18n, map_router)}</span>
+                                <span><b class="icon base"></b>{t!(i18n, map_base)}</span>
+                            }
+                        }
+                    >
+                        <crate::link::CoverageLegend />
+                    </Show>
                 </div>
             </div>
             // Over the map, a radio out of reach first: its nodes may well

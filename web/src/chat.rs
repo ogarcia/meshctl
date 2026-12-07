@@ -310,7 +310,7 @@ fn send_again(live: Live, thread: Thread, id: i64) {
 }
 
 /// Whether the screen is touched rather than pointed at with a mouse.
-fn by_touch() -> bool {
+pub(crate) fn by_touch() -> bool {
     web_sys::window()
         .and_then(|w| w.match_media("(pointer: coarse)").ok().flatten())
         .is_some_and(|m| m.matches())
