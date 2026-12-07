@@ -197,6 +197,7 @@ impl Fake for Api {
             "queued": radio.queued.len(),
             "busy": busy,
             "busy_secs": crate::control::busy_secs(&mut radio),
+            "errors": radio.errors,
             "echoes": radio.echoes,
             "wifi": radio.wifi.is_some(),
             "key_export": radio.key_export,
@@ -256,6 +257,9 @@ impl Fake for Api {
              "help": "4200 or more, as on USB; under 2000, as with none it can measure; null, it wanders"},
             {"key": "busy", "label": "Channel busier, in percent", "type": "integer",
              "min": 0, "max": 95, "default": 0, "secret": false, "repeated": false},
+            {"key": "errors", "label": "Error flags, a bit each", "type": "integer",
+             "min": 0, "max": 65535, "default": 0, "secret": false, "repeated": false,
+             "help": "as the firmware's err_flags its figures tell: 1 out of packet buffers, 2 channel too busy to send, 4 radio stuck out of receive, 8 restarted by its watchdog, 256 a malformed text"},
             {"key": "echoes", "label": "Repeaters heard passing on what it sends on a channel",
              "type": "boolean", "default": true, "secret": false, "repeated": false},
             {"key": "wifi", "label": "Built with Wi-Fi", "type": "boolean", "default": true,
@@ -275,7 +279,16 @@ impl Fake for Api {
             return Err("an object".into());
         };
         if let Some(key) = given.keys().find(|k| {
-            !["battery", "busy", "echoes", "wifi", "key_export", "stall"].contains(&k.as_str())
+            ![
+                "battery",
+                "busy",
+                "errors",
+                "echoes",
+                "wifi",
+                "key_export",
+                "stall",
+            ]
+            .contains(&k.as_str())
         }) {
             return Err(format!("unknown field `{key}`"));
         }
@@ -298,6 +311,15 @@ impl Fake for Api {
                     .and_then(|p| u32::try_from(p).ok())
                     .filter(|p| *p <= 95)
                     .ok_or("busy: a percent, 0 to 95")?,
+            ),
+        };
+        let errors = match given.get("errors") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .as_u64()
+                    .and_then(|e| u16::try_from(e).ok())
+                    .ok_or("errors: bits, 0 to 65535")?,
             ),
         };
         let echoes = match given.get("echoes") {
@@ -337,6 +359,9 @@ impl Fake for Api {
         if let Some(busy) = busy {
             crate::control::busy_secs(&mut radio);
             radio.busy.0 = busy;
+        }
+        if let Some(errors) = errors {
+            radio.errors = errors;
         }
         if let Some(echoes) = echoes {
             radio.echoes = echoes;

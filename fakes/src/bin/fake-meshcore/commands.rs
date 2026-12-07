@@ -935,7 +935,7 @@ pub fn answer(
                             .to_le_bytes(),
                     );
                     frame.extend(up.to_le_bytes());
-                    frame.extend(0u16.to_le_bytes());
+                    frame.extend(radio.errors.to_le_bytes());
                     frame.push(0);
                     vec![frame]
                 }

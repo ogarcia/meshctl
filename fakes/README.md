@@ -533,7 +533,10 @@ How it goes, rather than what it is set to, is changed through `PATCH
 /radio`: its battery, at a voltage it says when asked (4200 mV or more, as
 on USB; under 2000, as with none it can measure; `null`, wandering a little
 each time); how much busier it hears the channel, up to 95%, as its
-airtime says; whether repeaters are heard passing on what it sends on a
+airtime says; what went wrong, as its figures say (`errors`, the firmware's
+err_flags, a bit each: 1 out of packet buffers, 2 channel too busy to
+send, 4 radio stuck out of receive, 8 restarted by its watchdog, 256 a
+malformed text); whether repeaters are heard passing on what it sends on a
 channel; and the commands it holds before answering them, its link doing
 nothing else meanwhile, as the firmware's loop takes one frame at a time,
 for a test to have later ones wait behind them (`stall`, also in its file's

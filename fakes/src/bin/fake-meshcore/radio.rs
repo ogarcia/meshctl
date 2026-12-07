@@ -227,6 +227,9 @@ pub struct Radio {
     /// How busy it hears the channel besides, in percent, from when, and
     /// the seconds received that way so far.
     pub busy: (u32, u32, u32),
+    /// What went wrong, as its figures tell it, a bit each, as the
+    /// firmware's err_flags: 0 for nothing.
+    pub errors: u16,
     /// Its battery's voltage, in millivolts, when told one: as it goes
     /// otherwise, a little different each time it is asked.
     pub battery_mv: Option<u16>,
@@ -565,6 +568,7 @@ impl Radio {
             stalls: Vec::new(),
             clock_offset: -3600,
             busy: (0, at, 0),
+            errors: 0,
             battery_mv: None,
             contacts: Vec::new(),
             chats: meshctl_fakes::chats::Chats::default(),
@@ -629,6 +633,7 @@ impl Radio {
         factory.stalls = std::mem::take(&mut self.stalls);
         factory.clock_offset = self.clock_offset;
         factory.busy = self.busy;
+        factory.errors = self.errors;
         factory.battery_mv = self.battery_mv;
         factory.model = std::mem::take(&mut self.model);
         factory.firmware = std::mem::take(&mut self.firmware);
