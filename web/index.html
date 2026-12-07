@@ -5670,8 +5670,16 @@
         /* Radios and channels: what does not fit goes under the name. */
         .radio-row { gap: 8px; padding: 10px 8px; }
         .radio-row .name { flex-wrap: wrap; row-gap: 2px; }
-        .channel-row .pick { flex-wrap: wrap; row-gap: 6px; }
-        .channel-row .channel-facts { flex-basis: 100%; flex-wrap: wrap; padding-left: 52px; }
+        /* A channel's mark beside both its lines, in the middle of its card. */
+        .channel-row .pick {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          column-gap: 12px;
+          row-gap: 6px;
+        }
+        .channel-row .channel-mark { grid-row: 1 / span 2; align-self: center; }
+        .channel-row .pick:has(.channel-facts:empty) .channel-mark { grid-row: auto; }
+        .channel-row .channel-facts { grid-column: 2; flex-wrap: wrap; }
         /* A node's route: its two buttons, and the width of a hop, the
            screen wide and even. */
         .path-actions button { flex: 1 1 0; }
