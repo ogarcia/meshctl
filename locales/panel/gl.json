@@ -737,6 +737,7 @@
   "check_hardware_text": "Os seus últimos NodeInfo nomean máis dun modelo: {models}. Ou dúas radios comparten o seu ID, ou cambiouse a radio.",
   "node_ask_button": "Pedir",
   "node_asking": "Pedindo…",
+  "node_queued": "Na cola…",
   "node_tracing": "Trazando…",
   "node_waiting": "Agardando",
   "node_trace_button": "Trazar",

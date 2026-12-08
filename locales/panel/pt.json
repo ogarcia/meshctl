@@ -737,6 +737,7 @@
   "check_hardware_text": "As suas últimas informações de nó indicam mais de um modelo de hardware: {models}. Ou dois rádios partilham o seu ID, ou o rádio foi substituído.",
   "node_ask_button": "Pedir",
   "node_asking": "A pedir…",
+  "node_queued": "Em fila…",
   "node_tracing": "A traçar…",
   "node_waiting": "À espera",
   "node_trace_button": "Traçar",

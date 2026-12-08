@@ -31,6 +31,8 @@ pub struct Traceroute {
     pub target: u32,
     /// When it was sent, in seconds since the epoch.
     pub at: i64,
+    /// While it waits: when it is given up on, in seconds since the epoch.
+    pub expires_at: Option<i64>,
     pub status: TracerouteStatus,
     /// Why it failed, or `TIMEOUT`.
     pub error: Option<String>,
@@ -54,6 +56,7 @@ impl Traceroute {
             id: request.id,
             target: request.node,
             at: request.at,
+            expires_at: request.expires_at,
             status: match request.status {
                 RequestStatus::Pending => TracerouteStatus::Pending,
                 RequestStatus::Answered => TracerouteStatus::Done,

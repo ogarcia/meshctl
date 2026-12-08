@@ -429,6 +429,7 @@ fn meshcore_traceable(live: Live, num: u32) -> bool {
 fn meshcore_busy(live: Live, num: u32) -> bool {
     live.selected_kind() == Some(RadioKind::Meshcore)
         && (live.logging_in_to(num)
+            || live.sending_to_now(num)
             || live.requests.with(|requests| {
                 requests
                     .iter()
@@ -443,7 +444,7 @@ fn meshcore_busy(live: Live, num: u32) -> bool {
 
 /// How far a MeshCore radio is through waiting for what a button sent, in
 /// percent: the login that goes first, by the time the radio said it would
-/// wait for it; then the answer, by the time meshctl waits for it. None
+/// wait for it; then the answer, by the time the daemon waits for it. None
 /// while it waits for nothing of it.
 fn meshcore_waited(live: Live, asking: Asking, asked: Asked) -> Option<f64> {
     if live.selected_kind() != Some(RadioKind::Meshcore) {
@@ -460,21 +461,23 @@ fn meshcore_waited(live: Live, asking: Asking, asked: Asked) -> Option<f64> {
                 .filter(|r| {
                     r.node == asking.num && r.kind == kind && r.status == RequestStatus::Pending
                 })
-                .map(|r| r.at)
-                .max()
+                .map(|r| (r.at, r.expires_at))
+                .max_by_key(|(at, _)| *at)
         }),
         Asked::Trace => live.traceroutes.with(|traces| {
             traces
                 .iter()
                 .filter(|t| t.target == asking.num && t.status == TracerouteStatus::Pending)
-                .map(|t| t.at)
-                .max()
+                .map(|t| (t.at, t.expires_at))
+                .max_by_key(|(at, _)| *at)
         }),
     }?;
+    let (at, until) = at;
+    let total = until.unwrap_or(at + REQUEST_TIMEOUT) - at;
     #[allow(clippy::cast_precision_loss)]
     let since = (i64::from(now) - at).max(0) as f64;
     #[allow(clippy::cast_precision_loss)]
-    Some((since * 100.0 / REQUEST_TIMEOUT as f64).min(100.0))
+    Some((since * 100.0 / total.max(1) as f64).min(100.0))
 }
 
 /// How far the radio is through waiting for a login to a node, in percent,
@@ -1122,6 +1125,9 @@ fn AskButton(asked: Asked, #[prop(optional)] place: &'static str) -> impl IntoVi
     let label = move || {
         if logging_in() && is_pressed() {
             t_string!(i18n, room_logging_in).to_owned()
+        } else if live.queued_to(asking.num) && is_pressed() {
+            // The radio sends another first.
+            t_string!(i18n, node_queued).to_owned()
         } else if asking_here() {
             // A trace is traced; anything else, asked for.
             if asked == Asked::Trace {
@@ -4288,6 +4294,8 @@ fn RemoteSeries() -> impl IntoView {
                         {move || {
                             if live.logging_in_to(asking.num) && pending_or_pressed() {
                                 t!(i18n, room_logging_in).into_any()
+                            } else if live.queued_to(asking.num) && pending_or_pressed() {
+                                t!(i18n, node_queued).into_any()
                             } else if pending() {
                                 t!(i18n, node_asking).into_any()
                             } else {

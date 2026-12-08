@@ -51,6 +51,10 @@ const CLOCK_TICK: Duration = Duration::from_secs(5);
 /// as over, in milliseconds: the daemon's answer to it takes a moment more.
 const LOGIN_GRACE_MS: u64 = 3000;
 
+/// How long something sent to a node may take to go before it is said to
+/// wait its turn: a radio free sends it in less.
+const QUEUED_AFTER: Duration = Duration::from_millis(600);
+
 /// How the connection to the daemon is doing, beyond the radios' own links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Daemon {
@@ -392,6 +396,11 @@ pub struct Live {
     /// for something first: until when, by this browser's clock, in
     /// milliseconds, and how long in all.
     pub logging_in: RwSignal<HashMap<u32, (f64, f64)>>,
+    /// The nodes of the selected radio something is being sent to from here
+    /// now, each by a count of its own, and whether it has taken long enough
+    /// to be said waiting its turn: a MeshCore radio sends one request at a
+    /// time, the rest after.
+    pub sending: RwSignal<HashMap<u32, (u32, bool)>>,
     /// The nodes the last login to, as asked for something, failed: why,
     /// kept until one goes in.
     pub login_failed: RwSignal<HashMap<u32, Failure>>,
@@ -506,6 +515,7 @@ impl Live {
             ask_error: RwSignal::new(None),
             token_refused: RwSignal::new(false),
             logging_in: RwSignal::new(HashMap::new()),
+            sending: RwSignal::new(HashMap::new()),
             login_failed: RwSignal::new(HashMap::new()),
             watches: RwSignal::new(HashMap::new()),
             ready: RwSignal::new(HashMap::new()),
@@ -816,6 +826,7 @@ impl Live {
         self.loaded.set(None);
         self.status.set(None);
         self.logging_in.set(HashMap::new());
+        self.sending.set(HashMap::new());
         self.login_failed.set(HashMap::new());
         self.watches.set(HashMap::new());
         self.nodes.set(BTreeMap::new());
@@ -1116,7 +1127,9 @@ impl Live {
                 seconds,
                 route: None,
             };
+            let count = self.sending_to(node);
             let done = daemon::ask(radio, &new).await;
+            self.sent_to(node, count);
             // A login it went first with is over, either way.
             self.login_over(node);
             match done {
@@ -1146,6 +1159,51 @@ impl Live {
         self.logging_in.with(|l| l.contains_key(&node))
     }
 
+    /// Something starts being sent to a node from here: said waiting its turn
+    /// once it takes longer than a moment, as the radio sends another first.
+    /// Its count, which [`Live::sent_to`] takes.
+    fn sending_to(self, node: u32) -> u32 {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.sending.update(|s| {
+            s.insert(node, (count, false));
+        });
+        set_timeout(
+            move || {
+                self.sending.update(|s| {
+                    if let Some((at, late)) = s.get_mut(&node)
+                        && *at == count
+                    {
+                        *late = true;
+                    }
+                });
+            },
+            QUEUED_AFTER,
+        );
+        count
+    }
+
+    /// Something sent to a node from here, or refused: no longer on its way.
+    fn sent_to(self, node: u32, count: u32) {
+        self.sending.update(|s| {
+            if s.get(&node).is_some_and(|(at, _)| *at == count) {
+                s.remove(&node);
+            }
+        });
+    }
+
+    /// Whether something is on its way to a node from here.
+    pub fn sending_to_now(self, node: u32) -> bool {
+        self.sending.with(|s| s.contains_key(&node))
+    }
+
+    /// Whether something on its way to a node from here waits its turn: the
+    /// radio sends another first.
+    pub fn queued_to(self, node: u32) -> bool {
+        self.sending
+            .with(|s| s.get(&node).is_some_and(|(_, late)| *late))
+    }
+
     /// A login to a node answered, or given up on: no longer waited for.
     pub fn login_over(self, node: u32) {
         self.logging_in.update(|l| {
@@ -1173,7 +1231,10 @@ impl Live {
         };
         self.ask_error.set(None);
         spawn_local(async move {
-            match daemon::trace(radio, node, channel, None).await {
+            let count = self.sending_to(node);
+            let done = daemon::trace(radio, node, channel, None).await;
+            self.sent_to(node, count);
+            match done {
                 Ok(traceroute) => {
                     // A MeshCore radio sends one whenever asked.
                     if self.selected_kind() != Some(meshctl_api::RadioKind::Meshcore) {
