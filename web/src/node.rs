@@ -320,15 +320,29 @@ fn Problem() -> impl IntoView {
     }
 }
 
-/// Why something asked of a node was not sent, in words.
+/// Whether the radio keeps a password for the open node, which a login it
+/// goes first with is made with.
+fn keyed() -> bool {
+    use_context::<NodeLoginState>()
+        .is_some_and(|login| login.0.with(|l| l.as_ref().is_some_and(|l| l.remembered)))
+}
+
+/// Why something asked of a node was not sent, in words: of the login it
+/// goes first with, by whether it went with the password kept.
 fn refusal_words(i18n: I18nContext<Locale>, failure: Failure) -> AnyView {
+    let keyed = keyed();
     match failure {
         Failure::Rejected(ErrorCode::TooSoon) => t!(i18n, ask_too_soon).into_any(),
         Failure::Rejected(ErrorCode::InvalidChannel) => t!(i18n, ask_invalid_channel).into_any(),
         Failure::Rejected(ErrorCode::RadioNotConnected) => t!(i18n, node_not_connected).into_any(),
         Failure::Rejected(ErrorCode::NoPath) => t!(i18n, ask_no_path).into_any(),
-        // The login it goes first with.
+        Failure::Rejected(ErrorCode::RadioDidNotAnswer) if keyed => {
+            t!(i18n, ask_login_no_answer_password).into_any()
+        }
         Failure::Rejected(ErrorCode::RadioDidNotAnswer) => t!(i18n, ask_login_no_answer).into_any(),
+        Failure::Rejected(ErrorCode::WrongPassword | ErrorCode::RadioRefused) if keyed => {
+            t!(i18n, ask_login_refused_password).into_any()
+        }
         Failure::Rejected(ErrorCode::WrongPassword | ErrorCode::RadioRefused) => {
             t!(i18n, ask_login_refused).into_any()
         }
@@ -2981,7 +2995,7 @@ fn Unanswered(outcome: Outcome) -> impl IntoView {
             })
             .into_any()
         }
-        Outcome::Refused(failure) => refusal_words(i18n, failure),
+        Outcome::Refused(failure) => (move || refusal_words(i18n, failure)).into_any(),
     };
     view! {
         <p class="unanswered" role="status">
