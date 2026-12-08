@@ -135,6 +135,7 @@ p, figure, h1, h2, h3 { margin: 0; }
 .ti-send { --icon: url(icons/send.svg); }
 .ti-settings { --icon: url(icons/settings.svg); }
 .ti-map-pin { --icon: url(icons/map-pin.svg); }
+.ti-building-broadcast-tower { --icon: url(icons/building-broadcast-tower.svg); }
 .ti-terminal-2 { --icon: url(icons/terminal-2.svg); }
 .ti-file-code { --icon: url(icons/file-code.svg); }
 .ti-api { --icon: url(icons/api.svg); }
