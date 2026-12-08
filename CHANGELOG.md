@@ -3,6 +3,13 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.21.1 (2026-12-08)
+
+- A coverage reaches 100 km, rather than 50: from a hill, LoRa goes well
+  past. Without a radius, the farthest heard is looked for out to 100 km
+  too. The first wide coverage in a place fetches some 40 MB of terrain,
+  and takes a while; from then on, a few seconds.
+
 ## 0.21.0 (2026-12-08)
 
 What is asked of a node, followed to the end: MeshCore requests in their
