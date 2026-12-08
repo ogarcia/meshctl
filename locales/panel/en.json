@@ -1809,6 +1809,8 @@
   "coverage_fair": "Marginal (0–10 dB)",
   "coverage_good": "Likely (10–20 dB)",
   "coverage_roomy": "With room to spare (20 dB or more)",
+  "coverage_snr_range": "SNR {from} to {to} dB",
+  "coverage_snr_from": "SNR from {from} dB",
   "coverage_kept": "Coverages",
   "coverage_none": "No coverage worked out yet.",
   "coverage_forget": "Delete the coverage",

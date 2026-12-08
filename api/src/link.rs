@@ -58,7 +58,14 @@ impl LinkRadio {
     /// and its receiver's, less how far under the noise its spreading
     /// factor still reads a packet.
     pub fn sensitivity_dbm(&self) -> f64 {
-        let below_noise = match self.spreading_factor {
+        self.noise_dbm() + self.snr_floor_db()
+    }
+
+    /// The lowest SNR it still reads a packet at, in dB, by its spreading
+    /// factor: under the noise. A margin over its sensitivity is an SNR
+    /// that much over this.
+    pub fn snr_floor_db(&self) -> f64 {
+        match self.spreading_factor {
             ..=5 => -2.5,
             6 => -5.0,
             7 => -7.5,
@@ -67,8 +74,7 @@ impl LinkRadio {
             10 => -15.0,
             11 => -17.5,
             _ => -20.0,
-        };
-        self.noise_dbm() + below_noise
+        }
     }
 
     /// The noise it hears across its bandwidth, its receiver's own too, in

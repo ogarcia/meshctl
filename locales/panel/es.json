@@ -1809,6 +1809,8 @@
   "coverage_fair": "Justa (0–10 dB)",
   "coverage_good": "Probable (10–20 dB)",
   "coverage_roomy": "Holgada (20 dB o más)",
+  "coverage_snr_range": "SNR de {from} a {to} dB",
+  "coverage_snr_from": "SNR desde {from} dB",
   "coverage_kept": "Coberturas",
   "coverage_none": "Aún no hay coberturas calculadas.",
   "coverage_forget": "Borrar la cobertura",

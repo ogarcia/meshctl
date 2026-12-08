@@ -587,14 +587,66 @@ pub fn coverage_shown(live: Live) -> bool {
         .with(|all| all.iter().flatten().any(|c| c.shown))
 }
 
-/// The colours of the coverages shown, in the map's legend.
+/// The colours of the coverages shown, in the map's legend; with the SNR
+/// each is, where those shown were worked out with one spreading factor.
 #[component]
 pub fn CoverageLegend() -> impl IntoView {
     let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let floor = move || {
+        live.coverages.with(|all| {
+            let mut floors = all
+                .iter()
+                .flatten()
+                .filter(|c| c.shown)
+                .map(|c| c.ask.radio.snr_floor_db());
+            let first = floors.next()?;
+            floors.all(|f| f == first).then_some(first)
+        })
+    };
     view! {
-        <span><i class="coverage-fair"></i>{t!(i18n, coverage_fair)}</span>
-        <span><i class="coverage-good"></i>{t!(i18n, coverage_good)}</span>
-        <span><i class="coverage-roomy"></i>{t!(i18n, coverage_roomy)}</span>
+        <span><i class="coverage-fair"></i>{t!(i18n, coverage_fair)}{snr_said(i18n, floor, Band::Fair)}</span>
+        <span><i class="coverage-good"></i>{t!(i18n, coverage_good)}{snr_said(i18n, floor, Band::Good)}</span>
+        <span><i class="coverage-roomy"></i>{t!(i18n, coverage_roomy)}{snr_said(i18n, floor, Band::Roomy)}</span>
+    }
+}
+
+/// A coverage's colours, by how much margin each is.
+#[derive(Clone, Copy)]
+enum Band {
+    Fair,
+    Good,
+    Roomy,
+}
+
+/// The SNR a band of a coverage's colours is, as the radios show it: the
+/// margin over the lowest SNR read at the spreading factor; nothing if
+/// that is not known.
+fn snr_said(
+    i18n: I18nContext<Locale>,
+    floor: impl Fn() -> Option<f64> + Send + Sync + 'static,
+    band: Band,
+) -> impl IntoView {
+    let signed = |db: f64| {
+        let text = format!("{:+.1}", db);
+        text.strip_suffix(".0").map_or(text.clone(), str::to_owned)
+    };
+    move || {
+        let floor = floor()?;
+        let good = meshctl_api::link::MARGIN_GOOD_DB;
+        let roomy = meshctl_api::link::MARGIN_ROOMY_DB;
+        let text = match band {
+            Band::Fair => t_string!(i18n, coverage_snr_range)
+                .replace("{from}", &signed(floor))
+                .replace("{to}", &signed(floor + good)),
+            Band::Good => t_string!(i18n, coverage_snr_range)
+                .replace("{from}", &signed(floor + good))
+                .replace("{to}", &signed(floor + roomy)),
+            Band::Roomy => {
+                t_string!(i18n, coverage_snr_from).replace("{from}", &signed(floor + roomy))
+            }
+        };
+        Some(view! { <small class="coverage-snr">{text}</small> })
     }
 }
 
@@ -968,11 +1020,19 @@ fn ModeTabs() -> impl IntoView {
 #[component]
 fn CoverageKey() -> impl IntoView {
     let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    // As the coverage to work out would be: the radio as changed, or read.
+    let floor = move || {
+        live.link.with(|tool| {
+            let tool = tool.as_ref()?;
+            Some(radio(tool.radio?, &params_of(live, tool.on)).snr_floor_db())
+        })
+    };
     view! {
         <div class="coverage-key">
-            <span><i class="fair"></i>{t!(i18n, coverage_fair)}</span>
-            <span><i class="good"></i>{t!(i18n, coverage_good)}</span>
-            <span><i class="roomy"></i>{t!(i18n, coverage_roomy)}</span>
+            <span><i class="fair"></i>{t!(i18n, coverage_fair)}{snr_said(i18n, floor, Band::Fair)}</span>
+            <span><i class="good"></i>{t!(i18n, coverage_good)}{snr_said(i18n, floor, Band::Good)}</span>
+            <span><i class="roomy"></i>{t!(i18n, coverage_roomy)}{snr_said(i18n, floor, Band::Roomy)}</span>
         </div>
     }
 }
