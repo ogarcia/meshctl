@@ -17,17 +17,19 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_i18n::I18nContext;
 use meshctl_api::link::{
-    Coverage, CoverageAsk, CoverageChange, FRESNEL_CLEAR, LinkAsk, LinkEnd, LinkMode, LinkProfile,
-    LinkRadio,
+    Coverage, CoverageAsk, CoverageChange, FRESNEL_CLEAR, LinkAsk, LinkEnd, LinkMode, LinkParams,
+    LinkProfile, LinkRadio,
 };
 use meshctl_api::{ErrorCode, Peer, RadioId, RadioKind};
 
-/// An antenna's height above the ground taken at first, in metres: held in
-/// a hand, or on a pole by a house.
-const STOCK_HEIGHT: f64 = 2.0;
+/// An antenna's height above the ground taken at first, in metres: a radio
+/// held in the hand.
+const STOCK_HEIGHT: f64 = 1.0;
 
-/// Its gain, a stock whip's, in dBi.
-const STOCK_GAIN: f64 = 2.0;
+/// Its gain, in dBi, with what its cable loses taken off: a stock whip, as
+/// it comes with a board, rarely tuned well, or one inside it, does worse
+/// than the 2 dBi said of it.
+const STOCK_GAIN: f64 = 0.0;
 
 /// How a radio sends when its settings cannot be read: Meshtastic's
 /// LongFast in Europe.
@@ -41,9 +43,6 @@ const STOCK_RADIO: LinkRadio = LinkRadio {
 /// From how many dB over the weakest heard a link is taken as good: what
 /// fading and the model's own error take away now and then.
 const GOOD_MARGIN: f64 = meshctl_api::link::MARGIN_GOOD_DB;
-
-/// How far around a coverage goes at first, in kilometres.
-const STOCK_RADIUS_KM: f64 = 10.0;
 
 /// How far the sheet's head is dragged, in pixels, to fold or unfold it.
 const FOLD_PULL: f64 = 40.0;
@@ -83,18 +82,14 @@ pub struct LinkTool {
     pub on: RadioId,
     pub a: Option<LinkPlace>,
     pub b: Option<LinkPlace>,
-    /// Each antenna's height above the ground, in metres, A's first.
-    pub heights: [f64; 2],
-    /// And its gain, in dBi.
-    pub gains: [f64; 2],
+    /// How the radio sends, as its settings say, once read: what is taken
+    /// where it was not changed.
     pub radio: Option<LinkRadio>,
     /// Which end a tap moves once both are placed.
     pub next: End,
     /// What is worked out: the link between two ends, or the coverage
     /// around A, its antenna, heard with B's.
     pub mode: Mode,
-    /// How far around a coverage goes, in kilometres.
-    pub radius_km: f64,
 }
 
 /// What the tool works out.
@@ -106,22 +101,73 @@ pub enum Mode {
 
 impl LinkTool {
     /// What to ask the daemon, once both ends are placed and the radio read.
-    fn ask(&self) -> Option<LinkAsk> {
+    fn ask(&self, params: &LinkParams) -> Option<LinkAsk> {
         if self.mode != Mode::Sight {
             return None;
         }
-        let end = |place: LinkPlace, index: usize| LinkEnd {
-            latitude: place.lat,
-            longitude: place.lon,
-            height_m: self.heights[index],
-            gain_dbi: self.gains[index],
-        };
         Some(LinkAsk {
-            from: end(self.a?, 0),
-            to: end(self.b?, 1),
-            radio: self.radio?,
+            from: end(self.a?, params, End::A),
+            to: end(self.b?, params, End::B),
+            radio: radio(self.radio?, params),
         })
     }
+}
+
+/// An end's antenna, where it is placed: its height and gain as changed,
+/// else the usual.
+fn end(place: LinkPlace, params: &LinkParams, end: End) -> LinkEnd {
+    let (height, gain) = match end {
+        End::A => (params.height_a_m, params.gain_a_dbi),
+        End::B => (params.height_b_m, params.gain_b_dbi),
+    };
+    LinkEnd {
+        latitude: place.lat,
+        longitude: place.lon,
+        height_m: height.unwrap_or(STOCK_HEIGHT),
+        gain_dbi: gain.unwrap_or(STOCK_GAIN),
+    }
+}
+
+/// How the radio sends: as changed, else as its settings say.
+fn radio(read: LinkRadio, params: &LinkParams) -> LinkRadio {
+    LinkRadio {
+        frequency_mhz: params.frequency_mhz.unwrap_or(read.frequency_mhz),
+        tx_power_dbm: params.tx_power_dbm.unwrap_or(read.tx_power_dbm),
+        spreading_factor: params.spreading_factor.unwrap_or(read.spreading_factor),
+        bandwidth_khz: params.bandwidth_khz.unwrap_or(read.bandwidth_khz),
+    }
+}
+
+/// What a radio's links are worked out with, where changed.
+fn params_of(live: Live, radio: RadioId) -> LinkParams {
+    live.radios.with(|radios| {
+        radios
+            .iter()
+            .flatten()
+            .find(|r| r.id == radio)
+            .map(|r| r.link_params)
+            .unwrap_or_default()
+    })
+}
+
+/// Changes what a radio's links are worked out with, here at once and in
+/// the daemon, kept for the next time and every other browser.
+fn keep_params(live: Live, radio: RadioId, change: impl FnOnce(&mut LinkParams)) {
+    let mut params = untrack(|| params_of(live, radio));
+    change(&mut params);
+    if !params.sound() {
+        // Put back as it was.
+        live.radios.update(|_| {});
+        return;
+    }
+    live.radios.update(|radios| {
+        if let Some(r) = radios.iter_mut().flatten().find(|r| r.id == radio) {
+            r.link_params = params;
+        }
+    });
+    spawn_local(async move {
+        let _ = daemon::set_link_params(radio, &params).await;
+    });
 }
 
 /// What is known of a link: the last asked, whether its answer is still
@@ -219,12 +265,9 @@ pub fn open(live: Live) {
             on: radio,
             a: None,
             b: None,
-            heights: [STOCK_HEIGHT; 2],
-            gains: [STOCK_GAIN; 2],
             radio: None,
             next: End::A,
             mode: Mode::Coverage,
-            radius_km: STOCK_RADIUS_KM,
         }));
         let meshcore = live.selected_kind() == Some(RadioKind::Meshcore);
         spawn_local(async move {
@@ -562,7 +605,12 @@ pub fn LinkPanel() -> impl IntoView {
     let live = expect_context::<Live>();
     // Asked again as anything it is worked out with changes; not again for
     // what was already answered, as when the map is come back to.
-    let ask = Memo::new(move |_| live.link.with(|tool| tool.as_ref().and_then(LinkTool::ask)));
+    let ask = Memo::new(move |_| {
+        live.link.with(|tool| {
+            let tool = tool.as_ref()?;
+            tool.ask(&params_of(live, tool.on))
+        })
+    });
     Effect::new(move |_| {
         let Some(ask) = ask.get() else {
             live.link_answer.set(None);
@@ -644,10 +692,15 @@ fn Panel() -> impl IntoView {
         live.link.update(|tool| {
             if let Some(tool) = tool {
                 std::mem::swap(&mut tool.a, &mut tool.b);
-                tool.heights.swap(0, 1);
-                tool.gains.swap(0, 1);
             }
         });
+        // Each antenna goes with its end.
+        if let Some(radio) = untrack(|| live.link.with(|t| t.as_ref().map(|t| t.on))) {
+            keep_params(live, radio, |p| {
+                std::mem::swap(&mut p.height_a_m, &mut p.height_b_m);
+                std::mem::swap(&mut p.gain_a_dbi, &mut p.gain_b_dbi);
+            });
+        }
     };
     let swap_said = move || t_string!(i18n, link_swap);
     let coverage = move || coverage_mode(live);
@@ -939,19 +992,16 @@ fn CoverageWork(working: RwSignal<bool>, failure: RwSignal<Option<Failure>>) -> 
                 Some(num) => crate::chat::title(live, Peer::Node { node: num }),
                 None => format!("{:.4}, {:.4}", site.lat, site.lon),
             };
+            let params = params_of(live, tool.on);
+            let receiver = end(site, &params, End::B);
             Some(CoverageAsk {
                 name,
                 node: site.node,
-                site: LinkEnd {
-                    latitude: site.lat,
-                    longitude: site.lon,
-                    height_m: tool.heights[0],
-                    gain_dbi: tool.gains[0],
-                },
-                radius_m: tool.radius_km * 1000.0,
-                receiver_height_m: tool.heights[1],
-                receiver_gain_dbi: tool.gains[1],
-                radio: tool.radio?,
+                site: end(site, &params, End::A),
+                radius_m: params.radius_m,
+                receiver_height_m: receiver.height_m,
+                receiver_gain_dbi: receiver.gain_dbi,
+                radio: radio(tool.radio?, &params),
             })
         })
     };
@@ -1090,7 +1140,7 @@ fn CoverageRow(
     let name = coverage.ask.name.clone();
     let detail = format!(
         "{} · {:.0} MHz · SF{}",
-        length(coverage.ask.radius_m),
+        length(coverage.ask.radius_m.unwrap_or_default()),
         coverage.ask.radio.frequency_mhz,
         coverage.ask.radio.spreading_factor,
     );
@@ -1626,128 +1676,187 @@ fn ProfileChart(profile: LinkProfile, wavelength: f64) -> impl IntoView {
 }
 
 /// What the link is worked out with, folded away: each antenna's height and
-/// gain, and how the radio sends.
+/// gain, how the radio sends and, for a coverage, how far around. Each box
+/// empty but for what is taken unless changed, shown faint in it, and a
+/// button to take that again where it was; what is changed kept for the
+/// radio, for the next time and every other browser.
 #[component]
 fn Params() -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
-    let read = move |get: fn(&LinkTool) -> Option<f64>| {
-        move || {
-            live.link
-                .with(|t| t.as_ref().and_then(get))
-                .map(|v| format!("{}", (v * 1000.0).round() / 1000.0))
-                .unwrap_or_default()
-        }
-    };
-    let write = move |set: fn(&mut LinkTool, f64)| {
-        move |ev: leptos::ev::Event| {
-            let Ok(value) = event_target_value(&ev)
-                .trim()
-                .replace(',', ".")
-                .parse::<f64>()
-            else {
+    let on = move || live.link.with(|t| t.as_ref().map(|t| t.on));
+    let read = move || live.link.with(|t| t.as_ref().and_then(|t| t.radio));
+    let shown = |v: f64| format!("{}", (v * 1000.0).round() / 1000.0);
+    let field = move |key: &'static str,
+                      step: &'static str,
+                      default: Box<dyn Fn() -> Option<String> + Send + Sync>,
+                      get: fn(&LinkParams) -> Option<f64>,
+                      set: fn(&mut LinkParams, Option<f64>),
+                      needs_radio: bool| {
+        let changed = move || on().and_then(|radio| get(&params_of(live, radio)));
+        let keep = move |value: Option<f64>| {
+            if let Some(radio) = untrack(on) {
+                keep_params(live, radio, |p| set(p, value));
+            }
+        };
+        let change = move |ev: leptos::ev::Event| {
+            let text = event_target_value(&ev).trim().replace(',', ".");
+            if text.is_empty() {
+                keep(None);
+                return;
+            }
+            match text.parse::<f64>() {
+                Ok(value) if value.is_finite() => keep(Some(value)),
                 // Put back as it was.
-                live.link.update(|_| {});
-                return;
-            };
-            if !value.is_finite() {
-                live.link.update(|_| {});
-                return;
+                _ => live.radios.update(|_| {}),
             }
-            live.link.update(|tool| {
-                if let Some(tool) = tool {
-                    set(tool, value);
-                }
-            });
+        };
+        let clear_said = move || t_string!(i18n, link_param_clear).to_owned();
+        let label = move || label_of(i18n, key);
+        view! {
+            <label>
+                <span>{label}</span>
+                <span class="link-param">
+                    <input
+                        type="number"
+                        inputmode="decimal"
+                        step=step
+                        disabled=move || needs_radio && read().is_none()
+                        placeholder=move || default().unwrap_or_default()
+                        prop:value=move || changed().map(shown).unwrap_or_default()
+                        on:change=change
+                    />
+                    <Show when=move || changed().is_some()>
+                        <button
+                            type="button"
+                            class="link-param-clear"
+                            title=clear_said
+                            aria-label=clear_said
+                            inner_html=CLOSE
+                            on:click=move |_| keep(None)
+                        ></button>
+                    </Show>
+                </span>
+            </label>
         }
     };
-    let no_radio = move || {
-        live.link
-            .with(|t| t.as_ref().is_some_and(|t| t.radio.is_none()))
+    let stock_height = move || Some(shown(STOCK_HEIGHT));
+    let stock_gain = move || Some(shown(STOCK_GAIN));
+    let fields = move || {
+        let coverage = coverage_mode(live);
+        let (height_a, height_b, gain_a, gain_b) = if coverage {
+            (
+                "site_height",
+                "receiver_height",
+                "site_gain",
+                "receiver_gain",
+            )
+        } else {
+            ("height_a", "height_b", "gain_a", "gain_b")
+        };
+        let mut all = vec![
+            field(
+                height_a,
+                "0.5",
+                Box::new(stock_height),
+                |p| p.height_a_m,
+                |p, v| p.height_a_m = v,
+                false,
+            ),
+            field(
+                height_b,
+                "0.5",
+                Box::new(stock_height),
+                |p| p.height_b_m,
+                |p, v| p.height_b_m = v,
+                false,
+            ),
+            field(
+                gain_a,
+                "0.5",
+                Box::new(stock_gain),
+                |p| p.gain_a_dbi,
+                |p, v| p.gain_a_dbi = v,
+                false,
+            ),
+            field(
+                gain_b,
+                "0.5",
+                Box::new(stock_gain),
+                |p| p.gain_b_dbi,
+                |p, v| p.gain_b_dbi = v,
+                false,
+            ),
+            field(
+                "frequency",
+                "0.001",
+                Box::new(move || read().map(|r| shown(r.frequency_mhz))),
+                |p| p.frequency_mhz,
+                |p, v| p.frequency_mhz = v,
+                true,
+            ),
+            field(
+                "power",
+                "1",
+                Box::new(move || read().map(|r| shown(r.tx_power_dbm))),
+                |p| p.tx_power_dbm,
+                |p, v| p.tx_power_dbm = v,
+                true,
+            ),
+            field(
+                "spreading_factor",
+                "1",
+                Box::new(move || read().map(|r| r.spreading_factor.to_string())),
+                |p| p.spreading_factor.map(f64::from),
+                // Whole, and one the radio has: else not kept.
+                |p, v| p.spreading_factor = v.map(|v| v.round().clamp(0.0, 255.0) as u8),
+                true,
+            ),
+            field(
+                "bandwidth",
+                "0.01",
+                Box::new(move || read().map(|r| shown(r.bandwidth_khz))),
+                |p| p.bandwidth_khz,
+                |p, v| p.bandwidth_khz = v,
+                true,
+            ),
+        ];
+        if coverage {
+            // Last, a coverage's own: as far as it is heard, unless said.
+            all.push(field(
+                "radius",
+                "1",
+                Box::new(move || Some(t_string!(i18n, link_radius_auto).to_owned())),
+                |p| p.radius_m.map(|m| m / 1000.0),
+                |p, v| p.radius_m = v.map(|km| km * 1000.0),
+                false,
+            ));
+        }
+        all
     };
-    macro_rules! field {
-        ($key:ident, $step:literal, $get:expr, $set:expr) => {
-            view! {
-                <label>
-                    <span>{t!(i18n, $key)}</span>
-                    <input
-                        type="number"
-                        inputmode="decimal"
-                        step=$step
-                        prop:value=read($get)
-                        on:change=write($set)
-                    />
-                </label>
-            }
-        };
-        ($key:ident, $step:literal, $get:expr, $set:expr, radio) => {
-            view! {
-                <label>
-                    <span>{t!(i18n, $key)}</span>
-                    <input
-                        type="number"
-                        inputmode="decimal"
-                        step=$step
-                        disabled=no_radio
-                        prop:value=read($get)
-                        on:change=write($set)
-                    />
-                </label>
-            }
-        };
-    }
     view! {
         <details class="link-params">
             <summary>{t!(i18n, link_params)}</summary>
-            <div class="link-param-grid">
-                {move || {
-                    if coverage_mode(live) {
-                        // A coverage's antenna, and the one it is heard with.
-                        view! {
-                            {field!(link_site_height, "0.5", |t| Some(t.heights[0]), |t, v| t.heights[0] = v)}
-                            {field!(link_receiver_height, "0.5", |t| Some(t.heights[1]), |t, v| t.heights[1] = v)}
-                            {field!(link_site_gain, "0.5", |t| Some(t.gains[0]), |t, v| t.gains[0] = v)}
-                            {field!(link_receiver_gain, "0.5", |t| Some(t.gains[1]), |t, v| t.gains[1] = v)}
-                            {field!(link_radius, "1", |t| Some(t.radius_km), |t, v| t.radius_km = v.clamp(0.5, 50.0))}
-                        }
-                        .into_any()
-                    } else {
-                        view! {
-                            {field!(link_height_a, "0.5", |t| Some(t.heights[0]), |t, v| t.heights[0] = v)}
-                            {field!(link_height_b, "0.5", |t| Some(t.heights[1]), |t, v| t.heights[1] = v)}
-                            {field!(link_gain_a, "0.5", |t| Some(t.gains[0]), |t, v| t.gains[0] = v)}
-                            {field!(link_gain_b, "0.5", |t| Some(t.gains[1]), |t, v| t.gains[1] = v)}
-                        }
-                        .into_any()
-                    }
-                }}
-                {field!(
-                    link_frequency, "0.001",
-                    |t| t.radio.map(|r| r.frequency_mhz),
-                    |t, v| if let Some(r) = &mut t.radio { r.frequency_mhz = v },
-                    radio
-                )}
-                {field!(
-                    link_power, "1",
-                    |t| t.radio.map(|r| r.tx_power_dbm),
-                    |t, v| if let Some(r) = &mut t.radio { r.tx_power_dbm = v },
-                    radio
-                )}
-                {field!(
-                    link_spreading_factor, "1",
-                    |t| t.radio.map(|r| f64::from(r.spreading_factor)),
-                    |t, v| if let Some(r) = &mut t.radio {
-                        r.spreading_factor = v.round().clamp(5.0, 12.0) as u8;
-                    },
-                    radio
-                )}
-                {field!(
-                    link_bandwidth, "0.01",
-                    |t| t.radio.map(|r| r.bandwidth_khz),
-                    |t, v| if let Some(r) = &mut t.radio { r.bandwidth_khz = v },
-                    radio
-                )}
-            </div>
+            <div class="link-param-grid">{fields}</div>
         </details>
+    }
+}
+
+/// A box's label, by the name its key has after `link_`.
+fn label_of(i18n: I18nContext<Locale>, key: &str) -> &'static str {
+    match key {
+        "site_height" => t_string!(i18n, link_site_height),
+        "receiver_height" => t_string!(i18n, link_receiver_height),
+        "site_gain" => t_string!(i18n, link_site_gain),
+        "receiver_gain" => t_string!(i18n, link_receiver_gain),
+        "height_a" => t_string!(i18n, link_height_a),
+        "height_b" => t_string!(i18n, link_height_b),
+        "gain_a" => t_string!(i18n, link_gain_a),
+        "gain_b" => t_string!(i18n, link_gain_b),
+        "frequency" => t_string!(i18n, link_frequency),
+        "power" => t_string!(i18n, link_power),
+        "spreading_factor" => t_string!(i18n, link_spreading_factor),
+        "bandwidth" => t_string!(i18n, link_bandwidth),
+        _ => t_string!(i18n, link_radius),
     }
 }

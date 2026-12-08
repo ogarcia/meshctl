@@ -3092,6 +3092,29 @@
       }
       .link-param-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--mc-muted); }
       .link-param-grid input { box-sizing: border-box; width: 100%; }
+      /* A box and, once changed, the button that takes the default again,
+         inside it on its right. */
+      .link-param { position: relative; display: block; }
+      .link-param:has(.link-param-clear) input { padding-right: 30px; }
+      .link-param-clear {
+        position: absolute;
+        top: 50%;
+        right: 3px;
+        transform: translateY(-50%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: none;
+        color: var(--mc-muted);
+      }
+      .link-param-clear:hover { background: var(--mc-raised); color: var(--mc-text); }
+      .link-param-clear svg { width: 12px; height: 12px; }
       /* What the tool works out: a link or a coverage, as two tabs where
          the title was. */
       .link-modes {

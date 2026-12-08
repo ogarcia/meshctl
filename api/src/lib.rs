@@ -248,6 +248,10 @@ pub struct Radio {
     /// own whose certificate is signed by itself.
     #[serde(default = "checked")]
     pub mqtt_verify: bool,
+    /// What its links and coverages are worked out with, where it was
+    /// changed from what its settings or the usual antenna say.
+    #[serde(default)]
+    pub link_params: link::LinkParams,
 }
 
 fn checked() -> bool {

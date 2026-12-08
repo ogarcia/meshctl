@@ -1199,6 +1199,18 @@ pub async fn set_map_max_age(radio: RadioId, max_age: Option<u32>) -> Result<(),
     answer(request.send().await).await.map(|_| ())
 }
 
+/// Keeps what a radio's links and coverages are worked out with, where
+/// changed.
+pub async fn set_link_params(
+    radio: RadioId,
+    params: &meshctl_api::link::LinkParams,
+) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!("/radios/{radio}/link-params"))))
+        .json(params)
+        .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// Where this device is, for radios set to be told.
 pub async fn device_position(position: &meshctl_api::DevicePosition) -> Result<(), Failure> {
     let request = with_token(Request::put(&url("/device/position")))

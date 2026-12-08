@@ -1802,6 +1802,8 @@
   "link_receiver_height": "Receiver height (m)",
   "link_receiver_gain": "Receiver gain (dBi)",
   "link_radius": "Radius (km)",
+  "link_radius_auto": "As far as heard",
+  "link_param_clear": "Back to the default",
   "coverage_work": "Work out",
   "coverage_working": "Working out…",
   "coverage_fair": "Marginal (0–10 dB)",

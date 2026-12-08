@@ -5401,6 +5401,20 @@ impl Radios {
         Ok(true)
     }
 
+    /// Keeps what a radio's links and coverages are worked out with, and
+    /// tells every client; `false` if there is no such radio.
+    pub async fn set_link_params(
+        &self,
+        id: RadioId,
+        params: &meshctl_api::link::LinkParams,
+    ) -> Result<bool> {
+        if !self.store.set_link_params(id, params).await? {
+            return Ok(false);
+        }
+        self.changed();
+        Ok(true)
+    }
+
     /// Keeps a radio's battery settings, and tells every client; a MeshCore
     /// radio's battery is read by its chemistry at once. `false` if there is
     /// no such radio.
@@ -5893,6 +5907,7 @@ impl Radios {
             battery: record.battery,
             share_location: record.share_location,
             mqtt_verify: record.mqtt_verify,
+            link_params: record.link_params,
         }
     }
 

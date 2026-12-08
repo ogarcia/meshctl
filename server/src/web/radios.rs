@@ -27,6 +27,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(reorder))
         .routes(routes!(map_view, set_map_view))
         .routes(routes!(set_map_max_age))
+        .routes(routes!(set_link_params))
         .routes(routes!(set_battery))
         .routes(routes!(set_share_location))
         .routes(routes!(set_mqtt_verify))
@@ -174,6 +175,45 @@ async fn set_map_view(
         return error(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::InvalidMapView);
     }
     match state.radios.set_map_view(radio, &view).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// What links are worked out with
+///
+/// A radio's links and coverages, each value only where it was changed:
+/// heights in metres, gains in dBi, A a coverage's antenna and B the one it
+/// is heard with; how it sends; and how far a coverage goes, in metres,
+/// none for as far as it is heard. Every value left out is as its settings
+/// or the usual antenna say. Every client hears of it, as the radios
+/// changed.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/link-params",
+    tag = "radios",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    request_body = meshctl_api::link::LinkParams,
+    responses(
+        (status = 204, description = "Kept"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 422, description = "A value a link cannot be worked out with (`invalid_radio_link`)", body = Error),
+    )
+)]
+async fn set_link_params(
+    State(state): State<AppState>,
+    Path(radio): Path<RadioId>,
+    Json(params): Json<meshctl_api::link::LinkParams>,
+) -> Response {
+    if !params.sound() {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::InvalidRadioLink,
+        );
+    }
+    match state.radios.set_link_params(radio, &params).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => not_found(),
         Err(err) => failed(&err),

@@ -1802,6 +1802,8 @@
   "link_receiver_height": "Altura do receptor (m)",
   "link_receiver_gain": "Ganancia do receptor (dBi)",
   "link_radius": "Raio (km)",
+  "link_radius_auto": "Ata onde se oia",
+  "link_param_clear": "Volver ao valor por defecto",
   "coverage_work": "Calcular",
   "coverage_working": "Calculando…",
   "coverage_fair": "Xusta (0–10 dB)",

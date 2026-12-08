@@ -24,17 +24,18 @@ pub struct LinkEnd {
     pub latitude: f64,
     pub longitude: f64,
     /// The antenna's height above the ground, in metres.
-    #[cfg_attr(feature = "openapi", schema(example = 2.0))]
+    #[cfg_attr(feature = "openapi", schema(example = 1.0))]
     pub height_m: f64,
     /// The antenna's gain, in dBi, with what its cable loses taken off.
     #[serde(default = "stock_gain")]
-    #[cfg_attr(feature = "openapi", schema(example = 2.0))]
+    #[cfg_attr(feature = "openapi", schema(example = 0.0))]
     pub gain_dbi: f64,
 }
 
-/// A stock antenna's gain, a short whip's.
+/// A stock antenna's gain, taken low: a whip as it comes with a board,
+/// rarely tuned well, or one inside it, does worse than the 2 dBi said of it.
 fn stock_gain() -> f64 {
-    2.0
+    0.0
 }
 
 /// How the radios on a link send and hear.
@@ -151,8 +152,80 @@ pub enum LinkMode {
     Troposcatter,
 }
 
-/// The farthest a coverage is worked out to, in metres.
+/// The nearest and the farthest a coverage is worked out to, in metres.
+pub const COVERAGE_LEAST_M: f64 = 500.0;
 pub const COVERAGE_MOST_M: f64 = 50_000.0;
+
+/// What a radio's links and coverages are worked out with, each only where
+/// it was changed: else, its antennas as usual, and how it sends as its
+/// settings say. A is a coverage's antenna, B the one it is heard with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(default)]
+pub struct LinkParams {
+    /// Each antenna's height above the ground, in metres, up to
+    /// [`HEIGHT_MOST_M`].
+    pub height_a_m: Option<f64>,
+    pub height_b_m: Option<f64>,
+    /// And its gain, in dBi, within [`GAIN_DBI`].
+    pub gain_a_dbi: Option<f64>,
+    pub gain_b_dbi: Option<f64>,
+    /// How the radio sends.
+    pub frequency_mhz: Option<f64>,
+    pub tx_power_dbm: Option<f64>,
+    /// From 5 to 12.
+    pub spreading_factor: Option<u8>,
+    pub bandwidth_khz: Option<f64>,
+    /// How far around a coverage goes, in metres, as in [`CoverageAsk`].
+    pub radius_m: Option<f64>,
+}
+
+/// The highest an antenna is taken, in metres, and the gains taken, in dBi.
+pub const HEIGHT_MOST_M: f64 = 3_000.0;
+pub const GAIN_DBI: std::ops::RangeInclusive<f64> = -30.0..=40.0;
+
+// As a radio's, which is told apart and hashed: by their bits, every one
+// kept finite.
+impl Eq for LinkParams {}
+
+impl std::hash::Hash for LinkParams {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        for v in [
+            self.height_a_m,
+            self.height_b_m,
+            self.gain_a_dbi,
+            self.gain_b_dbi,
+            self.frequency_mhz,
+            self.tx_power_dbm,
+            self.bandwidth_khz,
+            self.radius_m,
+        ] {
+            v.map(f64::to_bits).hash(state);
+        }
+        self.spreading_factor.hash(state);
+    }
+}
+
+impl LinkParams {
+    /// Whether every one given is one a link can be worked out with.
+    #[must_use]
+    pub fn sound(&self) -> bool {
+        let within = |v: Option<f64>, range: std::ops::RangeInclusive<f64>| {
+            v.is_none_or(|v| v.is_finite() && range.contains(&v))
+        };
+        within(self.height_a_m, 0.0..=HEIGHT_MOST_M)
+            && within(self.height_b_m, 0.0..=HEIGHT_MOST_M)
+            && within(self.gain_a_dbi, GAIN_DBI)
+            && within(self.gain_b_dbi, GAIN_DBI)
+            && within(self.frequency_mhz, 20.0..=20_000.0)
+            && within(self.tx_power_dbm, -30.0..=60.0)
+            && self
+                .spreading_factor
+                .is_none_or(|sf| (5..=12).contains(&sf))
+            && within(self.bandwidth_khz, 1.0..=2_000.0)
+            && within(self.radius_m, COVERAGE_LEAST_M..=COVERAGE_MOST_M)
+    }
+}
 
 /// From how many dB over the weakest heard a link is taken as good, and
 /// from how many as with room to spare: how coverage is coloured.
@@ -171,23 +244,26 @@ pub struct CoverageAsk {
     #[serde(default)]
     pub node: Option<u32>,
     pub site: LinkEnd,
-    /// How far around, in metres, up to [`COVERAGE_MOST_M`].
+    /// How far around, in metres, from [`COVERAGE_LEAST_M`] up to
+    /// [`COVERAGE_MOST_M`]. None, as far as it is likely heard: found first
+    /// along a few radials out to the most, and given in the coverage kept.
+    #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(example = 15000.0))]
-    pub radius_m: f64,
+    pub radius_m: Option<f64>,
     /// The antenna it is heard with everywhere: its height above the
     /// ground, in metres, and its gain, in dBi.
     #[serde(default = "stock_height")]
-    #[cfg_attr(feature = "openapi", schema(example = 2.0))]
+    #[cfg_attr(feature = "openapi", schema(example = 1.0))]
     pub receiver_height_m: f64,
     #[serde(default = "stock_gain")]
-    #[cfg_attr(feature = "openapi", schema(example = 2.0))]
+    #[cfg_attr(feature = "openapi", schema(example = 0.0))]
     pub receiver_gain_dbi: f64,
     pub radio: LinkRadio,
 }
 
 /// A hand-held antenna's height.
 fn stock_height() -> f64 {
-    2.0
+    1.0
 }
 
 /// A coverage worked out and kept: what was asked, where its image lies on

@@ -6,6 +6,7 @@
 
 use crate::channels::{Chat, Fingerprint, Slot, assign, provisional};
 use anyhow::{Context, Result};
+use meshctl_api::link::LinkParams;
 use meshctl_api::{
     BROADCAST, Badge, BatterySettings, Conversation, MapView, Message, MessageId, MessageStatus,
     PacketFilter, PacketKind, PacketReach, Peer, Preferences, RadioId, RadioKind, RadioSettings,
@@ -70,6 +71,8 @@ pub struct RadioRecord {
     pub share_location: bool,
     /// Whether its MQTT broker's certificate is checked, over TLS.
     pub mqtt_verify: bool,
+    /// What its links and coverages are worked out with, where changed.
+    pub link_params: LinkParams,
 }
 
 #[derive(sqlx::FromRow)]
@@ -89,6 +92,7 @@ struct RadioRow {
     battery_chemistry: String,
     share_location: bool,
     mqtt_verify: bool,
+    link_params: Option<String>,
 }
 
 impl RadioRow {
@@ -120,6 +124,11 @@ impl RadioRow {
             },
             share_location: self.share_location,
             mqtt_verify: self.mqtt_verify,
+            // What this build cannot read, as if unchanged.
+            link_params: self
+                .link_params
+                .and_then(|params| serde_json::from_str(&params).ok())
+                .unwrap_or_default(),
         })
     }
 }
@@ -501,7 +510,7 @@ impl Store {
         let rows: Vec<RadioRow> = sqlx::query_as(
             "SELECT id, name, kind, address, enabled, shown, badge, last_connected, map_max_age,
                 map_waypoints, power, battery_shown, battery_chemistry, share_location,
-                mqtt_verify
+                mqtt_verify, link_params
             FROM radio ORDER BY position, id",
         )
         .fetch_all(&self.pool)
@@ -513,7 +522,7 @@ impl Store {
         let row: Option<RadioRow> = sqlx::query_as(
             "SELECT id, name, kind, address, enabled, shown, badge, last_connected, map_max_age,
                 map_waypoints, power, battery_shown, battery_chemistry, share_location,
-                mqtt_verify
+                mqtt_verify, link_params
             FROM radio WHERE id = ?",
         )
         .bind(id)
@@ -546,6 +555,7 @@ impl Store {
             battery: BatterySettings::default(),
             share_location: false,
             mqtt_verify: true,
+            link_params: LinkParams::default(),
         })
     }
 
@@ -596,6 +606,18 @@ impl Store {
     pub async fn set_map_max_age(&self, radio: RadioId, max_age: Option<u32>) -> Result<bool> {
         let changed = sqlx::query("UPDATE radio SET map_max_age = ? WHERE id = ?")
             .bind(max_age.map(i64::from))
+            .bind(radio)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(changed > 0)
+    }
+
+    /// Keeps what a radio's links and coverages are worked out with;
+    /// `false` if there is no such radio.
+    pub async fn set_link_params(&self, radio: RadioId, params: &LinkParams) -> Result<bool> {
+        let changed = sqlx::query("UPDATE radio SET link_params = ? WHERE id = ?")
+            .bind(serde_json::to_string(params)?)
             .bind(radio)
             .execute(&self.pool)
             .await?

@@ -1802,6 +1802,8 @@
   "link_receiver_height": "Altura do recetor (m)",
   "link_receiver_gain": "Ganho do recetor (dBi)",
   "link_radius": "Raio (km)",
+  "link_radius_auto": "Até onde se ouvir",
+  "link_param_clear": "Voltar ao valor predefinido",
   "coverage_work": "Calcular",
   "coverage_working": "A calcular…",
   "coverage_fair": "Marginal (0–10 dB)",
