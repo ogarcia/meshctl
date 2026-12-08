@@ -788,8 +788,15 @@ impl Live {
         daemon::set_last_radio(radio);
         // The one left keeps its unread as its conversations had them, not
         // as the daemon said last, before they were read or came: what its
-        // button shows until the radios are read again.
-        if let Some(left) = self.selected.get_untracked().filter(|&id| id != radio) {
+        // button shows until the radios are read again. So does the same one
+        // picked again, while it is read anew: not the daemon's old count
+        // shown for a moment. Only with its conversations read: they could
+        // still be another's.
+        if let Some(left) = self
+            .selected
+            .get_untracked()
+            .filter(|&id| self.loaded.get_untracked() == Some(id))
+        {
             let unread = self
                 .conversations
                 .with_untracked(|c| c.iter().filter(|c| !c.muted).map(|c| c.unread).sum());
