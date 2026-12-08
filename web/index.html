@@ -2017,7 +2017,10 @@
       }
       .ask-split .caret svg { width: 16px; height: 16px; transition: transform 0.15s; }
       .ask-split.open .caret svg { transform: rotate(180deg); }
-      .ask-split .fill {
+      /* Any other button that fills up as what it sent is waited for. */
+      .filling { position: relative; overflow: hidden; }
+      .ask-split .fill,
+      .filling .fill {
         position: absolute;
         left: 0;
         bottom: 0;

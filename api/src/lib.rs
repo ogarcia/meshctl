@@ -2654,6 +2654,11 @@ pub struct NewRequest {
 
 pub type RequestId = i64;
 
+/// How long a request is waited for before it is given up on, in seconds: a
+/// minute, longer than the official apps wait, as asking again sooner tends
+/// to flood the mesh.
+pub const REQUEST_TIMEOUT: i64 = 60;
+
 /// Something a node was asked for, and what it answered.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

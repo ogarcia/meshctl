@@ -47,6 +47,10 @@ const RETRY: Duration = Duration::from_secs(3);
 /// is awaited to be seen going, five seconds at a time.
 const CLOCK_TICK: Duration = Duration::from_secs(5);
 
+/// How long after its time is up a login another client waits for is taken
+/// as over, in milliseconds: the daemon's answer to it takes a moment more.
+const LOGIN_GRACE_MS: u64 = 3000;
+
 /// How the connection to the daemon is doing, beyond the radios' own links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Daemon {
@@ -1114,9 +1118,7 @@ impl Live {
             };
             let done = daemon::ask(radio, &new).await;
             // A login it went first with is over, either way.
-            self.logging_in.update(|l| {
-                l.remove(&node);
-            });
+            self.login_over(node);
             match done {
                 Ok(request) => {
                     self.login_failed.update(|l| {
@@ -1142,6 +1144,13 @@ impl Live {
     /// Whether the radio logs in to a node now, as asked for something.
     pub fn logging_in_to(self, node: u32) -> bool {
         self.logging_in.with(|l| l.contains_key(&node))
+    }
+
+    /// A login to a node answered, or given up on: no longer waited for.
+    pub fn login_over(self, node: u32) {
+        self.logging_in.update(|l| {
+            l.remove(&node);
+        });
     }
 
     /// Puts a request of the open node in its list, or where it was.
@@ -1317,7 +1326,9 @@ impl Live {
             };
         mark(true, None, None);
         spawn_local(async move {
-            match daemon::log_in_node(radio, node, password).await {
+            let done = daemon::log_in_node(radio, node, password).await;
+            self.login_over(node);
+            match done {
                 Ok(login) => mark(false, None, Some(login)),
                 Err(failure) => mark(false, Some(failure), None),
             }
@@ -1706,6 +1717,19 @@ impl Live {
                     self.logging_in.update(|l| {
                         l.insert(node, (until, f64::from(wait_ms)));
                     });
+                    // Over once its answer comes, here; one another client
+                    // waits for, once its time is up, as the daemon gives
+                    // up on it then.
+                    set_timeout(
+                        move || {
+                            self.logging_in.update(|l| {
+                                if l.get(&node).is_some_and(|(at, _)| *at == until) {
+                                    l.remove(&node);
+                                }
+                            });
+                        },
+                        Duration::from_millis(u64::from(wait_ms) + LOGIN_GRACE_MS),
+                    );
                     self.room.update(|r| {
                         if let Some(r) = r.as_mut().filter(|r| r.node == node && r.busy) {
                             r.until = Some((until, f64::from(wait_ms)));

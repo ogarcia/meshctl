@@ -20,8 +20,8 @@ use leptos::task::spawn_local;
 use leptos_i18n::I18nContext;
 use meshctl_api::{
     ErrorCode, LinkState, MqttProxy, MqttProxyState, NodeCheck, NodeLatest, NodeRoute, Pace,
-    Packet, Peer, PositionSource, RadioKind, Request, RequestKind, RequestStatus, SettingsSection,
-    WatchState,
+    Packet, Peer, PositionSource, REQUEST_TIMEOUT, RadioKind, Request, RequestKind, RequestStatus,
+    SettingsSection, WatchState,
 };
 use serde_json::{Map, Value};
 use std::time::Duration;
@@ -420,6 +420,73 @@ fn meshcore_traceable(live: Live, num: u32) -> bool {
                 && n.hops_away.is_some_and(|hops| hops > 0)
         })
     })
+}
+
+/// Whether a MeshCore radio waits for something from a node now: a login
+/// to it, or an answer from it. Its firmware keeps one request of a kind
+/// waiting, and drops the answer to the one before as another goes, so
+/// nothing more is sent to the node meanwhile.
+fn meshcore_busy(live: Live, num: u32) -> bool {
+    live.selected_kind() == Some(RadioKind::Meshcore)
+        && (live.logging_in_to(num)
+            || live.requests.with(|requests| {
+                requests
+                    .iter()
+                    .any(|r| r.node == num && r.status == RequestStatus::Pending)
+            })
+            || live.traceroutes.with(|traces| {
+                traces
+                    .iter()
+                    .any(|t| t.target == num && t.status == TracerouteStatus::Pending)
+            }))
+}
+
+/// How far a MeshCore radio is through waiting for what a button sent, in
+/// percent: the login that goes first, by the time the radio said it would
+/// wait for it; then the answer, by the time meshctl waits for it. None
+/// while it waits for nothing of it.
+fn meshcore_waited(live: Live, asking: Asking, asked: Asked) -> Option<f64> {
+    if live.selected_kind() != Some(RadioKind::Meshcore) {
+        return None;
+    }
+    let now = asking.clock.get();
+    if let Some(waited) = login_waited(live, asking.num) {
+        return Some(waited);
+    }
+    let at = match asked {
+        Asked::Request(kind) => live.requests.with(|requests| {
+            requests
+                .iter()
+                .filter(|r| {
+                    r.node == asking.num && r.kind == kind && r.status == RequestStatus::Pending
+                })
+                .map(|r| r.at)
+                .max()
+        }),
+        Asked::Trace => live.traceroutes.with(|traces| {
+            traces
+                .iter()
+                .filter(|t| t.target == asking.num && t.status == TracerouteStatus::Pending)
+                .map(|t| t.at)
+                .max()
+        }),
+    }?;
+    #[allow(clippy::cast_precision_loss)]
+    let since = (i64::from(now) - at).max(0) as f64;
+    #[allow(clippy::cast_precision_loss)]
+    Some((since * 100.0 / REQUEST_TIMEOUT as f64).min(100.0))
+}
+
+/// How far the radio is through waiting for a login to a node, in percent,
+/// by the time it said it would wait: none while it logs in to none. Read
+/// again by a clock the caller follows.
+fn login_waited(live: Live, num: u32) -> Option<f64> {
+    live.logging_in
+        .with(|l| l.get(&num).copied())
+        .map(|(until, wait)| {
+            let left = (until - js_sys::Date::now()).max(0.0);
+            100.0 * (1.0 - left / wait.max(1.0))
+        })
 }
 
 /// The object a packet's payload carries under a key, as telemetry carries
@@ -1015,7 +1082,14 @@ fn AskButton(asked: Asked, #[prop(optional)] place: &'static str) -> impl IntoVi
     // Logging in to the node first, as asked for something: nothing else
     // goes meanwhile, as it would wait for that login too.
     let logging_in = move || live.logging_in_to(asking.num);
-    let off = move || !connected(live) || pending() || wait() > 0 || keyless() || logging_in();
+    let off = move || {
+        !connected(live)
+            || pending()
+            || wait() > 0
+            || keyless()
+            || logging_in()
+            || meshcore_busy(live, asking.num)
+    };
     let send = move |channel: u32| {
         pressed.set(Some((asking.num, me)));
         match asked {
@@ -1101,8 +1175,17 @@ fn AskButton(asked: Asked, #[prop(optional)] place: &'static str) -> impl IntoVi
                         {move || {
                             paced()
                                 .filter(|_| is_pressed())
-                                .map(|(_, filled)| {
-                                    view! { <i class="fill" style=format!("width: {filled}%")></i> }
+                                .map(|(_, filled)| f64::from(filled))
+                                .or_else(|| {
+                                    // A MeshCore radio's, at no pace: how
+                                    // long what it sent is waited for.
+                                    meshcore_waited(live, asking, asked)
+                                        .filter(|_| is_pressed() || asking_here())
+                                })
+                                .map(|filled| {
+                                    view! {
+                                        <i class="fill" style=format!("width: {filled:.0}%")></i>
+                                    }
                                 })
                         }}
                     </button>
@@ -4091,7 +4174,13 @@ fn RemoteSeries() -> impl IntoView {
             })
         })
     };
-    let busy = move || pending() || live.logging_in_to(asking.num) || !connected(live);
+    let busy = move || pending() || meshcore_busy(live, asking.num) || !connected(live);
+    // Pressed last on this page, which says the login that goes first.
+    let me = ButtonId {
+        asked: Asked::Request(RequestKind::Series),
+        place: "series",
+    };
+    let pending_or_pressed = move || pending() || live.pressed.get() == Some((asking.num, me));
     // When the latest one asked that ended came to nothing, if it did.
     let lost_at = move || {
         live.requests.with(|requests| {
@@ -4192,17 +4281,34 @@ fn RemoteSeries() -> impl IntoView {
             <Section title=t!(i18n, remote_series).into_any() at class="series-section">
                 <div class="series-ask">
                     {crate::preferences::pills(periods())}
-                    <button type="button" class="ask" disabled=busy on:click=move |_| {
+                    <button type="button" class="ask filling" disabled=busy on:click=move |_| {
+                        live.pressed.set(Some((asking.num, me)));
                         live.ask_series(asking.num, period.get_untracked());
                     }>
                         {move || {
-                            if live.logging_in_to(asking.num) {
+                            if live.logging_in_to(asking.num) && pending_or_pressed() {
                                 t!(i18n, room_logging_in).into_any()
                             } else if pending() {
                                 t!(i18n, node_asking).into_any()
                             } else {
                                 t!(i18n, node_ask_button).into_any()
                             }
+                        }}
+                        {move || {
+                            pending_or_pressed()
+                                .then(|| {
+                                    meshcore_waited(
+                                        live,
+                                        asking,
+                                        Asked::Request(RequestKind::Series),
+                                    )
+                                })
+                                .flatten()
+                                .map(|filled| {
+                                    view! {
+                                        <i class="fill" style=format!("width: {filled:.0}%")></i>
+                                    }
+                                })
                         }}
                     </button>
                 </div>
@@ -4431,6 +4537,9 @@ fn NodeAccessSection() -> impl IntoView {
     let busy = RwSignal::new(false);
     let problem = RwSignal::new(None::<Failure>);
     let password = RwSignal::new(String::new());
+    // Whether the login sent from here goes with a password.
+    let keyed = RwSignal::new(None::<bool>);
+    let remembered = move || login.with(|l| l.as_ref().is_some_and(|l| l.remembered));
     let read = move || {
         let Some(radio) = live.selected.get_untracked() else {
             return;
@@ -4456,10 +4565,13 @@ fn NodeAccessSection() -> impl IntoView {
         let given = password.get_untracked();
         busy.set(true);
         problem.set(None);
+        keyed.set(Some(!given.is_empty() || remembered()));
         spawn_local(async move {
             let done =
                 daemon::log_in_node(radio, asking.num, (!given.is_empty()).then_some(given)).await;
+            live.login_over(asking.num);
             busy.try_set(false);
+            keyed.try_set(None);
             match done {
                 Ok(read) => {
                     login.try_set(Some(read));
@@ -4484,18 +4596,23 @@ fn NodeAccessSection() -> impl IntoView {
             }
         });
     };
-    // Logging in now, as asked for something: how long it is waited for
-    // yet, counted down.
+    // Logging in now, from here or as asked for something: with a password,
+    // the one given or the one kept, or as a guest.
     let entering = move || {
+        (busy.get() || live.logging_in_to(asking.num)).then(|| {
+            if keyed.get().unwrap_or_else(remembered) {
+                t_string!(i18n, access_entering_password)
+            } else {
+                t_string!(i18n, access_entering_guest)
+            }
+            .to_owned()
+        })
+    };
+    // How far through it is, on the button, as the time it is waited for
+    // goes by.
+    let filled = move || {
         asking.clock.track();
-        live.logging_in
-            .with(|l| l.get(&asking.num).copied())
-            .map(|(until, _)| {
-                let left = ((until - js_sys::Date::now()) / 1000.0).ceil().max(0.0);
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let left = left as u32;
-                t_string!(i18n, access_entering).replace("{s}", &left.to_string())
-            })
+        login_waited(live, asking.num)
     };
     let access = move || {
         if let Some(entering) = entering() {
@@ -4510,7 +4627,6 @@ fn NodeAccessSection() -> impl IntoView {
         }
         .to_owned()
     };
-    let remembered = move || login.with(|l| l.as_ref().is_some_and(|l| l.remembered));
     // Why it did not go in: here, or as asked for something, until it goes
     // in; not while it tries again.
     let problem_words = move || {
@@ -4552,13 +4668,25 @@ fn NodeAccessSection() -> impl IntoView {
                     prop:value=move || password.get()
                     on:input=move |ev| password.set(event_target_value(&ev))
                 />
-                <button type="submit" disabled=move || busy.get()>
+                <button
+                    type="submit"
+                    class="filling"
+                    disabled=move || busy.get() || meshcore_busy(live, asking.num)
+                >
                     {move || {
-                        if busy.get() {
+                        if busy.get() || live.logging_in_to(asking.num) {
                             t!(i18n, room_logging_in).into_any()
                         } else {
                             t!(i18n, room_log_in).into_any()
                         }
+                    }}
+                    {move || {
+                        filled()
+                            .map(|filled| {
+                                view! {
+                                    <i class="fill" style=format!("width: {filled:.0}%")></i>
+                                }
+                            })
                     }}
                 </button>
             </form>
