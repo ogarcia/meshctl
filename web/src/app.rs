@@ -404,6 +404,9 @@ pub struct Live {
     /// The nodes the last login to, as asked for something, failed: why,
     /// kept until one goes in.
     pub login_failed: RwSignal<HashMap<u32, Failure>>,
+    /// What asked of a node from here was refused the last time, by kind:
+    /// why and when, kept until it goes.
+    pub ask_refused: RwSignal<HashMap<(u32, RequestKind), (Failure, u32)>>,
     /// The MeshCore nodes of the selected radio whose telemetry it follows,
     /// as read on their pages and told since.
     pub watches: RwSignal<HashMap<u32, meshctl_api::TelemetryWatch>>,
@@ -517,6 +520,7 @@ impl Live {
             logging_in: RwSignal::new(HashMap::new()),
             sending: RwSignal::new(HashMap::new()),
             login_failed: RwSignal::new(HashMap::new()),
+            ask_refused: RwSignal::new(HashMap::new()),
             watches: RwSignal::new(HashMap::new()),
             ready: RwSignal::new(HashMap::new()),
             synced: RwSignal::new(0),
@@ -828,6 +832,7 @@ impl Live {
         self.logging_in.set(HashMap::new());
         self.sending.set(HashMap::new());
         self.login_failed.set(HashMap::new());
+        self.ask_refused.set(HashMap::new());
         self.watches.set(HashMap::new());
         self.nodes.set(BTreeMap::new());
         self.selected.set(Some(radio));
@@ -1137,6 +1142,9 @@ impl Live {
                     self.login_failed.update(|l| {
                         l.remove(&node);
                     });
+                    self.ask_refused.update(|r| {
+                        r.remove(&(node, kind));
+                    });
                     if let Some(pace) = kind.pace() {
                         self.paced(pace);
                     }
@@ -1148,6 +1156,9 @@ impl Live {
                             l.insert(node, failure);
                         });
                     }
+                    self.ask_refused.update(|r| {
+                        r.insert((node, kind), (failure, now()));
+                    });
                     self.refused(radio, failure);
                 }
             }

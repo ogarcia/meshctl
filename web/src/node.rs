@@ -315,26 +315,24 @@ fn Problem() -> impl IntoView {
     });
     move || {
         live.ask_error.get().map(|failure| {
-            let text = match failure {
-                Failure::Rejected(ErrorCode::TooSoon) => t!(i18n, ask_too_soon).into_any(),
-                Failure::Rejected(ErrorCode::InvalidChannel) => {
-                    t!(i18n, ask_invalid_channel).into_any()
-                }
-                Failure::Rejected(ErrorCode::RadioNotConnected) => {
-                    t!(i18n, node_not_connected).into_any()
-                }
-                Failure::Rejected(ErrorCode::NoPath) => t!(i18n, ask_no_path).into_any(),
-                // The login it goes first with.
-                Failure::Rejected(ErrorCode::RadioDidNotAnswer) => {
-                    t!(i18n, ask_login_no_answer).into_any()
-                }
-                Failure::Rejected(ErrorCode::WrongPassword | ErrorCode::RadioRefused) => {
-                    t!(i18n, ask_login_refused).into_any()
-                }
-                _ => t!(i18n, error_failed).into_any(),
-            };
-            view! { <div class="toast" role="status">{text}</div> }
+            view! { <div class="toast" role="status">{refusal_words(i18n, failure)}</div> }
         })
+    }
+}
+
+/// Why something asked of a node was not sent, in words.
+fn refusal_words(i18n: I18nContext<Locale>, failure: Failure) -> AnyView {
+    match failure {
+        Failure::Rejected(ErrorCode::TooSoon) => t!(i18n, ask_too_soon).into_any(),
+        Failure::Rejected(ErrorCode::InvalidChannel) => t!(i18n, ask_invalid_channel).into_any(),
+        Failure::Rejected(ErrorCode::RadioNotConnected) => t!(i18n, node_not_connected).into_any(),
+        Failure::Rejected(ErrorCode::NoPath) => t!(i18n, ask_no_path).into_any(),
+        // The login it goes first with.
+        Failure::Rejected(ErrorCode::RadioDidNotAnswer) => t!(i18n, ask_login_no_answer).into_any(),
+        Failure::Rejected(ErrorCode::WrongPassword | ErrorCode::RadioRefused) => {
+            t!(i18n, ask_login_refused).into_any()
+        }
+        _ => t!(i18n, error_failed).into_any(),
     }
 }
 
@@ -1017,8 +1015,28 @@ fn Section(
         Some(Asked::Request(kind)) => Some(view! { <Quiet kind /> }),
         _ => None,
     };
+    // The last asked that got no answer, said; a ping's and a history's say
+    // it their own way.
+    let lost_kind = match asked {
+        Some(Asked::Request(kind)) if kind != RequestKind::Ping => Some(kind),
+        _ => None,
+    };
+    let num = use_context::<Asking>().map(|a| a.num);
+    let lost = move || last_outcome(live, num?, lost_kind?);
+    // Asked but never answered: what it says of nothing asked yet is not so,
+    // while it waits either.
+    let never = move || {
+        num.zip(lost_kind).is_some_and(|(num, kind)| {
+            asked_but_unanswered(live, num, kind)
+                || live.sending_to_now(num)
+                    && live
+                        .pressed
+                        .get()
+                        .is_some_and(|(node, id)| node == num && id.asked == Asked::Request(kind))
+        })
+    };
     view! {
-        <section class=format!("node-section {class}")>
+        <section class=format!("node-section {class}") class:lost=never>
             <header>
                 <h2>{title}</h2>
                 <span class="when">
@@ -1027,6 +1045,7 @@ fn Section(
                 </span>
                 {asked.map(|asked| view! { <AskButton asked /> }.into_any())}
             </header>
+            {move || lost().map(|outcome| view! { <Unanswered outcome /> })}
             {children()}
         </section>
     }
@@ -2870,6 +2889,9 @@ fn Part(
                 </span>
                 <AskButton asked=Asked::Request(kind) />
             </header>
+            {move || {
+                last_outcome(live, asking.num, kind).map(|outcome| view! { <Unanswered outcome /> })
+            }}
             {body}
         </div>
     }
@@ -2887,6 +2909,85 @@ fn refused(live: Live, num: u32, kind: RequestKind) -> bool {
                 r.status == RequestStatus::Failed && r.error.as_deref() == Some("NO_RESPONSE")
             })
     })
+}
+
+/// How the last time a node was asked for a kind went wrong, when it did.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Outcome {
+    /// Sent, at a time, and no answer came.
+    Lost(i64),
+    /// Not sent from here, and why: its login failed, say.
+    Refused(Failure),
+}
+
+/// How the last time a node was asked for a kind went wrong: sent and not
+/// answered at all, or not sent, refused here. None if it was answered, or
+/// the node said it had nothing to tell; nor while it is asked anew, which
+/// its button says.
+fn last_outcome(live: Live, num: u32, kind: RequestKind) -> Option<Outcome> {
+    if live.sending_to_now(num) {
+        return None;
+    }
+    let refused = live.ask_refused.with(|r| r.get(&(num, kind)).copied());
+    live.requests.with(|requests| {
+        let mine = || requests.iter().filter(|r| r.node == num && r.kind == kind);
+        if mine().any(|r| r.status == RequestStatus::Pending) {
+            return None;
+        }
+        let last = mine().max_by_key(|r| r.id);
+        match (last, refused) {
+            (_, Some((failure, at))) if last.is_none_or(|r| i64::from(at) >= r.at) => {
+                Some(Outcome::Refused(failure))
+            }
+            (Some(r), _)
+                if r.status == RequestStatus::Failed
+                    && r.error.as_deref() != Some("NO_RESPONSE") =>
+            {
+                Some(Outcome::Lost(r.at))
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Whether a node was asked for a kind, sent or refused, waiting or not,
+/// and never answered it, of the requests kept.
+fn asked_but_unanswered(live: Live, num: u32, kind: RequestKind) -> bool {
+    let refused = live.ask_refused.with(|r| r.contains_key(&(num, kind)));
+    live.requests.with(|requests| {
+        let mut mine = requests.iter().filter(|r| r.node == num && r.kind == kind);
+        let mut asked = refused;
+        mine.all(|r| {
+            asked = true;
+            r.status != RequestStatus::Answered
+        }) && asked
+    })
+}
+
+/// That the last time a section's node was asked went wrong: how long ago
+/// it went with no answer, or why it did not go.
+#[component]
+fn Unanswered(outcome: Outcome) -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let said = match outcome {
+        Outcome::Lost(at) => {
+            let at = u32::try_from(at).unwrap_or_default();
+            (move || {
+                t_string!(i18n, node_unanswered).replace(
+                    "{ago}",
+                    &t_string!(i18n, node_ago).replace("{ago}", &ago(live.now.get(), at)),
+                )
+            })
+            .into_any()
+        }
+        Outcome::Refused(failure) => refusal_words(i18n, failure),
+    };
+    view! {
+        <p class="unanswered" role="status">
+            {said}
+        </p>
+    }
 }
 
 /// How it sees the mesh.

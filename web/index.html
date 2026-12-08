@@ -2103,6 +2103,10 @@
       }
       .node-section .hint,
       .node-section .nothing { margin: 0 0 8px; font-size: 13px; color: var(--mc-muted); }
+      /* The last request got no answer: said under the heading; never
+         answered, what says nothing was asked yet goes. */
+      .unanswered { margin: 0 0 8px; font-size: 13px; color: var(--mc-warn); }
+      .node-section.lost > .nothing { display: none; }
       .node-section .hint:empty { display: none; }
       .node-section .hint.warn { color: var(--mc-warn); }
       .facts {
