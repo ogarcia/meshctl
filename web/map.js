@@ -105,6 +105,9 @@ window.meshctlMap = (() => {
   let moved = null;
   let saveTimer = null;
   let allButton = null;
+  // The buttons over the map's top left, the zoom's and every node's, taken
+  // out of it to be first in the page.
+  let corner = null;
   // Told where a waypoint is to be shared, from the map's own menu.
   let onPlaceAt = null;
   // The waypoints, as the Rust side gave them last, their layer, and the
@@ -185,6 +188,12 @@ window.meshctlMap = (() => {
     map = engine.create(target);
     onPlaceAt = onPlace;
     map.control(allControl());
+    // Its buttons at the top left first in the page, before the map's own
+    // menu under them and the map itself, as they are seen, for the Tab
+    // key: they stay where they are, the page's corner being the map's.
+    corner = target.querySelector(".leaflet-top.leaflet-left, .maplibregl-ctrl-top-left");
+    if (corner) target.parentElement.prepend(corner);
+    labelZoom();
     moved = onMoved;
     // The person moving the map, not the map moving itself: from then on,
     // where it is left is kept, and a view read late does not move it.
@@ -443,6 +452,9 @@ window.meshctlMap = (() => {
     engineOpen = null;
     if (map) map.remove();
     map = null;
+    // Out of the map, it does not go with it.
+    if (corner) corner.remove();
+    corner = null;
     spotLayer = null;
     markers = null;
     waypointLayer = null;
@@ -1353,9 +1365,25 @@ window.meshctlMap = (() => {
   }
 
   function labelAll() {
+    labelZoom();
     if (!allButton || !shown.labels.all) return;
     allButton.title = shown.labels.all;
     allButton.setAttribute("aria-label", shown.labels.all);
+  }
+
+  // The zoom's buttons named in the interface's language: Leaflet's own
+  // are in English, and the vector map's are named by their sign alone.
+  function labelZoom() {
+    if (!corner) return;
+    for (const [selector, label] of [
+      [".leaflet-control-zoom-in", shown.labels.zoom_in],
+      [".leaflet-control-zoom-out", shown.labels.zoom_out],
+    ]) {
+      const button = corner.querySelector(selector);
+      if (!button || !label) continue;
+      button.title = label;
+      button.setAttribute("aria-label", label);
+    }
   }
 
   // What is over the map, a popup kept clear of: the buttons down its left,

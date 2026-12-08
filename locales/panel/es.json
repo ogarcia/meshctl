@@ -617,6 +617,8 @@
   "color_lime": "Lima",
   "color_gray": "Gris",
   "map_all": "Ver todos los nodos",
+  "map_zoom_in": "Acercar",
+  "map_zoom_out": "Alejar",
   "map_options": "Opciones del mapa",
   "settings_tab_user": "Usuario",
   "settings_tab_lora": "LoRa",

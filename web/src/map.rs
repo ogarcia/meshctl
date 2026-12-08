@@ -334,6 +334,9 @@ struct Labels {
     zoom: String,
     /// The button that takes in every node.
     all: String,
+    /// The zoom's buttons.
+    zoom_in: String,
+    zoom_out: String,
     /// The route button, by what it does: named as [`Marker::route`] says.
     show: String,
     hide: String,
@@ -990,6 +993,8 @@ pub fn MapView() -> impl IntoView {
                 here: t_string!(i18n, map_here).to_owned(),
                 zoom: t_string!(i18n, map_zoom).to_owned(),
                 all: t_string!(i18n, map_all).to_owned(),
+                zoom_in: t_string!(i18n, map_zoom_in).to_owned(),
+                zoom_out: t_string!(i18n, map_zoom_out).to_owned(),
                 show: t_string!(i18n, map_route_show).to_owned(),
                 hide: t_string!(i18n, map_route_hide).to_owned(),
                 trace: t_string!(i18n, map_route_trace).to_owned(),
@@ -1175,7 +1180,9 @@ pub fn MapView() -> impl IntoView {
 
     view! {
         <div class="map-page" class:linking=move || live.link.with(Option::is_some)>
-            <div class="map" node_ref=element></div>
+            // Before the map, as it is seen, under the zoom's buttons: the Tab
+            // key goes from those to it, then to the legend and the map.
+            <MapMenu />
             <div class="map-legend" class:folded=folded>
                 // Folds the legend away into itself, for more map, and back.
                 <button
@@ -1253,12 +1260,12 @@ pub fn MapView() -> impl IntoView {
                     </Show>
                 </div>
             </div>
+            <div class="map" node_ref=element></div>
             // Over the map, a radio out of reach first: its nodes may well
             // have said where they are, and still show.
             <div class="map-offline">
                 <crate::offline::OfflineBanner />
             </div>
-            <MapMenu />
             // Only once the radio's nodes are read: none while they are.
             <Show when=move || {
                 live.loaded.get().is_some()

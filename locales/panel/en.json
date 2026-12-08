@@ -617,6 +617,8 @@
   "color_lime": "Lime",
   "color_gray": "Grey",
   "map_all": "Show every node",
+  "map_zoom_in": "Zoom in",
+  "map_zoom_out": "Zoom out",
   "map_options": "Map options",
   "settings_tab_user": "User",
   "settings_tab_lora": "LoRa",

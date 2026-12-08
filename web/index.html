@@ -3497,6 +3497,26 @@
         font-size: 18px;
       }
       .leaflet-bar a:hover { background: var(--mc-raised); }
+      /* Focused by the keyboard, its ring inside: the bar's rounded edge
+         would cut it off outside, as the page's edge would the map's, and
+         the legend's its button's. */
+      .leaflet-bar a:focus-visible,
+      .map .maplibregl-canvas:focus-visible,
+      .map-legend-toggle:focus-visible,
+      .map-age button:focus-visible {
+        outline: 2px solid var(--mc-primary);
+        outline-offset: -3px;
+      }
+      /* Leaflet's map, over the panes drawn over its own ring. */
+      .map.leaflet-container:focus-visible { outline: none; }
+      .map.leaflet-container:focus-visible::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 1001;
+        border: 2px solid var(--mc-primary);
+        pointer-events: none;
+      }
       /* As far in or out as it goes: dimmed, on the theme's own surface. */
       .leaflet-bar a.leaflet-disabled,
       .leaflet-bar a.leaflet-disabled:hover {

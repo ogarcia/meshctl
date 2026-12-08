@@ -575,10 +575,26 @@ pub fn LinkButton() -> impl IntoView {
                     close(live);
                 } else {
                     open(live);
+                    // Into the panel, for the keyboard to go on there.
+                    focus_once_drawn(".link-modes button.on");
                 }
             }
         ></button>
     }
+}
+
+/// Puts the focus on the first element the selector finds, once drawn.
+fn focus_once_drawn(selector: &'static str) {
+    request_animation_frame(move || {
+        let found = document()
+            .query_selector(selector)
+            .ok()
+            .flatten()
+            .and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok());
+        if let Some(element) = found {
+            let _ = element.focus();
+        }
+    });
 }
 
 /// Whether some coverage is shown on the map.
@@ -931,7 +947,11 @@ fn Panel() -> impl IntoView {
                     title=close_said
                     aria-label=close_said
                     inner_html=CLOSE
-                    on:click=move |_| close(live)
+                    on:click=move |_| {
+                        close(live);
+                        // Back to what opened it, not lost with the panel.
+                        focus_once_drawn(".map-link-toggle, .map-menu-toggle");
+                    }
                 ></button>
             </header>
             // Folded away, out of reach.
