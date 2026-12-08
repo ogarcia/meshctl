@@ -3,6 +3,48 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.21.0 (2026-12-08)
+
+What is asked of a node, followed to the end: MeshCore requests in their
+turn and waited for as the radio says, each button filling up until it is
+on again, and what went unanswered said where it was asked.
+
+### Nodes
+
+- On MeshCore, while the radio logs in to a node or waits for its answer,
+  the node's other buttons are off: the radio waits for one answer at a
+  time, and would forget it for another. Something asked meanwhile, of
+  another node or from another browser, says it is queued until its turn.
+- The button pressed fills up as what it sent is waited for: on MeshCore,
+  the login first, then the answer; on Meshtastic, the answer, then the
+  pace the radio keeps, if it still does. It used to fill up with the
+  pace alone, and stay off long after.
+- A MeshCore request is waited for twice what the radio reckons it takes,
+  as before, but five seconds at least rather than fifteen; a login and a
+  ping too, which waited fifteen and ten.
+- Under its heading, a section says its last request got no answer, how
+  long ago for ten minutes, or why it was not asked, as its login failed;
+  it no longer says nothing was asked yet.
+- A login with the password kept, whose node did not answer or let it in,
+  says so, rather than "with no password".
+- Logging in from a node's Access section says whether it goes with a
+  password, fills its button, and says why when it fails; it used to
+  count down "with no password" and stay at 0 s.
+- The guide tells how the buttons go.
+
+### API
+
+- A request waiting has `expires_at`, when it is given up on (migration
+  0023); the sweep that gives up on requests goes by it, so a slow flood
+  is no longer given up on before the radio expects its answer.
+- `POST /radios/{radio}/requests` on a MeshCore radio answers once the
+  radio is free and the request went.
+
+### Fakes
+
+- A MeshCore node set not to answer no longer tells its regions or its
+  owner when asked anonymously.
+
 ## 0.20.0 (2026-12-08)
 
 Radio links worked out with what each radio was given, kept for it; a
