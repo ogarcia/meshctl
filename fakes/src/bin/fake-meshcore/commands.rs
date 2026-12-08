@@ -256,7 +256,8 @@ pub fn answer(
         }
         // SEND_ANON_REQ: a key, then the request: what it asks, and the way
         // back. Sent direct on a known path, or flooded without one, which
-        // a repeater does not answer; one with a path answers its regions.
+        // a repeater does not answer; one with a path answers its regions,
+        // if it answers at all.
         0x39 => {
             let Some(key) = key_in(data) else {
                 return error(6);
@@ -279,7 +280,7 @@ pub fn answer(
                 to.name,
                 if flood { "flooded" } else { "direct" }
             );
-            if owner && !flood && to.kind == 2 {
+            if owner && !flood && to.kind == 2 && to.ways.answers {
                 let events = events.clone();
                 let said = format!("{}\nmeshctl, A Coruña", to.name);
                 let heard = heard_from(&to, PAYLOAD_RESPONSE, &tag, 8 + said.len());
@@ -293,7 +294,7 @@ pub fn answer(
                     let _ = events.send(Event::Push(answer));
                 });
             }
-            if regions && !flood && to.kind == 2 {
+            if regions && !flood && to.kind == 2 && to.ways.answers {
                 let events = events.clone();
                 // Each its own, and its clock as far behind as it is.
                 let said = to.ways.regions.clone().into_bytes();
