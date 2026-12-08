@@ -2684,6 +2684,11 @@ pub struct Request {
     /// [`TelemetryWatch`]. Sent and answered at once.
     #[serde(default)]
     pub pushed: bool,
+    /// While it waits: when it is given up on, in seconds since the epoch.
+    /// A MeshCore radio says how long its answer should take, and twice that
+    /// is waited for; anything else, [`REQUEST_TIMEOUT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
 }
 
 /// What a node answered a request with, by what it was asked.

@@ -1280,9 +1280,9 @@ type LoginWait = tokio::sync::oneshot::Sender<Option<Access>>;
 
 /// How long a packet heard is remembered, for its later copies.
 const HEARD_KEPT: Duration = Duration::from_secs(600);
-/// The least a login waits for its answer: a node far off, flooded to,
-/// takes a while to.
-const LOGIN_WAIT: Duration = Duration::from_secs(15);
+/// The least a login waits for its answer, whatever the radio expects: twice
+/// that is waited for, which already covers a node far off, flooded to.
+const LOGIN_WAIT: Duration = Duration::from_secs(5);
 /// How long a direct text heard waits for the message it is.
 const DIRECT_WAIT: Duration = Duration::from_secs(30);
 
@@ -1641,11 +1641,11 @@ const NEIGHBOURS_ASKED: u8 = 14;
 
 /// The least a request waits for its answer before the radio is let ask
 /// another.
-const ASK_WAIT: Duration = Duration::from_secs(15);
+const ASK_WAIT: Duration = Duration::from_secs(5);
 
 /// The least a ping waits for its trace back before it is given up on: one
 /// heard straight comes back in a second or two.
-const PING_WAIT: Duration = Duration::from_secs(10);
+const PING_WAIT: Duration = Duration::from_secs(5);
 
 /// The most hashes a trace goes along, there and back: one less than the
 /// firmware's 64, as each hop leaves its SNR in the packet's path, which
@@ -2576,7 +2576,7 @@ impl Mesh {
     /// Asks a sensor the radio logged in to what it kept of its readings
     /// over the last `seconds`: the lowest, the highest and the mean of each.
     /// The id it goes by, which its answer comes as a [`Event::Reply`] with.
-    pub async fn meshcore_series(&self, num: u32, seconds: u32) -> Result<u32, AdminError> {
+    pub async fn meshcore_series(&self, num: u32, seconds: u32) -> Result<AskSent, AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
         // From so long ago until now, and two bytes the firmware keeps for
@@ -2598,7 +2598,7 @@ impl Mesh {
     /// an [`Event::Reply`] with the id it gives. The radio keeps the path it
     /// had, if any: the firmware takes none from the answer, which
     /// [`Mesh::meshcore_adopt_route`] gives it.
-    pub async fn meshcore_discover(&self, num: u32) -> Result<u32, AdminError> {
+    pub async fn meshcore_discover(&self, num: u32) -> Result<AskSent, AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
         self.send_asked(
@@ -2614,7 +2614,7 @@ impl Mesh {
     /// direct, on the path the radio knows, with the way back in it, as a
     /// node answers only those. The id it goes by, which its answer comes
     /// as a [`Event::Reply`] with.
-    pub async fn meshcore_ask(&self, num: u32, kind: u8) -> Result<u32, AdminError> {
+    pub async fn meshcore_ask(&self, num: u32, kind: u8) -> Result<AskSent, AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
         let (path_len, path) = session
@@ -2646,7 +2646,7 @@ impl Mesh {
     /// it in [`request`]: what a guest may ask, or an admin. The id it goes
     /// by, which its answer comes as a [`Event::Reply`] with; a node that
     /// does not take it, or one not logged in to, says nothing.
-    pub async fn meshcore_request(&self, num: u32, what: u8) -> Result<u32, AdminError> {
+    pub async fn meshcore_request(&self, num: u32, what: u8) -> Result<AskSent, AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
         let data = match what {
@@ -2727,6 +2727,7 @@ impl Mesh {
             command::send_binary_request(&key, &data),
         )
         .await
+        .map(|sent| sent.id)
     }
 
     /// Asks a node to stop sending its telemetry of its own accord; what it
@@ -2747,6 +2748,7 @@ impl Mesh {
             command::send_binary_request(&key, &[request::UNSUBSCRIBE]),
         )
         .await
+        .map(|sent| sent.id)
     }
 
     /// Sends a request once the radio waits for no other answer, and keeps
@@ -2759,7 +2761,7 @@ impl Mesh {
         num: u32,
         what: Asking,
         command: Vec<u8>,
-    ) -> Result<u32, AdminError> {
+    ) -> Result<AskSent, AdminError> {
         let waiting = Arc::clone(&session.waiting).lock_owned().await;
         let answer = session
             .client
@@ -2810,7 +2812,10 @@ impl Mesh {
                 });
             }
         });
-        Ok(u32::from_le_bytes(tag))
+        Ok(AskSent {
+            id: u32::from_le_bytes(tag),
+            wait,
+        })
     }
 
     /// Runs a command on the radio's own console, as its CLI takes them: its
@@ -3056,7 +3061,7 @@ impl Mesh {
     /// does, and a room or a sensor only when set to. Its tag, which its
     /// answer comes as a [`Event::Reply`] with; [`AdminError::Unsupported`]
     /// for a companion, which passes nothing on out of the box.
-    pub async fn meshcore_ping(&self, num: u32) -> Result<u32, AdminError> {
+    pub async fn meshcore_ping(&self, num: u32) -> Result<AskSent, AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
         let passes_on = self.read(|state| {
@@ -3093,7 +3098,7 @@ impl Mesh {
         &self,
         num: u32,
         along: Option<TracePath>,
-    ) -> Result<u32, AdminError> {
+    ) -> Result<AskSent, AdminError> {
         let session = self.meshcore_session()?;
         let key = self.meshcore_key(&session, num)?;
         let passes_on = self.read(|state| {
@@ -3139,7 +3144,7 @@ impl Mesh {
     /// Traces the way along a route given to a node known by no more than
     /// the start of its key, the route's last hop, and back: as
     /// [`Mesh::meshcore_traceroute`] does, to node 0.
-    pub async fn meshcore_trace_to_hash(&self, along: TracePath) -> Result<u32, AdminError> {
+    pub async fn meshcore_trace_to_hash(&self, along: TracePath) -> Result<AskSent, AdminError> {
         let session = self.meshcore_session()?;
         let mut relays = along.relays;
         let end = relays.pop().ok_or(AdminError::UnknownNode)?;
@@ -3159,7 +3164,7 @@ impl Mesh {
         num: u32,
         key: &[u8],
         along: TracePath,
-    ) -> Result<u32, AdminError> {
+    ) -> Result<AskSent, AdminError> {
         let mode = if along.width >= 2 { 1 } else { 0 };
         let size = 1usize << mode;
         let relays: Vec<Vec<u8>> = along
@@ -3190,7 +3195,7 @@ impl Mesh {
         mode: u8,
         path: Vec<u8>,
         hops: Option<Vec<Vec<u8>>>,
-    ) -> Result<u32, AdminError> {
+    ) -> Result<AskSent, AdminError> {
         let tag = ping_tag(num);
         let answer = session
             .client
@@ -3233,7 +3238,7 @@ impl Mesh {
                 });
             }
         });
-        Ok(tag)
+        Ok(AskSent { id: tag, wait })
     }
 
     /// Sends a login to a room or a repeater, with a password, empty for a
@@ -3918,6 +3923,17 @@ fn waited(estimate: Duration, last: bool) -> Duration {
     } else {
         estimate * 6 / 5
     }
+}
+
+/// A request or a trace sent, its answer still to come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AskSent {
+    /// The id it goes by, which its answer comes as a [`Event::Reply`]
+    /// with.
+    pub id: u32,
+    /// How long it is waited for, from now: given up on then, as
+    /// [`Event::Unanswered`], if it has not been answered.
+    pub wait: Duration,
 }
 
 /// A login sent, its answer still to come.

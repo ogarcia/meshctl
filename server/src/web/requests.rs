@@ -99,6 +99,12 @@ async fn list(
 /// The radio itself sends positions and telemetry at a pace, whichever node
 /// they are for, and drops what comes sooner: so does meshctl, with
 /// `too_soon` and how long to wait, as the waits tell beforehand.
+///
+/// A MeshCore radio waits for one answer at a time, and forgets the one it
+/// waited for as another request goes: meshctl sends each in its turn, so
+/// this answers once the radio is free and it went, with a login first if
+/// needed. It is waited for twice as long as the radio expects, at least
+/// five seconds, as `expires_at` says.
 #[utoipa::path(
     post,
     path = "/radios/{radio}/requests",

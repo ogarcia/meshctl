@@ -12,8 +12,8 @@ use meshctl_api::{
     BADGE_COLORS, Badge, BadgeContent, ChannelSecret, Conversation, ErrorCode, FixedPosition, Hop,
     LinkContents, LinkState, MapView, Message, MessageId, MessageStatus, NewMessage, NewRequest,
     NodeAccess, NodeCheck, NodeLatest, NodeLogin, NodeRoute, NodeSettings, NodeSettingsChange,
-    NodeTelemetry, Pace, Packet, PacketFilter, Peer, PositionShare, Preferences, REQUEST_TIMEOUT,
-    Radio, RadioId, RadioKind, RadioSettings, Request, RequestKind, SectionSecret, SettingsApplied,
+    NodeTelemetry, Pace, Packet, PacketFilter, Peer, PositionShare, Preferences, Radio, RadioId,
+    RadioKind, RadioSettings, Request, RequestKind, SectionSecret, SettingsApplied,
     SettingsSection, SightingId, Status, TelemetryPoint, TelemetrySeries, Waits,
 };
 use meshctl_core::link::Transport;
@@ -1181,10 +1181,7 @@ async fn keep_route(
 
 /// Gives up on the requests waited for too long, traceroutes among them.
 async fn expire(store: &Store, changes: &broadcast::Sender<Change>, radio: RadioId) -> Result<()> {
-    for request in store
-        .expire_requests(radio, now() - REQUEST_TIMEOUT)
-        .await?
-    {
+    for request in store.expire_requests(radio, now()).await? {
         let _ = changes.send(Change::Request(radio, request));
     }
     crate::waypoints::expire(store, changes, radio).await
@@ -2772,7 +2769,7 @@ impl Radios {
                 (None, _, Some(what)) => mesh.meshcore_request(new.node, what).await,
                 (None, _, None) => mesh.meshcore_ask(new.node, anonymous::REGIONS).await,
             };
-            let tag = asked.map_err(|error| match error {
+            let sent = asked.map_err(|error| match error {
                 AdminError::NoPath => AskFailure::NoPath,
                 AdminError::UnknownNode | AdminError::OwnNode | AdminError::Marked => {
                     AskFailure::InvalidNode
@@ -2782,9 +2779,12 @@ impl Radios {
                     AskFailure::NotConnected
                 }
             })?;
+            // Waited for as long as the radio expects, twice, rounded up.
+            let at = now();
+            let wait = i64::try_from(sent.wait.as_millis().div_ceil(1000)).unwrap_or(i64::MAX);
             let request = self
                 .store
-                .add_request(id, new.node, new.kind, 0, tag, now())
+                .add_request_until(id, new.node, new.kind, 0, sent.id, at, at + wait)
                 .await?;
             let _ = self.changes.send(Change::Request(id, request.clone()));
             return Ok(request);

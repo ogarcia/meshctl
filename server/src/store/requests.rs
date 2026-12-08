@@ -6,7 +6,8 @@
 use super::{Store, u32_from};
 use anyhow::{Context, Result};
 use meshctl_api::{
-    Pace, RadioId, Request, RequestId, RequestKind, RequestReply, RequestStatus, SightingId,
+    Pace, REQUEST_TIMEOUT, RadioId, Request, RequestId, RequestKind, RequestReply, RequestStatus,
+    SightingId,
 };
 use meshctl_proto::meshtastic::PortNum;
 
@@ -23,6 +24,7 @@ struct RequestRow {
     answer: Option<SightingId>,
     reply: Option<String>,
     pushed: bool,
+    expires_at: Option<i64>,
 }
 
 fn kind_name(kind: RequestKind) -> &'static str {
@@ -125,6 +127,8 @@ impl Store {
             answer,
             reply: row.reply.and_then(|json| serde_json::from_str(&json).ok()),
             pushed: row.pushed,
+            expires_at: (row.status == "pending")
+                .then(|| row.expires_at.unwrap_or(row.at + REQUEST_TIMEOUT)),
         })
     }
 
@@ -136,6 +140,7 @@ impl Store {
         Ok(requests)
     }
 
+    /// A request sent, waited for [`REQUEST_TIMEOUT`].
     pub async fn add_request(
         &self,
         radio: RadioId,
@@ -145,10 +150,34 @@ impl Store {
         packet_id: u32,
         at: i64,
     ) -> Result<Request> {
+        self.add_request_until(
+            radio,
+            node,
+            kind,
+            channel,
+            packet_id,
+            at,
+            at + REQUEST_TIMEOUT,
+        )
+        .await
+    }
+
+    /// A request sent, waited for until a time, in seconds since the epoch.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn add_request_until(
+        &self,
+        radio: RadioId,
+        node: u32,
+        kind: RequestKind,
+        channel: u32,
+        packet_id: u32,
+        at: i64,
+        expires_at: i64,
+    ) -> Result<Request> {
         let row: RequestRow = sqlx::query_as(
-            "INSERT INTO request (radio_id, node, kind, channel, packet_id, status, at)
-            VALUES (?, ?, ?, ?, ?, 'pending', ?)
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
+            "INSERT INTO request (radio_id, node, kind, channel, packet_id, status, at, expires_at)
+            VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed, expires_at",
         )
         .bind(radio)
         .bind(i64::from(node))
@@ -156,6 +185,7 @@ impl Store {
         .bind(i64::from(channel))
         .bind(i64::from(packet_id))
         .bind(at)
+        .bind(expires_at)
         .fetch_optional(&self.pool)
         .await?
         .context("a request just kept is not there")?;
@@ -219,7 +249,7 @@ impl Store {
             "INSERT INTO request
                 (radio_id, node, kind, channel, packet_id, status, at, answered_at, reply, pushed)
             VALUES (?1, ?2, 'telemetry', 0, 0, 'answered', ?3, ?3, ?4, 1)
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed, expires_at",
         )
         .bind(radio)
         .bind(i64::from(node))
@@ -384,7 +414,7 @@ impl Store {
         let row: RequestRow = sqlx::query_as(
             "UPDATE request SET status = 'answered', answered_at = ?, answer = ?
             WHERE id = ?
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed, expires_at",
         )
         .bind(at)
         .bind(sighting)
@@ -408,7 +438,7 @@ impl Store {
         let row: Option<RequestRow> = sqlx::query_as(
             "UPDATE request SET status = 'answered', answered_at = ?, reply = ?
             WHERE radio_id = ? AND packet_id = ? AND node = ? AND status = 'pending'
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed, expires_at",
         )
         .bind(at)
         .bind(serde_json::to_string(reply)?)
@@ -434,7 +464,7 @@ impl Store {
         let row: Option<RequestRow> = sqlx::query_as(
             "UPDATE request SET status = 'failed', error = 'TIMEOUT'
             WHERE radio_id = ? AND packet_id = ? AND node = ? AND status = 'pending'
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed, expires_at",
         )
         .bind(radio)
         .bind(i64::from(request_id))
@@ -480,7 +510,7 @@ impl Store {
         let row: Option<RequestRow> = sqlx::query_as(
             "UPDATE request SET status = 'failed', error = ?
             WHERE radio_id = ? AND packet_id = ? AND status = 'pending'
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed, expires_at",
         )
         .bind(error)
         .bind(radio)
@@ -493,15 +523,19 @@ impl Store {
         }
     }
 
-    /// The requests sent before `before` that are still waiting, given up on.
-    pub async fn expire_requests(&self, radio: RadioId, before: i64) -> Result<Vec<Request>> {
+    /// The requests still waiting whose time was up by `now`, given up on;
+    /// those kept with no time of their own, a [`REQUEST_TIMEOUT`] after they
+    /// went.
+    pub async fn expire_requests(&self, radio: RadioId, now: i64) -> Result<Vec<Request>> {
         let rows = sqlx::query_as(
             "UPDATE request SET status = 'failed', error = 'TIMEOUT'
-            WHERE radio_id = ? AND status = 'pending' AND at < ?
-            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed",
+            WHERE radio_id = ? AND status = 'pending'
+                AND coalesce(expires_at, at + ?) < ?
+            RETURNING id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed, expires_at",
         )
         .bind(radio)
-        .bind(before)
+        .bind(REQUEST_TIMEOUT)
+        .bind(now)
         .fetch_all(&self.pool)
         .await?;
         self.requests_of(rows).await
@@ -519,7 +553,7 @@ impl Store {
         let node = node.map(i64::from);
         let kind = kind.map(kind_name);
         let rows = sqlx::query_as(
-            "SELECT id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed
+            "SELECT id, node, kind, channel, status, error, at, answered_at, answer, reply, pushed, expires_at
             FROM request
             WHERE radio_id = ?1 AND (?2 IS NULL OR node = ?2) AND (?3 IS NULL OR kind = ?3)
                 AND (?4 IS NULL OR id < ?4)
@@ -762,6 +796,34 @@ mod tests {
         let mut latest = store.latest_regions(1).await.unwrap();
         latest.sort_by_key(|(node, ..)| *node);
         assert_eq!(latest, [(0x55, said(&["galicia"], true), 21)]);
+    }
+
+    #[tokio::test]
+    async fn a_request_expires_when_its_time_is_up() {
+        let store = store().await;
+        let quick = store
+            .add_request_until(1, 0x55, RequestKind::Regions, 0, 1, 100, 110)
+            .await
+            .unwrap();
+        assert_eq!(quick.expires_at, Some(110));
+        let slow = store
+            .add_request_until(1, 0x66, RequestKind::Status, 0, 2, 100, 190)
+            .await
+            .unwrap();
+        let plain = store
+            .add_request(1, 0x77, RequestKind::Position, 0, 3, 100)
+            .await
+            .unwrap();
+        assert_eq!(plain.expires_at, Some(100 + REQUEST_TIMEOUT));
+
+        let expired = store.expire_requests(1, 111).await.unwrap();
+        assert_eq!(expired.iter().map(|r| r.id).collect::<Vec<_>>(), [quick.id]);
+        // Given up on, it waits for nothing.
+        assert_eq!(expired[0].expires_at, None);
+        let expired = store.expire_requests(1, 170).await.unwrap();
+        assert_eq!(expired.iter().map(|r| r.id).collect::<Vec<_>>(), [plain.id]);
+        let expired = store.expire_requests(1, 191).await.unwrap();
+        assert_eq!(expired.iter().map(|r| r.id).collect::<Vec<_>>(), [slow.id]);
     }
 
     #[tokio::test]
