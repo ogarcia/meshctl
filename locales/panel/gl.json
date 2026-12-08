@@ -741,6 +741,7 @@
   "node_asking": "Pedindo…",
   "node_queued": "Na cola…",
   "node_unanswered": "A última petición non tivo resposta, {ago}.",
+  "node_unanswered_long": "A última petición non tivo resposta.",
   "node_tracing": "Trazando…",
   "node_waiting": "Agardando",
   "node_trace_button": "Trazar",

@@ -2982,25 +2982,35 @@ fn asked_but_unanswered(live: Live, num: u32, kind: RequestKind) -> bool {
 fn Unanswered(outcome: Outcome) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
+    let at = match outcome {
+        Outcome::Lost(at) => Some(u32::try_from(at).unwrap_or_default()),
+        Outcome::Refused(_) => None,
+    };
+    let when =
+        move || at.map(|at| t_string!(i18n, node_ago).replace("{ago}", &ago(live.now.get(), at)));
+    // How long ago, while that still matters; after, on hovering alone.
+    let recent = move || at.is_some_and(|at| live.now.get().saturating_sub(at) < UNANSWERED_AGO);
     let said = match outcome {
-        Outcome::Lost(at) => {
-            let at = u32::try_from(at).unwrap_or_default();
-            (move || {
-                t_string!(i18n, node_unanswered).replace(
-                    "{ago}",
-                    &t_string!(i18n, node_ago).replace("{ago}", &ago(live.now.get(), at)),
-                )
-            })
-            .into_any()
-        }
+        Outcome::Lost(_) => (move || {
+            if recent() {
+                t_string!(i18n, node_unanswered).replace("{ago}", &when().unwrap_or_default())
+            } else {
+                t_string!(i18n, node_unanswered_long).to_owned()
+            }
+        })
+        .into_any(),
         Outcome::Refused(failure) => (move || refusal_words(i18n, failure)).into_any(),
     };
     view! {
-        <p class="unanswered" role="status">
+        <p class="unanswered" role="status" title=move || when().filter(|_| !recent())>
             {said}
         </p>
     }
 }
+
+/// How long after a request went with no answer it is still said how long
+/// ago, in seconds: later, that matters little.
+const UNANSWERED_AGO: u32 = 10 * 60;
 
 /// How it sees the mesh.
 #[component]
