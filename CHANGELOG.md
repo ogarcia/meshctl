@@ -3,6 +3,55 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.20.0 (2026-12-08)
+
+Radio links worked out with what each radio was given, kept for it; a
+coverage as far as it is heard; and the map by keyboard.
+
+### Radio links
+
+- What a link and a coverage are worked out with is kept for each radio
+  once changed, for the next time and every other browser. Each box shows
+  faintly what is taken unless changed, and a button takes it back; the
+  same values serve a line of sight and a coverage, A being the antenna
+  and B the receiver.
+- A coverage's radius, last of them, is as far as it is heard unless
+  given: 72 radials are looked along first, out to 50 km, and the
+  coverage goes to the farthest spot heard and a tenth more. A coverage
+  kept says the radius it went to.
+- An antenna is taken at 1 m, a radio in the hand, and 0 dBi, what a
+  stock one does, net of what its cable loses; it was 2 m and 2 dBi.
+- Each colour of the coverages' legends says the SNR it is, as the
+  radios show it: the margin less what the spreading factor reads under
+  the noise.
+- The guide tells how it all works, in a section of its own.
+
+### Map
+
+- With a coverage alone on the map or both ends of a line of sight
+  placed, the nodes and waypoints left out take no clicks, and their
+  popups close.
+- With the Tab key, the zoom's buttons first, then the map's menu, its
+  legend, the map and its credits; the radio link's panel takes the
+  focus as it opens and gives it back as it closes.
+- The map, the zoom's buttons, the legend's and the clock's show they
+  have the focus. The zoom's buttons are named in the interface's
+  language.
+
+### Interface
+
+- Picking again the radio already picked no longer shows its old unread
+  count for a moment.
+
+### API
+
+- `PUT /radios/{radio}/link-params`, and `link_params` on each radio:
+  what its links are worked out with, where changed (migration 0022).
+- `POST /coverage` takes no `radius_m` for as far as it is heard; the
+  coverage kept has the radius it went to.
+- A link end's gain is 0 dBi and a coverage's receiver 1 m high when not
+  given.
+
 ## 0.19.0 (2026-12-07)
 
 Radio links worked out on the map for any radio, line of sight and
