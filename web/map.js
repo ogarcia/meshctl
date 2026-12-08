@@ -340,11 +340,7 @@ window.meshctlMap = (() => {
     const got = json ? JSON.parse(json) : { alone: false, shown: [] };
     shownCoverages = got.shown;
     coveragesAlone = got.alone;
-    if (map && linkAlone() !== before) {
-      drawMarkers();
-      drawWaypoints();
-      drawRoute();
-    }
+    if (map && linkAlone() !== before) aloneChanged();
     drawCoverages();
   }
 
@@ -394,14 +390,21 @@ window.meshctlMap = (() => {
   // back as an end is cleared or the coverages let go.
   const linkAlone = () => coveragesAlone || !!(shownLink && shownLink.a && shownLink.b);
 
+  // The nodes, waypoints and route away or back. Away, so are their popups
+  // and the list of those overlapping: nothing left to click there.
+  function aloneChanged() {
+    drawMarkers();
+    drawWaypoints();
+    drawRoute();
+    showCard();
+    showWaypointCard(false);
+    if (linkAlone()) map.closePopup();
+  }
+
   function link(json) {
     const before = linkAlone();
     shownLink = json ? JSON.parse(json) : null;
-    if (map && linkAlone() !== before) {
-      drawMarkers();
-      drawWaypoints();
-      drawRoute();
-    }
+    if (map && linkAlone() !== before) aloneChanged();
     drawLink();
   }
 
@@ -493,8 +496,10 @@ window.meshctlMap = (() => {
   }
 
   // Picks the node or waypoint under a click, or offers a list when
-  // several overlap there. False when there is none within reach.
+  // several overlap there. False when there is none within reach, as with
+  // the nodes and waypoints away for a link or the coverages alone.
   function pickAt(point, event) {
+    if (linkAlone()) return false;
     const touch = event && event.pointerType
       ? event.pointerType !== "mouse"
       : matchMedia("(pointer: coarse)").matches;
@@ -727,8 +732,9 @@ window.meshctlMap = (() => {
   // The popup on the picked node, open, current, or closed if there is none.
   function showCard() {
     const picked = shown.nodes.find((n) => n.selected);
-    // None picked, or its popup put away for its route: no popup.
-    if (!picked || cardAway) {
+    // None picked, its popup put away for its route, or the nodes away for
+    // a link or the coverages alone: no popup.
+    if (!picked || cardAway || linkAlone()) {
       if (cardPopup) {
         const open = cardPopup;
         cardPopup = null;
@@ -954,7 +960,7 @@ window.meshctlMap = (() => {
   function showWaypointCard(open) {
     if (waypointPopupFor === null) return;
     const waypoint = shownWaypoints.waypoints.find((w) => w.id === waypointPopupFor);
-    if (!waypoint) {
+    if (!waypoint || linkAlone()) {
       if (waypointPopup) map.closePopup(waypointPopup);
       waypointPopup = null;
       waypointPopupFor = null;
