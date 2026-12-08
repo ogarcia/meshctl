@@ -454,14 +454,11 @@ fn meshcore_busy(live: Live, num: u32) -> bool {
             }))
 }
 
-/// How far a MeshCore radio is through waiting for what a button sent, in
-/// percent: the login that goes first, by the time the radio said it would
-/// wait for it; then the answer, by the time the daemon waits for it. None
-/// while it waits for nothing of it.
-fn meshcore_waited(live: Live, asking: Asking, asked: Asked) -> Option<f64> {
-    if live.selected_kind() != Some(RadioKind::Meshcore) {
-        return None;
-    }
+/// How far the radio is through waiting for what a button sent, in percent:
+/// on MeshCore, the login that goes first, by the time the radio said it
+/// would wait for it; then the answer, by the time the daemon waits for it.
+/// None while it waits for nothing of it.
+fn asked_waited(live: Live, asking: Asking, asked: Asked) -> Option<f64> {
     let now = asking.clock.get();
     if let Some(waited) = login_waited(live, asking.num) {
         return Some(waited);
@@ -1212,14 +1209,15 @@ fn AskButton(asked: Asked, #[prop(optional)] place: &'static str) -> impl IntoVi
                     >
                         {label}
                         {move || {
-                            paced()
-                                .filter(|_| is_pressed())
-                                .map(|(_, filled)| f64::from(filled))
+                            // How long what it sent is waited for, which
+                            // keeps it off; then, answered, how long the
+                            // radio keeps from sending the like.
+                            asked_waited(live, asking, asked)
+                                .filter(|_| is_pressed() || asking_here())
                                 .or_else(|| {
-                                    // A MeshCore radio's, at no pace: how
-                                    // long what it sent is waited for.
-                                    meshcore_waited(live, asking, asked)
-                                        .filter(|_| is_pressed() || asking_here())
+                                    paced()
+                                        .filter(|_| is_pressed())
+                                        .map(|(_, filled)| f64::from(filled))
                                 })
                                 .map(|filled| {
                                     view! {
@@ -4420,7 +4418,7 @@ fn RemoteSeries() -> impl IntoView {
                         {move || {
                             pending_or_pressed()
                                 .then(|| {
-                                    meshcore_waited(
+                                    asked_waited(
                                         live,
                                         asking,
                                         Asked::Request(RequestKind::Series),
