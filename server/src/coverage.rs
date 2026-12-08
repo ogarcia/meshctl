@@ -9,7 +9,9 @@
 use crate::link::{LinkError, STEP_M};
 use crate::store::CoverageEdges;
 use crate::terrain::{Point, Terrain};
-use meshctl_api::link::{CoverageAsk, LinkEnd, MARGIN_GOOD_DB, MARGIN_ROOMY_DB};
+use meshctl_api::link::{
+    COVERAGE_LEAST_M, COVERAGE_MOST_M, CoverageAsk, LinkEnd, MARGIN_GOOD_DB, MARGIN_ROOMY_DB,
+};
 use std::f64::consts::{FRAC_PI_4, PI};
 
 /// How far apart, at most, the radials are at their far ends, in metres.
@@ -37,20 +39,34 @@ const FAIR: [u8; 4] = [0xf0, 0x8c, 0x00, 115];
 const GOOD: [u8; 4] = [0x0c, 0xa6, 0x78, 105];
 const ROOMY: [u8; 4] = [0x08, 0x7f, 0x5b, 150];
 
-/// A coverage worked out: where its image lies, and the image, as PNG.
+/// How far is looked, without a radius asked, for where the coverage ends:
+/// along how many radials, the ground read every how many metres of each,
+/// a receiver every how many of those steps; and how much further than the
+/// farthest heard it goes, for what lies between the radials.
+const REACH_RADIALS: usize = 72;
+const REACH_STEP_M: f64 = 100.0;
+const REACH_RECEIVER_EVERY: usize = 5;
+const REACH_MORE: f64 = 1.1;
+
+/// A coverage worked out: how far around it goes, where its image lies, and
+/// the image, as PNG.
 pub struct Worked {
+    pub radius_m: f64,
     pub edges: CoverageEdges,
     pub png: Vec<u8>,
 }
 
-/// Works a coverage out: the ground first, read as needed, then the loss to
-/// each receiver, on every core.
+/// Works a coverage out: how far it goes, if not asked, then the ground,
+/// read as needed, and the loss to each receiver, on every core.
 pub async fn work_out(terrain: &Terrain, ask: &CoverageAsk) -> Result<Worked, LinkError> {
     let site = Point {
         lat: ask.site.latitude,
         lon: ask.site.longitude,
     };
-    let radius = ask.radius_m;
+    let radius = match ask.radius_m {
+        Some(radius) => radius,
+        None => reach(terrain, site, ask).await?,
+    };
     let steps = ((radius / STEP_M).ceil() as usize).max(RECEIVER_EVERY);
     let step_m = radius / steps as f64;
     let radials =
@@ -70,18 +86,57 @@ pub async fn work_out(terrain: &Terrain, ask: &CoverageAsk) -> Result<Worked, Li
     }
     let ask = ask.clone();
     tokio::task::spawn_blocking(move || {
-        let margins = margins(&grounds, step_m, &ask)?;
+        let margins = margins(&grounds, step_m, RECEIVER_EVERY, &ask)?;
         Ok(draw(site, radius, step_m * RECEIVER_EVERY as f64, &margins))
     })
     .await
     .map_err(|err| LinkError::Terrain(err.into()))?
 }
 
+/// How far around a coverage is worth working out: as far as the radio is
+/// heard along a few radials, out to the most, coarsely, and a little
+/// more; within the least and the most a coverage goes.
+async fn reach(terrain: &Terrain, site: Point, ask: &CoverageAsk) -> Result<f64, LinkError> {
+    let steps = (COVERAGE_MOST_M / REACH_STEP_M).ceil() as usize;
+    let step_m = COVERAGE_MOST_M / steps as f64;
+    let points: Vec<Point> = (0..REACH_RADIALS)
+        .flat_map(|r| {
+            let bearing = r as f64 * 360.0 / REACH_RADIALS as f64;
+            (0..=steps).map(move |i| site.going(bearing, i as f64 * step_m))
+        })
+        .collect();
+    let heights = terrain.heights(&points).await.map_err(LinkError::Terrain)?;
+    let grounds: Vec<Vec<f64>> = heights.chunks(steps + 1).map(<[f64]>::to_vec).collect();
+    let ask = ask.clone();
+    let farthest = tokio::task::spawn_blocking(move || {
+        let margins = margins(&grounds, step_m, REACH_RECEIVER_EVERY, &ask)?;
+        Ok::<_, LinkError>(farthest_heard(
+            &margins,
+            step_m * REACH_RECEIVER_EVERY as f64,
+        ))
+    })
+    .await
+    .map_err(|err| LinkError::Terrain(err.into()))??;
+    Ok((farthest * REACH_MORE).clamp(COVERAGE_LEAST_M, COVERAGE_MOST_M))
+}
+
+/// How far out the farthest receiver heard is, along any radial, its
+/// receivers so many metres apart.
+fn farthest_heard(margins: &[Vec<f32>], apart_m: f64) -> f64 {
+    margins
+        .iter()
+        .filter_map(|radial| radial.iter().rposition(|&m| m >= 0.0))
+        .max()
+        .map_or(0.0, |i| i as f64 * apart_m)
+}
+
 /// The margin over what the radio hears at each receiver of each radial,
-/// from the site out: the first, at the site, as the next.
+/// one every so many of its steps, from the site out: the first, at the
+/// site, as the next.
 fn margins(
     grounds: &[Vec<f64>],
     step_m: f64,
+    every: usize,
     ask: &CoverageAsk,
 ) -> Result<Vec<Vec<f32>>, LinkError> {
     let receiver = LinkEnd {
@@ -93,7 +148,7 @@ fn margins(
         - ask.radio.sensitivity_dbm();
     let along = |ground: &Vec<f64>| -> Result<Vec<f32>, LinkError> {
         let mut out = vec![0.0_f32];
-        for end in (RECEIVER_EVERY..ground.len()).step_by(RECEIVER_EVERY) {
+        for end in (every..ground.len()).step_by(every) {
             let loss = crate::link::loss(&ground[..=end], step_m, &ask.site, &receiver, &ask.radio)
                 .map_err(LinkError::Model)?;
             out.push((sent - loss.loss_db) as f32);
@@ -192,6 +247,7 @@ fn draw(site: Point, radius: f64, apart_m: f64, margins: &[Vec<f32>]) -> Worked 
         }
     }
     Worked {
+        radius_m: radius,
         edges: [south, west, north, east],
         png: png_of(width, height, &pixels),
     }

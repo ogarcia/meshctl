@@ -10,8 +10,8 @@ use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use meshctl_api::link::{
-    COVERAGE_MOST_M, Coverage, CoverageAsk, CoverageChange, LinkAsk, LinkEnd, LinkProfile,
-    LinkRadio,
+    COVERAGE_LEAST_M, COVERAGE_MOST_M, Coverage, CoverageAsk, CoverageChange, LinkAsk, LinkEnd,
+    LinkProfile, LinkRadio,
 };
 use meshctl_api::{Error, ErrorCode};
 use utoipa_axum::router::OpenApiRouter;
@@ -121,6 +121,8 @@ async fn coverages(State(state): State<AppState>) -> Response {
 /// loss to a receiving antenna every 60 m of each, and the margin over what
 /// the radio hears drawn in an image, kept and shown. Colours: amber below
 /// 10 dB, green from 10 dB, deeper green from 20 dB, nothing below 0 dB.
+/// Without `radius_m`, as far as it is heard along 72 radials out to 50 km,
+/// a receiver every 500 m, and a tenth more; the coverage kept says it.
 /// The terrain's tiles are fetched the first time a place needs them, and
 /// a wide coverage takes a while.
 #[utoipa::path(
@@ -148,7 +150,9 @@ async fn work_out_coverage(
     if !(sound(&ask.site)
         && sound(&receiver)
         && sound_radio(&ask.radio)
-        && (500.0..=COVERAGE_MOST_M).contains(&ask.radius_m)
+        && ask
+            .radius_m
+            .is_none_or(|r| (COVERAGE_LEAST_M..=COVERAGE_MOST_M).contains(&r))
         && !ask.name.is_empty()
         && ask.name.chars().count() <= NAME_MOST)
     {
@@ -158,7 +162,11 @@ async fn work_out_coverage(
         return refused(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::NoTerrain);
     };
     let worked = match crate::coverage::work_out(terrain, &ask).await {
-        Ok(worked) => worked,
+        Ok(worked) => {
+            // Kept with how far it went, worked out or not.
+            ask.radius_m = Some(worked.radius_m);
+            worked
+        }
         Err(LinkError::Model(err)) => {
             tracing::debug!(%err, "coverage");
             return refused(StatusCode::BAD_REQUEST, ErrorCode::InvalidRadioLink);
