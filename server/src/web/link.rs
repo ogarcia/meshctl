@@ -116,12 +116,12 @@ async fn coverages(State(state): State<AppState>) -> Response {
 
 /// Work out a coverage
 ///
-/// Where a radio is likely heard around an antenna, up to 50 km: the ground
+/// Where a radio is likely heard around an antenna, up to 100 km: the ground
 /// read along radials out from it, the Irregular Terrain Model's median
 /// loss to a receiving antenna every 60 m of each, and the margin over what
 /// the radio hears drawn in an image, kept and shown. Colours: amber below
 /// 10 dB, green from 10 dB, deeper green from 20 dB, nothing below 0 dB.
-/// Without `radius_m`, as far as it is heard along 72 radials out to 50 km,
+/// Without `radius_m`, as far as it is heard along 72 radials out to 100 km,
 /// a receiver every 500 m, and a tenth more; the coverage kept says it.
 /// The terrain's tiles are fetched the first time a place needs them, and
 /// a wide coverage takes a while.

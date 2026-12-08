@@ -160,7 +160,7 @@ pub enum LinkMode {
 
 /// The nearest and the farthest a coverage is worked out to, in metres.
 pub const COVERAGE_LEAST_M: f64 = 500.0;
-pub const COVERAGE_MOST_M: f64 = 50_000.0;
+pub const COVERAGE_MOST_M: f64 = 100_000.0;
 
 /// What a radio's links and coverages are worked out with, each only where
 /// it was changed: else, its antennas as usual, and how it sends as its

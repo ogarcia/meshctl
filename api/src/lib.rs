@@ -160,7 +160,7 @@ pub enum ErrorCode {
     /// Not a radio link that can be worked out: an end nowhere on earth,
     /// the same place at both ends, an antenna lower than 0.5 m or higher
     /// than 3000 m, a radio outside 20 MHz to 20 GHz, or a coverage farther
-    /// around than 50 km or with no name.
+    /// around than 100 km or with no name.
     InvalidRadioLink,
     /// The heights of the ground could not be had: their tiles cannot be
     /// fetched, as with no connection to the internet.
