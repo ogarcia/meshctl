@@ -58,6 +58,7 @@ mod sortable;
 mod stepper;
 mod storage;
 mod sweep;
+mod targets;
 mod traces;
 mod waypoints;
 mod welcome;

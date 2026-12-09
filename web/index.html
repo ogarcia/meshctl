@@ -6066,9 +6066,123 @@
          All but the first faded while they are off. */
       .notifications { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 760px; margin: 0 auto; }
       .notifications .card { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+      /* Off, the look of notifications here goes dim; where, only if no
+         destination is told of messages either. */
       .notifications.off .notify-look,
-      .notifications.off .notify-where,
-      .notifications.off .notify-places { opacity: 0.5; }
+      .notifications.off:not(.reached) .notify-where:not(.targets-head),
+      .notifications.off:not(.reached) .notify-places { opacity: 0.5; }
+      /* Destinations: a row each, as a radio's, its service's face, name,
+         what it reaches and how it last failed, opened on a click; the
+         switch aside. */
+      .targets { display: flex; flex-direction: column; gap: 8px; }
+      .target-row .pick { gap: 12px; color: inherit; cursor: pointer; }
+      .target-row .reply-face { width: 44px; height: 44px; border-radius: 12px; flex: none; }
+      .target-row .reply-face svg { width: 24px; height: 24px; }
+      .target-row.hidden .reply-face { background: var(--mc-raised); color: var(--mc-muted); }
+      .target-row:hover { border-color: var(--mc-primary); }
+      .target-row .who > b,
+      .target-row .who > .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .target-row .who > .dim { font-size: 13px; }
+      .target-failed { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--mc-danger); font-size: 12px; }
+      .target-failed > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .target-failed .icon { display: flex; flex: none; }
+      .target-failed .icon svg { width: 14px; height: 14px; }
+      .target-add {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 44px;
+        border: 1px dashed var(--mc-border);
+        border-radius: 12px;
+        background: transparent;
+        color: var(--mc-muted);
+      }
+      .target-add:hover { border-color: var(--mc-primary); color: var(--mc-primary); }
+      .target-add .icon, .target-more .icon { display: flex; }
+      .target-add .icon svg { width: 18px; height: 18px; }
+      /* Its dialog: tabs, each the same room; the services as tiles, three
+         to a row, their face beside their name (over it where narrow), the
+         one picked as a radio picked. */
+      .target-editor .editor-body { flex-basis: 418px; height: 418px; }
+      /* On a phone, its texts in more lines: as tall as a custom one with
+         authentication, the tallest; less, scrolling, in a short window. */
+      @media (max-width: 600px) {
+        .target-editor .editor-body { flex-basis: 502px; height: 502px; }
+      }
+      .target-services { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+      .target-service {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 42px;
+        padding: 6px 4px;
+        border: 1px solid var(--mc-border);
+        border-radius: 12px;
+        background: var(--mc-surface-2);
+        color: var(--mc-text);
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      .target-service .icon { display: flex; color: var(--mc-muted); }
+      .target-service .icon svg { width: 20px; height: 20px; }
+      .target-service:hover { border-color: var(--mc-primary); }
+      .target-service.on { border-color: var(--mc-primary); background: var(--mc-soft); font-weight: 600; }
+      .target-service.on .icon { color: var(--mc-primary); }
+      /* Words on the left, their switch on the right, as in preferences;
+         what hangs on one, under it, set in by a line. */
+      .target-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .target-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+      .target-words .dim { font-size: 12px; }
+      .target-toggle > .switch { flex: none; }
+      .target-sub { margin-left: 2px; padding-left: 14px; border-left: 2px solid var(--mc-border); }
+      .target-sub.fields { gap: 12px; }
+      .target-auth { display: flex; flex-direction: column; gap: 8px; }
+      .target-url { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; }
+      /* The first of how it is reached: its label, and the way to try it,
+         on its line, aside. */
+      .target-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .target-label > .dim { font-size: 12px; }
+      .target-try { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 10px; font-size: 12px; }
+      .target-try .icon { display: flex; }
+      .target-try .icon svg { width: 14px; height: 14px; }
+      .target-editor .target-label + input,
+      .target-editor .target-label + .target-url { margin-top: -2px; }
+      .target-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+      .target-pair > button:not(.icon-button) { white-space: nowrap; }
+      .target-chat-pick { grid-template-columns: minmax(0, 1fr) auto; }
+      .target-pair.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .target-more {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border-style: dashed;
+        background: transparent;
+        color: var(--mc-muted);
+      }
+      .target-more:hover { border-color: var(--mc-primary); color: var(--mc-primary); }
+      .target-more .icon svg { width: 16px; height: 16px; }
+      .target-fields { display: flex; flex-direction: column; gap: 6px; }
+      .target-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 160px) auto; gap: 12px; align-items: center; }
+      .target-field.off > span { color: var(--mc-muted); }
+      .target-field input:disabled { opacity: 0.5; }
+      .target-chats { display: flex; flex-wrap: wrap; gap: 6px; }
+      .target-chats:empty { display: none; }
+      .target-chat { display: inline-flex; gap: 8px; align-items: baseline; }
+      /* How a try went, under the way to try it. */
+      .target-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+      .target-note .icon { display: flex; flex: none; margin-top: 1px; }
+      .target-note .icon svg { width: 16px; height: 16px; }
+      .target-note.ok { color: var(--mc-ok); }
+      .target-note.bad { color: var(--mc-danger); }
+      @container (max-width: 460px) {
+        .target-services { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .target-service { flex-direction: column; gap: 4px; min-height: 58px; font-size: 12px; }
+        .target-field { grid-template-columns: minmax(0, 1fr) minmax(0, 120px) auto; gap: 8px; }
+      }
+      .hint.bad { color: var(--mc-danger); }
       .notify-head { display: flex; align-items: center; gap: 14px; }
       .notify-what { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
       .notify-what h2, .notify-what h3 { margin: 0; font-size: 16px; }

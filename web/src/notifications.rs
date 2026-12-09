@@ -188,6 +188,19 @@ pub fn NotificationsView() -> impl IntoView {
 
     let (radios, channels) = radio_channels(live);
     let empty = radios.is_empty();
+    let named: Vec<(RadioId, String)> = radios
+        .iter()
+        .map(|(radio, name, _)| (*radio, name.clone()))
+        .collect();
+    // The destinations, and whether any is told of messages: the places
+    // count then, notifications here on or not.
+    let targets = RwSignal::new(None::<Vec<meshctl_api::targets::Target>>);
+    let reached = move || {
+        targets.with(|all| {
+            all.as_ref()
+                .is_some_and(|all| all.iter().any(|t| t.enabled && t.messages))
+        })
+    };
     let wheres = radios
         .into_iter()
         .map(|(radio, name, _)| view! { <RadioPlaces radio name settings channels /> })
@@ -197,6 +210,7 @@ pub fn NotificationsView() -> impl IntoView {
         <section
             class="notifications"
             class:off=move || !enabled()
+            class:reached=reached
             class:gone=move || settings.with(Option::is_none)
         >
             <div class="card notify-hero">
@@ -238,6 +252,7 @@ pub fn NotificationsView() -> impl IntoView {
                 {wheres}
                 {empty.then(|| view! { <p class="hint dim">{t!(i18n, notifications_no_radios)}</p> })}
             </div>
+            <crate::targets::Targets radios=named targets />
         </section>
     }
 }

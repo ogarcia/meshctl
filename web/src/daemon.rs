@@ -1806,3 +1806,79 @@ pub async fn remove_backup(radio: RadioId, name: &str) -> Result<(), Failure> {
     ))));
     answer(request.send().await).await.map(|_| ())
 }
+
+/// Where notifications go besides the apps and the panel.
+pub async fn targets() -> Result<Vec<meshctl_api::targets::Target>, Failure> {
+    get("/notifications/targets").await
+}
+
+/// Keeps a destination: new, without an id; changed, with its own.
+pub async fn save_target(
+    target: &meshctl_api::targets::Target,
+) -> Result<meshctl_api::targets::Target, Failure> {
+    let request = if target.id == 0 {
+        Request::post(&url("/notifications/targets"))
+    } else {
+        Request::put(&url(&format!("/notifications/targets/{}", target.id)))
+    };
+    let request = with_token(request)
+        .json(target)
+        .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+pub async fn delete_target(id: meshctl_api::targets::TargetId) -> Result<(), Failure> {
+    let request = with_token(Request::delete(&url(&format!(
+        "/notifications/targets/{id}"
+    ))));
+    answer(request.send().await).await.map(|_| ())
+}
+
+/// What a service, or the network, said when it would not: a destination
+/// tried, a Telegram bot asked for its chats.
+async fn said_no(response: Response) -> Result<String, Failure> {
+    response
+        .json::<meshctl_api::targets::Failed>()
+        .await
+        .map(|failed| failed.error)
+        .map_err(|_| Failure::Unreachable)
+}
+
+/// Tries a destination: whether it took it, or what it said if not.
+pub async fn test_target(
+    target: &meshctl_api::targets::Target,
+) -> Result<Result<(), String>, Failure> {
+    let response = with_token(Request::post(&url("/notifications/targets/test")))
+        .json(target)
+        .map_err(|_| Failure::Unreachable)?
+        .send()
+        .await
+        .map_err(|_| Failure::Unreachable)?;
+    if response.status() == 502 {
+        return Ok(Err(said_no(response).await?));
+    }
+    answer(Ok(response)).await.map(|_| Ok(()))
+}
+
+/// The chats a Telegram bot was written from lately: by its token, or a
+/// destination's, kept; or what Telegram said if not.
+pub async fn telegram_chats(
+    request: &meshctl_api::targets::TelegramChatsRequest,
+) -> Result<Result<Vec<meshctl_api::targets::TelegramChat>, String>, Failure> {
+    let response = with_token(Request::post(&url("/notifications/telegram-chats")))
+        .json(request)
+        .map_err(|_| Failure::Unreachable)?
+        .send()
+        .await
+        .map_err(|_| Failure::Unreachable)?;
+    if response.status() == 502 {
+        return Ok(Err(said_no(response).await?));
+    }
+    let response = answer(Ok(response)).await?;
+    response
+        .json()
+        .await
+        .map(Ok)
+        .map_err(|_| Failure::Unreachable)
+}

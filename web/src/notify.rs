@@ -97,6 +97,9 @@ struct Chat {
     waypoint: Option<u32>,
     #[serde(default)]
     full: bool,
+    /// The radio's link: it opens on the radio, on the map.
+    #[serde(default)]
+    link: bool,
 }
 
 fn open_chat(live: Live, chat: &str) {
@@ -108,6 +111,10 @@ fn open_chat(live: Live, chat: &str) {
     }
     if chat.full {
         crate::waypoints::open_full(live, chat.radio);
+        return;
+    }
+    if chat.link {
+        live.go(Page::Map);
         return;
     }
     match chat.waypoint {
@@ -199,7 +206,8 @@ pub fn show(live: Live, notification: Notification) {
     if let Some(channel) = &notification.channel {
         title.push_str(&format!(" · #{channel}"));
     }
-    if many_radios && !notification.contacts_full {
+    let about_radio = notification.contacts_full || notification.link.is_some();
+    if many_radios && !about_radio {
         title.push_str(&format!(" · {}", notification.radio_name));
     }
     let options = web_sys::NotificationOptions::new();
@@ -207,6 +215,14 @@ pub fn show(live: Live, notification: Notification) {
         use crate::i18n::td_string;
         let locale: crate::i18n::Locale = untrack(|| live.locale());
         td_string!(locale, notify_contacts_full).to_owned()
+    } else if let Some(link) = notification.link {
+        use crate::i18n::td_string;
+        let locale: crate::i18n::Locale = untrack(|| live.locale());
+        match link {
+            meshctl_api::LinkNotice::Lost => td_string!(locale, notify_link_lost),
+            meshctl_api::LinkNotice::Back => td_string!(locale, notify_link_back),
+        }
+        .to_owned()
     } else {
         notification.waypoint.as_ref().map_or_else(
             || {
@@ -224,6 +240,8 @@ pub fn show(live: Live, notification: Notification) {
     // waypoint's, and a full radio's, one of their own.
     options.set_tag(&if notification.contacts_full {
         format!("meshctl-{}-full", notification.radio)
+    } else if notification.link.is_some() {
+        format!("meshctl-{}-link", notification.radio)
     } else {
         notification.waypoint.as_ref().map_or_else(
             || {
@@ -245,6 +263,7 @@ pub fn show(live: Live, notification: Notification) {
         "peer": notification.peer,
         "waypoint": notification.waypoint.as_ref().map(|w| w.id),
         "full": notification.contacts_full,
+        "link": notification.link.is_some(),
     })
     .to_string();
     let closing = shown.clone();
