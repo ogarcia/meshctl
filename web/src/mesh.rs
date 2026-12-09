@@ -129,6 +129,22 @@ fn unknown(column: Column, node: &Node, local: Option<u32>) -> bool {
 /// its name alone, is coloured by its whole name instead, the same either way:
 /// not by its avatar's letters, which many share (call signs all begin alike).
 pub fn avatar_style(live: Live, num: u32, name: &str) -> String {
+    let [r, g, b] = avatar_rgb(live, num, name);
+    let bright = (f64::from(r) * 0.299 + f64::from(g) * 0.587 + f64::from(b) * 0.114) / 255.0 > 0.5;
+    format!(
+        "--node-bg: {}; --node-fg: {}",
+        avatar_color(live, num, name),
+        if bright { "#000000" } else { "#ffffff" }
+    )
+}
+
+/// The colour of a node's avatar, as [`avatar_style`] says, as `#rrggbb`.
+pub fn avatar_color(live: Live, num: u32, name: &str) -> String {
+    let [r, g, b] = avatar_rgb(live, num, name);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+fn avatar_rgb(live: Live, num: u32, name: &str) -> [u8; 3] {
     // A radio does not change its kind: nothing to follow.
     let seed = if untrack(|| is_meshtastic(live)) {
         num
@@ -139,11 +155,7 @@ pub fn avatar_style(live: Live, num: u32, name: &str) -> String {
         })
     };
     let [_, r, g, b] = seed.to_be_bytes();
-    let bright = (f64::from(r) * 0.299 + f64::from(g) * 0.587 + f64::from(b) * 0.114) / 255.0 > 0.5;
-    format!(
-        "--node-bg: #{r:02x}{g:02x}{b:02x}; --node-fg: {}",
-        if bright { "#000000" } else { "#ffffff" }
-    )
+    [r, g, b]
 }
 
 /// How a node is reached, in words: its own radio, directly, through so many

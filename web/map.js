@@ -223,6 +223,7 @@ window.meshctlMap = (() => {
       saveTimer = setTimeout(save, SAVE_AFTER);
     });
     fenceLayer = map.layer();
+    trackLayer = map.layer();
     waypointLayer = map.layer();
     markers = map.layer();
     spotLayer = map.layer();
@@ -288,6 +289,7 @@ window.meshctlMap = (() => {
       showPreview(null);
     });
     // What came while it was being opened, and what it had before, drawn.
+    drawTracks();
     drawMarkers();
     drawWaypoints();
     labelAll();
@@ -419,6 +421,7 @@ window.meshctlMap = (() => {
   // The nodes, waypoints and route away or back. Away, so are their popups
   // and the list of those overlapping: nothing left to click there.
   function aloneChanged() {
+    drawTracks();
     drawMarkers();
     drawWaypoints();
     drawRoute();
@@ -463,6 +466,80 @@ window.meshctlMap = (() => {
     }
   }
 
+  // The tracks drawn, as the Rust side gave them last: [{num, color,
+  // points: [{lat, lon, when}]}], each the oldest first, its colour the
+  // node's own.
+  let shownTracks = [];
+  let trackLayer = null;
+
+  function tracks(json) {
+    shownTracks = JSON.parse(json);
+    drawTracks();
+  }
+
+  // How opaque a stretch of a track is, from the oldest to the latest: the
+  // way it went reads from where it fades.
+  const trackOpacity = (i, n) => (n < 2 ? 1 : 0.3 + (0.7 * i) / (n - 1));
+
+  // Draws a node's track on a layer: a line in its colour over a band of
+  // the map's casing, fading back, a dot on each place but the latest, the
+  // node's pin being there, telling when on hovering.
+  // A node's colour as its name is written in, kept within a lightness that
+  // reads on the theme's maps, as rgb: what every engine draws with.
+  function nameColor(hex) {
+    const probe = element("span");
+    probe.style.color =
+      `oklch(from ${hex} clamp(var(--mc-name-l-min), l, var(--mc-name-l-max)) ` +
+      "min(c, var(--mc-avatar-c-max)) h)";
+    document.body.append(probe);
+    const said = getComputedStyle(probe).color;
+    probe.remove();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const paint = canvas.getContext("2d", { willReadFrequently: true });
+    paint.fillStyle = hex;
+    paint.fillStyle = said;
+    paint.fillRect(0, 0, 1, 1);
+    const [r, g, b] = paint.getImageData(0, 0, 1, 1).data;
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  function drawTrack(layer, given, dots) {
+    const track = { ...given, color: nameColor(given.color) };
+    const casing = color("--mc-route-casing");
+    const points = track.points;
+    const n = points.length;
+    for (let i = 1; i < n; i++) {
+      const stretch = [
+        [points[i - 1].lat, points[i - 1].lon],
+        [points[i].lat, points[i].lon],
+      ];
+      const opacity = trackOpacity(i, n);
+      layer.line(stretch, { color: casing, weight: 6, opacity: 0.6 * opacity });
+      layer.line(stretch, { color: track.color, weight: 3, opacity });
+    }
+    if (!dots) return;
+    points.slice(0, -1).forEach((point, i) => {
+      const dot = element("span", "mc-track-dot");
+      dot.style.setProperty("--track", track.color);
+      dot.style.opacity = String(trackOpacity(i, n));
+      layer.marker(point.lat, point.lon, {
+        html: dot.outerHTML,
+        size: [10, 10],
+        anchor: [5, 5],
+        tooltip: point.when,
+        z: -100,
+      });
+    });
+  }
+
+  function drawTracks() {
+    if (!trackLayer) return;
+    trackLayer.clear();
+    if (linkAlone()) return;
+    for (const track of shownTracks) drawTrack(trackLayer, track, true);
+  }
+
   function close() {
     opening++;
     opened = null;
@@ -474,6 +551,7 @@ window.meshctlMap = (() => {
     corner = null;
     spotLayer = null;
     markers = null;
+    trackLayer = null;
     waypointLayer = null;
     fenceLayer = null;
     waypointPopup = null;
@@ -1480,9 +1558,16 @@ window.meshctlMap = (() => {
     requestAnimationFrame(() => {
       small.resize();
       small.drawn.clear();
+      const track = at.track && at.track.points.length > 1 ? at.track : null;
       // Placed before the circle is drawn: a circle on a map not yet placed
       // has nothing to be placed by.
-      if (at.radius) {
+      if (track) {
+        small.fit(
+          track.points.map((p) => [p.lat, p.lon]),
+          { padding: 16, maxZoom: 16, animate: false },
+        );
+        drawTrack(small.drawn, track, false);
+      } else if (at.radius) {
         small.fit(circleBounds(at.lat, at.lon, at.radius), {
           padding: 12,
           maxZoom: 16,
@@ -1668,7 +1753,7 @@ window.meshctlMap = (() => {
   }
 
   return {
-    open, close, nodes, waypoints, focusWaypoint, bounds, focus, route, stay, reset, resize, view, mini, miniRoute,
+    open, close, nodes, tracks, waypoints, focusWaypoint, bounds, focus, route, stay, reset, resize, view, mini, miniRoute,
     miniClose, picker, pickerAt, pickerClose, spot, vectorWorks, link, clicks, coverages, area,
     vectorFailed: () => vectorFailed,
   };

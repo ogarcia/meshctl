@@ -505,7 +505,7 @@ window.meshctlMapLibre = (() => {
         holder.innerHTML = o.html;
         holder.style.width = `${o.size[0]}px`;
         holder.style.height = `${o.size[1]}px`;
-        if (o.z) holder.style.zIndex = String(1000 + o.z);
+        if (o.z > 0) holder.style.zIndex = String(1000 + o.z);
         if (o.interactive === false && !o.draggable) holder.style.pointerEvents = "none";
         const marker = new ml.Marker({
           element: holder,
@@ -515,6 +515,12 @@ window.meshctlMapLibre = (() => {
         })
           .setLngLat(lngLat(lat, lon))
           .addTo(map);
+        // Under every other marker, as Leaflet puts it: first after the map
+        // itself, the markers drawn in the order they stand in the page.
+        if (o.z < 0) {
+          const canvas = map.getCanvas();
+          if (canvas.parentElement === holder.parentElement) canvas.after(holder);
+        }
         // What hovering it says, over it.
         let tip = null;
         if (o.tooltip) {

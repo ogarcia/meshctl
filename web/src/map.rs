@@ -20,6 +20,7 @@ use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
 const CLOSE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/x.svg");
+const ROUTE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/route.svg");
 
 #[wasm_bindgen]
 extern "C" {
@@ -39,6 +40,8 @@ extern "C" {
     fn map_close();
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = nodes)]
     fn map_nodes(json: &str);
+    #[wasm_bindgen(js_namespace = meshctlMap, js_name = tracks)]
+    fn map_tracks(json: &str);
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = focus)]
     fn map_focus(num: u32);
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = spot)]
@@ -173,6 +176,9 @@ struct Spot {
     pin: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
+    /// A node's track, when the map draws it: the small map takes it in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    track: Option<crate::tracks::Drawing>,
 }
 
 /// A node where it says it is, small, on its page: with the circle of how
@@ -182,6 +188,40 @@ struct Spot {
 pub fn MiniMap(num: u32) -> impl IntoView {
     let i18n = use_i18n();
     let live = expect_context::<Live>();
+    // Its track, read as its page opens and again as it is heard: drawn
+    // while the map draws it, and, when it moved, the button to.
+    let track = RwSignal::new(None::<crate::tracks::Drawing>);
+    let shown = Memo::new(move |_| crate::tracks::shown(live, num));
+    let wanted = Memo::new(move |_| {
+        let radio = live.selected.get()?;
+        let window = crate::tracks::window(live);
+        let (heard, name) = live.nodes.with(|nodes| {
+            let node = nodes.get(&num)?;
+            Some((
+                node.last_heard,
+                node.long_name.clone().unwrap_or_else(|| node.id.clone()),
+            ))
+        })?;
+        Some((radio, window, heard, name))
+    });
+    Effect::new(move |_| {
+        let Some((radio, window, _, name)) = wanted.get() else {
+            track.set(None);
+            return;
+        };
+        let color = crate::mesh::avatar_color(live, num, &name);
+        spawn_local(async move {
+            let read = crate::tracks::read(radio, num, window, color).await;
+            // Still wanted as it was asked for.
+            if wanted
+                .try_get_untracked()
+                .flatten()
+                .is_some_and(|w| w.0 == radio)
+            {
+                track.try_set(read);
+            }
+        });
+    });
     let spot = Memo::new(move |_| {
         let local = live
             .status
@@ -195,6 +235,7 @@ pub fn MiniMap(num: u32) -> impl IntoView {
                 radius: at.radius,
                 pin: crate::mesh::pin(node, local == Some(num)),
                 icon: None,
+                track: shown.get().then(|| track.get()).flatten(),
             })
         })
     });
@@ -217,7 +258,33 @@ pub fn MiniMap(num: u32) -> impl IntoView {
         }
     });
     let label = move || t_string!(i18n, node_on_map);
+    // Offered when it moved, or drawn already, to stop it.
+    let offered =
+        move || shown.get() || track.with(|t| t.as_ref().is_some_and(|t| t.points.len() > 1));
+    let track_label = move || {
+        if shown.get() {
+            t_string!(i18n, map_track_hide)
+        } else {
+            t_string!(i18n, map_track_show)
+        }
+    };
     view! {
+        <div class="mini-map-box">
+        <Show when=offered>
+            <button
+                type="button"
+                class="icon-button mini-map-track"
+                class:on=move || shown.get()
+                aria-pressed=move || shown.get().to_string()
+                title=track_label
+                aria-label=track_label
+                inner_html=ROUTE
+                on:click=move |ev| {
+                    ev.stop_propagation();
+                    crate::tracks::flip(live, num);
+                }
+            ></button>
+        </Show>
         <div
             class="mini-map"
             node_ref=element
@@ -242,6 +309,7 @@ pub fn MiniMap(num: u32) -> impl IntoView {
                 }
             }
         ></div>
+        </div>
     }
 }
 
@@ -272,6 +340,7 @@ pub fn PlaceMap(
             radius,
             pin,
             icon: icon.clone(),
+            track: None,
         };
         if let Ok(json) = serde_json::to_string(&spot) {
             map_mini(&div, &json);
@@ -1008,6 +1077,50 @@ pub fn MapView() -> impl IntoView {
             map_nodes(&json);
         }
     });
+
+    // The tracks asked for, read again as their nodes are heard, or the
+    // while they go over changes: each the node's own colour.
+    let wanted = Memo::new(move |_| {
+        let radio = live.selected_radio()?;
+        let window = crate::tracks::window(live);
+        let nodes: Vec<(u32, Option<u32>, String)> = live.nodes.with(|nodes| {
+            radio
+                .map_tracks
+                .iter()
+                .filter_map(|&num| {
+                    let node = nodes.get(&num)?;
+                    let name = node.long_name.clone().unwrap_or_else(|| node.id.clone());
+                    Some((num, node.last_heard, name))
+                })
+                .collect()
+        });
+        Some((radio.id, window, nodes))
+    });
+    // Which reading is the latest: one that comes after it gives way.
+    let reading = StoredValue::new(0_u32);
+    Effect::new(move |_| {
+        let wanted = wanted.get();
+        reading.update_value(|r| *r += 1);
+        let mine = reading.get_value();
+        spawn_local(async move {
+            let mut drawn = Vec::new();
+            if let Some((radio, window, nodes)) = wanted {
+                for (num, _, name) in nodes {
+                    let color = crate::mesh::avatar_color(live, num, &name);
+                    if let Some(track) = crate::tracks::read(radio, num, window, color).await {
+                        drawn.push(track);
+                    }
+                }
+            }
+            if reading.try_get_value() != Some(mine) {
+                return;
+            }
+            if let Ok(json) = serde_json::to_string(&drawn) {
+                map_tracks(&json);
+            }
+        });
+    });
+    on_cleanup(|| map_tracks("[]"));
 
     // The waypoints, drawn again as they, the time, the radio's link or the
     // language change; none while its map leaves them out.

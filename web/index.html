@@ -3379,6 +3379,23 @@
         z-index: 0;
       }
       .mini-map:hover { border-color: var(--mc-primary); }
+      /* Over its corner, for a node that moved: its track, to show or hide.
+         Over the map, it moves nothing as it comes. */
+      .mini-map-box { position: relative; }
+      .mini-map-track {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        z-index: 1;
+        width: 30px;
+        height: 30px;
+        border: 1px solid var(--mc-border);
+        border-radius: 8px;
+        background: var(--mc-surface);
+        box-shadow: var(--mc-shadow);
+      }
+      .mini-map-track:hover { border-color: var(--mc-primary); }
+      .mini-map-track.on { color: var(--mc-primary); border-color: var(--mc-primary); background: var(--mc-soft); }
       .mini-map.leaflet-container, .mini-map .leaflet-interactive { cursor: pointer; }
       .mini-map .leaflet-control-attribution { font-size: 10px; }
       .map-empty {
@@ -3750,6 +3767,16 @@
       .mc-card-buttons button.unheeded .mc-icon { width: 15px; height: 15px; color: var(--mc-muted); }
       .mc-card-route { min-height: 34px; }
       .mc-card-route[aria-pressed="true"] { border-color: var(--mc-primary); background: var(--mc-soft); }
+      /* A place on a node's track, in its colour, ringed to read on any map. */
+      .mc-track-dot {
+        display: block;
+        width: 10px;
+        height: 10px;
+        box-sizing: border-box;
+        border-radius: 50%;
+        background: var(--track);
+        border: 2px solid var(--mc-route-casing);
+      }
       .map-route-notice {
         position: absolute;
         top: 12px;

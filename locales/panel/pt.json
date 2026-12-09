@@ -493,6 +493,8 @@
   "map_route_trace": "Traçar rota",
   "map_route_tracing": "A traçar…",
   "map_route_retrace": "Traçar de novo",
+  "map_track_show": "Mostrar percurso",
+  "map_track_hide": "Ocultar percurso",
   "map_route_to": "Rota para {{ name }}, há {{ ago }}",
   "map_route_tracing_to": "A traçar a rota para {{ name }}…",
   "map_route_none": "{{ name }} não respondeu ao traceroute",

@@ -1364,6 +1364,28 @@ pub async fn set_map_waypoints(radio: RadioId, shown: bool) -> Result<(), Failur
     answer(request.send().await).await.map(|_| ())
 }
 
+/// Where a node was heard to be over the latest `window` seconds.
+pub async fn node_track(
+    radio: RadioId,
+    node: u32,
+    window: i64,
+) -> Result<meshctl_api::NodeTrack, Failure> {
+    get(&format!(
+        "/radios/{radio}/nodes/{node}/track?window={window}"
+    ))
+    .await
+}
+
+/// Keeps whether a radio's map draws a node's track.
+pub async fn set_map_track(radio: RadioId, node: u32, shown: bool) -> Result<(), Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/nodes/{node}/track"
+    ))))
+    .json(&meshctl_api::MapTrack { shown })
+    .map_err(|_| Failure::Unreachable)?;
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// A radio's waypoints, those not gone.
 pub async fn waypoints(radio: RadioId) -> Result<Vec<meshctl_api::waypoints::Waypoint>, Failure> {
     get(&format!("/radios/{radio}/waypoints")).await

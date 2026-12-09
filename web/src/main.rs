@@ -60,6 +60,7 @@ mod storage;
 mod sweep;
 mod targets;
 mod traces;
+mod tracks;
 mod waypoints;
 mod welcome;
 
