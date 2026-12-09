@@ -33,40 +33,82 @@ const UART: Uuid = uuid!("6e400001-b5a3-f393-e0a9-e50e24dcca9e");
 const UART_RX: Uuid = uuid!("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
 const UART_TX: Uuid = uuid!("6e400003-b5a3-f393-e0a9-e50e24dcca9e");
 
-/// How long radios nearby are looked for.
+/// How long radios nearby are looked for: BlueZ hears a radio advertising
+/// within a second or two; Windows, as it always had it.
+#[cfg(not(target_os = "windows"))]
+const LOOKING: Duration = Duration::from_secs(4);
+#[cfg(target_os = "windows")]
 const LOOKING: Duration = Duration::from_secs(8);
+/// How often, looking for one radio, whether it was heard is asked.
+const EVERY: Duration = Duration::from_millis(250);
 /// How long a radio has to answer a connection, and to say what it has.
 const CONNECTING: Duration = Duration::from_secs(20);
 
 /// Reaches radios by Bluetooth for the daemon.
 pub struct Desktop;
 
-/// The first Bluetooth adapter, on: or why not.
-async fn adapter() -> io::Result<Adapter> {
+/// Every Bluetooth adapter that is on, as BlueZ lists them: a board's own
+/// and a dongle may both be there, and only one of them hear the radio.
+async fn adapters() -> io::Result<Vec<Adapter>> {
     let manager = Manager::new().await.map_err(io::Error::other)?;
-    let adapter = manager
-        .adapters()
-        .await
-        .map_err(io::Error::other)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no Bluetooth adapter"))?;
-    if adapter.adapter_state().await.ok() == Some(CentralState::PoweredOff) {
+    let all = manager.adapters().await.map_err(io::Error::other)?;
+    if all.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "no Bluetooth adapter",
+        ));
+    }
+    let mut on = Vec::new();
+    for adapter in all {
+        let info = adapter.adapter_info().await.unwrap_or_default();
+        let state = adapter.adapter_state().await.ok();
+        tracing::info!(adapter = %info, ?state, "Bluetooth adapter");
+        if state != Some(CentralState::PoweredOff) {
+            on.push(adapter);
+        }
+    }
+    if on.is_empty() {
         return Err(io::Error::other("Bluetooth is off"));
     }
-    Ok(adapter)
+    Ok(on)
 }
 
-/// Looks for what is nearby for a while. BlueZ goes between Bluetooth
-/// Classic and LE as it does, which radios speak, hence longer than
-/// Android's LE alone.
-async fn scan(adapter: &Adapter) -> io::Result<()> {
-    adapter
-        .start_scan(ScanFilter::default())
-        .await
-        .map_err(io::Error::other)?;
-    tokio::time::sleep(LOOKING).await;
-    let _ = adapter.stop_scan().await;
+/// Looks for what is nearby for a while, with every adapter at once; for
+/// a radio, only until one of them hears it.
+async fn scan(adapters: &[Adapter], wanted: Option<&str>) -> io::Result<()> {
+    let mut scanning: Vec<Adapter> = Vec::new();
+    let mut failed = None;
+    for adapter in adapters {
+        match adapter.start_scan(ScanFilter::default()).await {
+            Ok(()) => scanning.push(adapter.clone()),
+            Err(error) => {
+                let info = adapter.adapter_info().await.unwrap_or_default();
+                tracing::warn!(adapter = %info, %error, "cannot look for radios with it");
+                failed = Some(error);
+            }
+        }
+    }
+    if scanning.is_empty() {
+        return Err(io::Error::other(failed.map_or_else(
+            || "no adapter to look with".to_owned(),
+            |e| e.to_string(),
+        )));
+    }
+    let until = tokio::time::Instant::now() + LOOKING;
+    while tokio::time::Instant::now() < until {
+        tokio::time::sleep(EVERY).await;
+        if let Some(wanted) = wanted
+            && heard(&scanning, wanted)
+                .await
+                .iter()
+                .any(|(_, _, rssi)| rssi.is_some())
+        {
+            break;
+        }
+    }
+    for adapter in &scanning {
+        let _ = adapter.stop_scan().await;
+    }
     Ok(())
 }
 
@@ -86,66 +128,153 @@ fn framing_of(services: &[Uuid], name: Option<&str>) -> Option<Framing> {
     }
 }
 
-/// The radios heard nearby in a few seconds, the best heard first.
+/// The radios heard nearby in a few seconds, by any adapter, the best
+/// heard first; one heard by two, as the better heard.
 async fn look() -> Vec<Nearby> {
-    let adapter = match adapter().await {
-        Ok(adapter) => adapter,
+    let adapters = match adapters().await {
+        Ok(adapters) => adapters,
         Err(error) => {
             tracing::warn!(%error, "no Bluetooth to look for radios with");
             return Vec::new();
         }
     };
-    if let Err(error) = scan(&adapter).await {
+    if let Err(error) = scan(&adapters, None).await {
         tracing::warn!(%error, "cannot look for radios by Bluetooth");
         return Vec::new();
     }
-    let mut heard = Vec::new();
-    for peripheral in adapter.peripherals().await.unwrap_or_default() {
-        let Ok(Some(properties)) = peripheral.properties().await else {
-            continue;
-        };
-        let name = properties
-            .local_name
-            .clone()
-            .or(properties.advertisement_name.clone())
-            .filter(|n| !n.is_empty());
-        // Each heard, radio or not, to tell why one is not listed.
-        tracing::debug!(
-            address = %properties.address,
-            name = name.as_deref().unwrap_or(""),
-            rssi = ?properties.rssi,
-            services = ?properties.services,
-            "heard by Bluetooth"
-        );
-        let Some(framing) = framing_of(&properties.services, name.as_deref()) else {
-            continue;
-        };
-        heard.push(Nearby {
-            address: properties.address.to_string().to_uppercase(),
-            name,
-            rssi: properties.rssi,
-            framing: Some(framing),
-        });
+    let mut heard: Vec<Nearby> = Vec::new();
+    for adapter in &adapters {
+        let info = adapter.adapter_info().await.unwrap_or_default();
+        for peripheral in adapter.peripherals().await.unwrap_or_default() {
+            let Ok(Some(properties)) = peripheral.properties().await else {
+                continue;
+            };
+            let name = properties
+                .local_name
+                .clone()
+                .or(properties.advertisement_name.clone())
+                .filter(|n| !n.is_empty());
+            // Each heard, radio or not, and by which adapter, to tell why
+            // one is not listed.
+            tracing::debug!(
+                adapter = %info,
+                address = %properties.address,
+                name = name.as_deref().unwrap_or(""),
+                rssi = ?properties.rssi,
+                services = ?properties.services,
+                "heard by Bluetooth"
+            );
+            let Some(framing) = framing_of(&properties.services, name.as_deref()) else {
+                continue;
+            };
+            let address = properties.address.to_string().to_uppercase();
+            let found = Nearby {
+                address,
+                name,
+                rssi: properties.rssi,
+                framing: Some(framing),
+            };
+            match heard.iter_mut().find(|n| n.address == found.address) {
+                Some(known) if known.rssi.unwrap_or(i16::MIN) < found.rssi.unwrap_or(i16::MIN) => {
+                    *known = found;
+                }
+                Some(_) => {}
+                None => heard.push(found),
+            }
+        }
     }
     heard.sort_by_key(|n| std::cmp::Reverse(n.rssi.unwrap_or(i16::MIN)));
     heard
 }
 
-/// A radio by its address: known to the system, as one paired is, or
-/// else heard as it is looked for.
-async fn find(adapter: &Adapter, address: &str) -> io::Result<Peripheral> {
-    let wanted = address.to_uppercase();
-    let matching = |peripherals: Vec<Peripheral>| {
-        peripherals
+/// The adapters that have a radio, by its address, each with it and how
+/// well it hears it now: those that hear it first, the best first; then
+/// those that only know it, as one paired is, from before.
+async fn heard(adapters: &[Adapter], wanted: &str) -> Vec<(Adapter, Peripheral, Option<i16>)> {
+    let mut found = Vec::new();
+    for adapter in adapters {
+        let peripheral = adapter
+            .peripherals()
+            .await
+            .unwrap_or_default()
             .into_iter()
-            .find(|p| p.address().to_string().to_uppercase() == wanted)
-    };
-    if let Some(found) = matching(adapter.peripherals().await.unwrap_or_default()) {
-        return Ok(found);
+            .find(|p| p.address().to_string().eq_ignore_ascii_case(wanted));
+        if let Some(peripheral) = peripheral {
+            let rssi = peripheral
+                .properties()
+                .await
+                .ok()
+                .flatten()
+                .and_then(|p| p.rssi);
+            found.push((adapter.clone(), peripheral, rssi));
+        }
     }
-    scan(adapter).await?;
-    matching(adapter.peripherals().await.unwrap_or_default())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the radio is not in reach"))
+    found.sort_by_key(|(_, _, rssi)| std::cmp::Reverse(rssi.map_or(i32::MIN, i32::from)));
+    found
+}
+
+/// A radio by its address, and the adapters to reach it by, in turn:
+/// looked for first unless one hears it already.
+async fn find(address: &str) -> io::Result<Vec<(Adapter, Peripheral, Option<i16>)>> {
+    let adapters = adapters().await?;
+    let mut found = heard(&adapters, address).await;
+    // Windows, with its one adapter, goes for one it knows straight away,
+    // as it always did; BlueZ may know it by an adapter that cannot hear
+    // it, so it looks unless one hears it now.
+    let looked_for = if cfg!(target_os = "windows") {
+        found.is_empty()
+    } else {
+        !found.iter().any(|(_, _, rssi)| rssi.is_some())
+    };
+    if looked_for {
+        scan(&adapters, Some(address)).await?;
+        found = heard(&adapters, address).await;
+    }
+    if found.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "the radio is not in reach",
+        ));
+    }
+    Ok(found)
+}
+
+/// Connects to a radio by the first adapter it answers: what it has
+/// found, and which adapter.
+async fn connect(address: &str) -> io::Result<(Adapter, Peripheral)> {
+    let candidates = find(address).await?;
+    let count = candidates.len();
+    let mut last = None;
+    for (at, (adapter, peripheral, rssi)) in candidates.into_iter().enumerate() {
+        let info = adapter.adapter_info().await.unwrap_or_default();
+        tracing::info!(adapter = %info, address, ?rssi, "connecting by Bluetooth");
+        let connected = tokio::time::timeout(CONNECTING, async {
+            peripheral.connect().await?;
+            peripheral.discover_services().await
+        })
+        .await;
+        let error = match connected {
+            Ok(Ok(())) => return Ok((adapter, peripheral)),
+            Ok(Err(error)) => {
+                tracing::warn!(adapter = %info, %error, "the radio did not connect by it");
+                io::Error::other(error)
+            }
+            Err(_) => {
+                tracing::warn!(adapter = %info, "the radio did not answer by it");
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "the radio by Bluetooth did not answer",
+                )
+            }
+        };
+        // Let go of before another adapter tries; with none left, as it
+        // always was.
+        if at + 1 < count {
+            let _ = peripheral.disconnect().await;
+        }
+        last = Some(error);
+    }
+    Err(last.unwrap_or_else(|| io::Error::other("the radio is not in reach")))
 }
 
 /// One of a radio's characteristics, by its UUID.
@@ -205,21 +334,8 @@ async fn keep(_address: &str) -> Option<Kept> {
 /// Connects to a radio and passes its payloads both ways, until either
 /// side goes.
 async fn open(address: String, framing: Framing) -> io::Result<Pipe> {
-    let adapter = adapter().await?;
-    let peripheral = find(&adapter, &address).await?;
     let kept = keep(&address).await;
-    tokio::time::timeout(CONNECTING, async {
-        peripheral.connect().await?;
-        peripheral.discover_services().await
-    })
-    .await
-    .map_err(|_| {
-        io::Error::new(
-            io::ErrorKind::TimedOut,
-            "the radio by Bluetooth did not answer",
-        )
-    })?
-    .map_err(io::Error::other)?;
+    let (adapter, peripheral) = connect(&address).await?;
 
     let (to_radio, mut outgoing) = mpsc::unbounded_channel::<Vec<u8>>();
     let (incoming, from_radio) = mpsc::unbounded_channel::<Vec<u8>>();
