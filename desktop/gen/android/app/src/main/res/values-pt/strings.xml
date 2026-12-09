@@ -10,4 +10,6 @@
     <string name="file_saved">Guardado</string>
     <string name="file_not_saved">Não foi possível guardar aí</string>
     <string name="contacts_full">A sua lista de contactos está cheia: os nós novos que ouve não são guardados.</string>
+    <string name="link_lost">O meshctl perdeu a ligação ao rádio há algum tempo e ainda não a recuperou.</string>
+    <string name="link_back">O rádio voltou a estar ligado.</string>
 </resources>

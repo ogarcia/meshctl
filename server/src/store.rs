@@ -39,6 +39,7 @@ pub use radio_log::KeptLog;
 mod notifications;
 mod requests;
 mod retention;
+mod targets;
 mod waypoints;
 pub use waypoints::{Taken as WaypointTaken, WaypointSource};
 

@@ -1792,6 +1792,11 @@ impl Radios {
         meshctl_api::meshcore_text_bytes(name.as_deref())
     }
 
+    /// Whether a radio is meant to be connected: there, and on.
+    pub fn enabled(&self, id: RadioId) -> bool {
+        self.lock().get(&id).is_some_and(|running| running.enabled)
+    }
+
     /// How a radio's link is doing; [`LinkState::Disabled`] for one that is
     /// not meant to be connected, or not running at all.
     pub fn link(&self, id: RadioId) -> LinkState {

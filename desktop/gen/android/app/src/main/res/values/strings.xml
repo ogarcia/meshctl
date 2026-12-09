@@ -12,4 +12,6 @@
     <string name="file_saved">Saved</string>
     <string name="file_not_saved">It could not be saved there</string>
     <string name="contacts_full">Its list of contacts is full: the new nodes it hears are not kept.</string>
+    <string name="link_lost">meshctl lost its link to the radio a while ago and has not got it back yet.</string>
+    <string name="link_back">The radio is connected again.</string>
 </resources>

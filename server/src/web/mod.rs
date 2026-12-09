@@ -33,6 +33,7 @@ mod requests;
 mod secrets;
 mod settings;
 mod storage;
+mod targets;
 mod waypoints;
 
 pub use auth::Auth;
@@ -222,6 +223,7 @@ pub fn router(state: AppState) -> Router {
         .merge(packets::router())
         .merge(requests::router())
         .merge(waypoints::router())
+        .merge(targets::router())
         .layer(axum::middleware::from_fn_with_state(
             state.auth.clone(),
             auth::check,

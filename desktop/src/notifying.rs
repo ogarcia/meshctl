@@ -6,20 +6,8 @@
 //! who wrote and where, and what it says; picked, the window shows on its
 //! conversation.
 
-use meshctl_api::{Language, Notification, Peer, RadioId, WaypointEvent};
+use meshctl_api::{Language, Notification, Peer, RadioId};
 use tauri::{AppHandle, Manager};
-
-/// A notification's words, by their key in the panel's translations, in a
-/// language: the interface's if one was chosen, the system's if not;
-/// English's where it has none, as the panel falls back.
-fn said(key: &str, language: Option<Language>, name: Option<&str>) -> String {
-    let language = language.unwrap_or_else(crate::system_language);
-    let text = meshctl_locales::panel().said(language, key).unwrap_or(key);
-    match name {
-        Some(name) => meshctl_locales::fill(text, &[("name", name)]),
-        None => text.to_owned(),
-    }
-}
 
 /// A conversation's notification's id: its radio, and its channel or node.
 pub fn id(radio: RadioId, peer: Peer) -> String {
@@ -34,6 +22,9 @@ pub fn id(radio: RadioId, peer: Peer) -> String {
 pub fn notice_id(notification: &Notification) -> String {
     if notification.contacts_full {
         return format!("meshctl-{}-full", notification.radio);
+    }
+    if notification.link.is_some() {
+        return format!("meshctl-{}-link", notification.radio);
     }
     match &notification.waypoint {
         Some(waypoint) => format!("meshctl-{}-w{}", notification.radio, waypoint.id),
@@ -50,45 +41,23 @@ pub fn chat(notification: &Notification) -> String {
         "peer": notification.peer,
         "waypoint": notification.waypoint.as_ref().map(|w| w.id),
         "full": notification.contacts_full,
+        "link": notification.link.is_some(),
     })
     .to_string()
 }
 
-/// Who wrote, where, and through which radio; a full radio, its name.
+/// Who wrote, where, and through which radio; of the radio, its name.
 pub fn title(notification: &Notification) -> String {
-    if notification.contacts_full {
-        return notification.radio_name.clone();
-    }
-    let mut title = notification.sender.clone();
-    if let Some(channel) = &notification.channel {
-        title.push_str(&format!(" · #{channel}"));
-    }
-    title.push_str(&format!(" · {}", notification.radio_name));
-    title
+    meshctld::notice_words::title(notification)
 }
 
-/// What it says, or, not to be shown, that there is a message; of a
-/// waypoint, what happened to it, named if it may be: in the interface's
-/// language, as the panel's translations say it.
+/// What it says, in the interface's language if one was chosen, the
+/// system's if not.
 pub fn body(notification: &Notification, language: Option<Language>) -> String {
-    if notification.contacts_full {
-        return said("notify_contacts_full", language, None);
-    }
-    if let Some(waypoint) = &notification.waypoint {
-        let (key, named) = match waypoint.event {
-            WaypointEvent::Shared => ("notify_waypoint_shared", "notify_waypoint_shared_named"),
-            WaypointEvent::Entered => ("notify_waypoint_entered", "notify_waypoint_entered_named"),
-            WaypointEvent::Left => ("notify_waypoint_left", "notify_waypoint_left_named"),
-        };
-        return match &notification.text {
-            Some(name) => said(named, language, Some(name)),
-            None => said(key, language, None),
-        };
-    }
-    notification
-        .text
-        .clone()
-        .unwrap_or_else(|| said("notify_new_message", language, None))
+    meshctld::notice_words::body(
+        notification,
+        language.unwrap_or_else(crate::system_language),
+    )
 }
 
 /// Shows the window, and tells its panel to open a conversation.
@@ -101,45 +70,4 @@ pub fn open(app: &AppHandle, chat: &str) {
     let _ = window.eval(format!(
         "window.dispatchEvent(new CustomEvent('meshctl-chat', {{ detail: {detail} }}))"
     ));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn notification() -> Notification {
-        Notification {
-            radio: 1,
-            peer: Peer::Channel { channel: 0 },
-            message: 0,
-            sender: "Ana".into(),
-            radio_name: "Casa".into(),
-            channel: None,
-            text: None,
-            waypoint: None,
-            contacts_full: false,
-        }
-    }
-
-    #[test]
-    fn a_notification_is_said_in_the_interfaces_words() {
-        assert_eq!(body(&notification(), Some(Language::En)), "New message");
-        assert_eq!(body(&notification(), Some(Language::Es)), "Mensaje nuevo");
-        let entered = Notification {
-            text: Some("🏠 Home".into()),
-            waypoint: Some(meshctl_api::WaypointNotice {
-                id: 1,
-                event: WaypointEvent::Entered,
-            }),
-            ..notification()
-        };
-        assert_eq!(body(&entered, Some(Language::Es)), "Entró en 🏠 Home");
-        assert_eq!(body(&notification(), Some(Language::Gl)), "Mensaxe nova");
-        assert_eq!(body(&notification(), Some(Language::Pt)), "Mensagem nova");
-        let full = Notification {
-            contacts_full: true,
-            ..notification()
-        };
-        assert!(body(&full, Some(Language::En)).starts_with("Its list of contacts is full"));
-    }
 }

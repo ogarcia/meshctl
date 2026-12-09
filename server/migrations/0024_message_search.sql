@@ -26,3 +26,25 @@ CREATE TRIGGER message_fts_update AFTER UPDATE OF text ON message BEGIN
     INSERT INTO message_fts (message_fts, rowid, text) VALUES ('delete', old.id, old.text);
     INSERT INTO message_fts (rowid, text) VALUES (new.id, new.text);
 END;
+
+-- Where notifications go besides the apps and the panel: services on the
+-- web, each with how to reach it (JSON, its secrets as they are), the kinds
+-- of news it is told of, whether what messages say, and its radios: every
+-- one, or those listed.
+CREATE TABLE notification_target (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    service TEXT NOT NULL,
+    messages INTEGER NOT NULL DEFAULT 1,
+    waypoints INTEGER NOT NULL DEFAULT 1,
+    system INTEGER NOT NULL DEFAULT 1,
+    show_text INTEGER NOT NULL DEFAULT 1,
+    every_radio INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE notification_target_radio (
+    target_id INTEGER NOT NULL REFERENCES notification_target (id) ON DELETE CASCADE,
+    radio_id INTEGER NOT NULL REFERENCES radio (id) ON DELETE CASCADE,
+    PRIMARY KEY (target_id, radio_id)
+);

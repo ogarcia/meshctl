@@ -31,8 +31,18 @@ class Messages(private val context: Context) {
     }
     val radio = notification.optInt("radio")
     if (notification.optBoolean("contacts_full")) {
-      full(radio, notification.optString("radio_name"))
+      aboutRadio(radio, notification.optString("radio_name"), "full", R.string.contacts_full)
       return
+    }
+    when (notification.optString("link")) {
+      "lost" -> {
+        aboutRadio(radio, notification.optString("radio_name"), "link", R.string.link_lost)
+        return
+      }
+      "back" -> {
+        aboutRadio(radio, notification.optString("radio_name"), "link", R.string.link_back)
+        return
+      }
     }
     val peer = notification.optJSONObject("peer") ?: return
     val key = key(radio, peer)
@@ -100,14 +110,16 @@ class Messages(private val context: Context) {
   }
 
   /**
-   * A MeshCore radio with no room for the nodes it hears: one notification
-   * of its own, by its name; on it, the app opens on the radio's settings.
+   * News of a radio itself, one notification of its own for each `what`,
+   * by its name: a MeshCore radio with no room for the nodes it hears,
+   * `full`, on which the app opens on the radio's settings; or its `link`
+   * lost or back, on which it opens on the radio.
    */
-  private fun full(radio: Int, radioName: String) {
-    val key = "$radio-full"
+  private fun aboutRadio(radio: Int, radioName: String, what: String, words: Int) {
+    val key = "$radio-$what"
     val chat = JSONObject().put("radio", radio)
       .put("peer", JSONObject().put("kind", "channel").put("channel", 0))
-      .put("full", true)
+      .put(what, true)
       .toString()
     val open = PendingIntent.getActivity(
       context,
@@ -119,7 +131,7 @@ class Messages(private val context: Context) {
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
     channel()
-    val said = context.getString(R.string.contacts_full)
+    val said = context.getString(words)
     val built = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(R.drawable.ic_listening)
       .setContentTitle(radioName.ifEmpty { context.getString(R.string.app_name) })

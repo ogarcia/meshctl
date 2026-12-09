@@ -26,6 +26,7 @@ pub mod auto_replies;
 pub mod events;
 pub mod link;
 pub mod mark;
+pub mod targets;
 pub mod waypoints;
 
 use serde::{Deserialize, Serialize};
@@ -138,6 +139,9 @@ pub enum ErrorCode {
     /// A place to notify of messages on a radio, channel or node there is
     /// not.
     InvalidNotifications,
+    /// Not a destination of notifications: no name, no address to reach
+    /// its service, or one not of the web.
+    InvalidTarget,
     /// The radio does not know where it is, or the channel it would go on
     /// shares no position.
     PositionNotShared,
@@ -728,6 +732,22 @@ pub struct Notification {
     /// Its `peer` means nothing then: it opens on the radio's settings.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contacts_full: bool,
+    /// What it is about when it is about the radio's link, `message` then
+    /// 0: lost a while, or back after it was told lost. Its `peer` means
+    /// nothing then: it opens on the radio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkNotice>,
+}
+
+/// What happened to a radio's link, notified of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LinkNotice {
+    /// Lost, and not back for a while.
+    Lost,
+    /// Back, after it was told lost.
+    Back,
 }
 
 /// A waypoint notified of, and what happened.

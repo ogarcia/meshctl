@@ -18,9 +18,10 @@
 
 use crate::radios::{Change, Radios};
 use crate::store::now;
+use meshctl_api::targets::Kind;
 use meshctl_api::waypoints::Waypoint;
 use meshctl_api::{
-    AutoReplyPlace, BROADCAST, Message, Notification, NotificationPlace, Peer, RadioId,
+    AutoReplyPlace, BROADCAST, LinkNotice, Message, Notification, NotificationPlace, Peer, RadioId,
     WaypointEvent, WaypointNotice,
 };
 use meshctl_core::mesh::{self, LinkState, MeshState};
@@ -37,6 +38,13 @@ const FULL_QUIET: Duration = Duration::from_secs(3_600);
 /// kept while nobody was there comes then, and is not notified of.
 const CATCHING_UP: Duration = Duration::from_secs(20);
 
+/// How long a radio's link is down before it is notified of as lost: a
+/// moment's, as it reconnects, is not.
+const LOST_AFTER: Duration = Duration::from_secs(120);
+
+/// How often links down are looked at.
+const LOOKING_AT_LINKS: Duration = Duration::from_secs(15);
+
 /// The oldest a message is notified of: by when it was heard.
 const FRESH_SECS: i64 = 120;
 
@@ -52,14 +60,37 @@ pub fn spawn(radios: Radios) {
         // The waypoints told of as shared: once each, however often they
         // change after.
         let mut told: std::collections::HashSet<(RadioId, u32)> = std::collections::HashSet::new();
+        // The radios whose link went down after it was up, since when, and
+        // whether that was told.
+        let mut down: HashMap<RadioId, (Instant, bool)> = HashMap::new();
+        let mut looking = tokio::time::interval(LOOKING_AT_LINKS);
         loop {
             let change = tokio::select! {
                 change = changes.recv() => change,
+                _ = looking.tick() => {
+                    for (radio, (since, said)) in &mut down {
+                        if !*said && since.elapsed() >= LOST_AFTER && radios.enabled(*radio) {
+                            *said = true;
+                            link(&radios, *radio, LinkNotice::Lost).await;
+                        }
+                    }
+                    // A radio turned off or gone is not waited for.
+                    down.retain(|radio, _| radios.enabled(*radio));
+                    continue;
+                }
                 () = radios.stopped() => return,
             };
             match change {
                 Ok(Change::Mesh(radio, mesh::Event::Link(LinkState::Ready))) => {
                     ready.insert(radio, Instant::now());
+                    if down.remove(&radio).is_some_and(|(_, said)| said) {
+                        link(&radios, radio, LinkNotice::Back).await;
+                    }
+                }
+                Ok(Change::Mesh(radio, mesh::Event::Link(_))) => {
+                    if ready.contains_key(&radio) {
+                        down.entry(radio).or_insert((Instant::now(), false));
+                    }
                 }
                 Ok(Change::Waypoint(radio, waypoint)) => {
                     fences.forget(radio);
@@ -76,9 +107,8 @@ pub fn spawn(radios: Radios) {
                     told.remove(&(radio, id));
                 }
                 Ok(Change::Mesh(radio, mesh::Event::ContactsFull)) => {
-                    if full.get(&radio).is_none_or(|at| at.elapsed() >= FULL_QUIET)
-                        && contacts_full(&radios, radio).await
-                    {
+                    if full.get(&radio).is_none_or(|at| at.elapsed() >= FULL_QUIET) {
+                        contacts_full(&radios, radio).await;
                         full.insert(radio, Instant::now());
                     }
                 }
@@ -116,9 +146,6 @@ async fn heard(radios: &Radios, radio: RadioId, message: &Message) {
             return;
         }
     };
-    if !settings.enabled {
-        return;
-    }
     let Some(mesh) = radios.mesh(radio) else {
         return;
     };
@@ -148,26 +175,17 @@ async fn heard(radios: &Radios, radio: RadioId, message: &Message) {
         radio_name: radios.radio_name(radio).await.unwrap_or_default(),
         channel,
         // Its bell, as the apps show it: no character to be seen.
-        text: settings
-            .show_text
-            .then(|| message.text.replace('\u{7}', "🔔")),
+        text: Some(message.text.replace('\u{7}', "🔔")),
         waypoint: None,
         contacts_full: false,
+        link: None,
     };
-    notify_news(radios, notification).await;
+    notify_news(radios, notification, Kind::Message).await;
 }
 
-/// Notifies of a MeshCore radio with no room for a node it would add, where
-/// notifications are on at all; whether it did.
-async fn contacts_full(radios: &Radios, radio: RadioId) -> bool {
-    match radios.notifications().await {
-        Ok(settings) if settings.enabled => {}
-        Ok(_) => return false,
-        Err(err) => {
-            tracing::warn!(error = format_args!("{err:#}"), "notifications");
-            return false;
-        }
-    }
+/// Notifies of a MeshCore radio with no room for a node it would add,
+/// wherever its radio's news go.
+async fn contacts_full(radios: &Radios, radio: RadioId) {
     let name = radios.radio_name(radio).await.unwrap_or_default();
     notify_news(
         radios,
@@ -181,10 +199,33 @@ async fn contacts_full(radios: &Radios, radio: RadioId) -> bool {
             text: None,
             waypoint: None,
             contacts_full: true,
+            link: None,
         },
+        Kind::System,
     )
     .await;
-    true
+}
+
+/// Notifies of a radio's link lost a while, or back after that.
+async fn link(radios: &Radios, radio: RadioId, notice: LinkNotice) {
+    let name = radios.radio_name(radio).await.unwrap_or_default();
+    notify_news(
+        radios,
+        Notification {
+            radio,
+            peer: Peer::Channel { channel: 0 },
+            message: 0,
+            sender: name.clone(),
+            radio_name: name,
+            channel: None,
+            text: None,
+            waypoint: None,
+            contacts_full: false,
+            link: Some(notice),
+        },
+        Kind::System,
+    )
+    .await;
 }
 
 /// Notifies of a waypoint shared new by another node, on a channel whose
@@ -217,7 +258,7 @@ async fn shared(radios: &Radios, radio: RadioId, waypoint: &Waypoint) {
     let peer = Peer::Channel {
         channel: waypoint.channel,
     };
-    if !settings.enabled || !whole || radios.muted(radio, peer).await {
+    if !whole || radios.muted(radio, peer).await {
         return;
     }
     let (sender, channel) = mesh.read(|state| {
@@ -235,22 +276,38 @@ async fn shared(radios: &Radios, radio: RadioId, waypoint: &Waypoint) {
             sender,
             radio_name: radios.radio_name(radio).await.unwrap_or_default(),
             channel,
-            text: settings
-                .show_text
-                .then(|| format!("{} {}", waypoint.icon, waypoint.name)),
+            text: Some(format!("{} {}", waypoint.icon, waypoint.name)),
             waypoint: Some(WaypointNotice {
                 id: waypoint.id,
                 event: WaypointEvent::Shared,
             }),
             contacts_full: false,
+            link: None,
         },
+        Kind::Waypoint,
     )
     .await;
 }
 
-/// Tells the app it runs within, if any, in the interface's language, and
-/// every client.
-async fn notify_news(radios: &Radios, notification: Notification) {
+/// Tells the destinations set to be told of it, each as it is set; and,
+/// where notifications are on, the app it runs within, if any, in the
+/// interface's language, and every client: what a message or a waypoint
+/// says, only if they are to show it.
+async fn notify_news(radios: &Radios, mut notification: Notification, kind: Kind) {
+    crate::targets::deliver(radios, &notification, kind).await;
+    let settings = match radios.notifications().await {
+        Ok(settings) => settings,
+        Err(err) => {
+            tracing::warn!(error = format_args!("{err:#}"), "notifications");
+            return;
+        }
+    };
+    if !settings.enabled {
+        return;
+    }
+    if !settings.show_text {
+        notification.text = None;
+    }
     if let Some(host) = radios.host() {
         let language = radios.preferences().await.ok().and_then(|p| p.language);
         host.notify(&notification, language);
@@ -392,12 +449,6 @@ async fn crossing(
     if !asked {
         return;
     }
-    let Ok(settings) = radios.notifications().await else {
-        return;
-    };
-    if !settings.enabled {
-        return;
-    }
     let kept = radios.store.waypoint(radio, fence.id).await.ok().flatten();
     let channel = kept.as_ref().map_or(0, |(w, _)| w.channel);
     let (sender, channel_name) =
@@ -411,9 +462,7 @@ async fn crossing(
             sender,
             radio_name: radios.radio_name(radio).await.unwrap_or_default(),
             channel: channel_name,
-            text: settings
-                .show_text
-                .then(|| format!("{} {}", fence.emoji(), fence.name)),
+            text: Some(format!("{} {}", fence.emoji(), fence.name)),
             waypoint: Some(WaypointNotice {
                 id: fence.id,
                 event: if went_in {
@@ -423,7 +472,9 @@ async fn crossing(
                 },
             }),
             contacts_full: false,
+            link: None,
         },
+        Kind::Waypoint,
     )
     .await;
 }
