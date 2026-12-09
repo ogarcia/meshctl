@@ -3,6 +3,12 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.22.1 (2026-12-09)
+
+- "Trace again", on a node's card on the map, shows the new route as its
+  answer comes: it did not when the node's route was hidden, or when one
+  from its history had been picked to be shown.
+
 ## 0.22.0 (2026-12-09)
 
 The radio's messages searched, notifications sent on to services on the
