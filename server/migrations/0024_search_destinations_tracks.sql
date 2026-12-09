@@ -48,3 +48,7 @@ CREATE TABLE notification_target_radio (
     radio_id INTEGER NOT NULL REFERENCES radio (id) ON DELETE CASCADE,
     PRIMARY KEY (target_id, radio_id)
 );
+
+-- The nodes whose tracks a radio's map draws, where each was heard to be
+-- over a while: a JSON list of their numbers, NULL for none.
+ALTER TABLE radio ADD COLUMN map_tracks TEXT;

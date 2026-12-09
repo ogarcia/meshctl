@@ -14,9 +14,10 @@ use meshctl_api::{
     BADGE_COLORS, Badge, BadgeContent, ChannelSecret, Conversation, ErrorCode, FixedPosition, Hop,
     LinkContents, LinkState, MapView, Message, MessageHit, MessageId, MessageStatus, NewMessage,
     NewRequest, NodeAccess, NodeCheck, NodeLatest, NodeLogin, NodeRoute, NodeSettings,
-    NodeSettingsChange, NodeTelemetry, Pace, Packet, PacketFilter, Peer, PositionShare,
-    Preferences, Radio, RadioId, RadioKind, RadioSettings, Request, RequestKind, SectionSecret,
-    SettingsApplied, SettingsSection, SightingId, Status, TelemetryPoint, TelemetrySeries, Waits,
+    NodeSettingsChange, NodeTelemetry, NodeTrack, Pace, Packet, PacketFilter, Peer, Position,
+    PositionShare, Preferences, Radio, RadioId, RadioKind, RadioSettings, Request, RequestKind,
+    SectionSecret, SettingsApplied, SettingsSection, SightingId, Status, TelemetryPoint,
+    TelemetrySeries, TrackPoint, Waits,
 };
 use meshctl_core::link::Transport;
 use meshctl_core::mesh::{self, AckWay, MeshState};
@@ -262,6 +263,9 @@ const NODE_INFOS_CHECKED: u32 = 50;
 /// The most points a chart's series has: more than a chart's width shows,
 /// few enough to send at once.
 const CHART_POINTS: usize = 300;
+
+/// The most points a node's track has: its latest.
+const TRACK_POINTS: usize = 500;
 
 /// How many of a node's latest telemetry packets are looked into for the
 /// latest of each kind: one it sends seldom, as power, may be further back
@@ -1687,7 +1691,9 @@ impl Radios {
                 });
                 for num in old {
                     mesh.drop_node(num);
-                    self.store.remove_node(id, num).await?;
+                    if self.store.remove_node(id, num).await? {
+                        self.changed();
+                    }
                     cleaned.nodes += 1;
                 }
             }
@@ -3054,7 +3060,9 @@ impl Radios {
         // finds it gone.
         if how != Forgetting::Radio {
             mesh.drop_node(num);
-            self.store.remove_node(id, num).await?;
+            if self.store.remove_node(id, num).await? {
+                self.changed();
+            }
             self.store.forget_node(id, num).await?;
             let _ = self.changes.send(Change::NodeForgotten(id, num));
         }
@@ -5420,6 +5428,101 @@ impl Radios {
         Ok(true)
     }
 
+    /// Has a radio's map draw a node's track, or no longer, and tells every
+    /// client; `false` if there is no such radio.
+    pub async fn set_map_track(&self, id: RadioId, num: u32, shown: bool) -> Result<bool> {
+        let Some(record) = self.store.radio(id).await? else {
+            return Ok(false);
+        };
+        let mut tracks = record.map_tracks;
+        tracks.retain(|&n| n != num);
+        if shown {
+            tracks.push(num);
+        }
+        if !self.store.set_map_tracks(id, &tracks).await? {
+            return Ok(false);
+        }
+        self.changed();
+        Ok(true)
+    }
+
+    /// Where a node was heard to be over the latest `window` seconds, the
+    /// oldest first: on Meshtastic, as its positions said; on MeshCore, as
+    /// its adverts did. A run of the same place is one point, from when to
+    /// when; none near 0, 0. `None` if there is no such radio or node.
+    pub async fn track(&self, id: RadioId, num: u32, window: i64) -> Result<Option<NodeTrack>> {
+        use prost::Message as _;
+        let Some(mesh) = self.mesh(id) else {
+            return Ok(None);
+        };
+        if !mesh.read(|state| state.nodes.contains_key(&num)) {
+            return Ok(None);
+        }
+        let since = now() - window;
+        let mut places: Vec<(i64, Position)> = Vec::new();
+        if self.protocol(id) == Some(Protocol::Meshcore) {
+            for (at, latitude, longitude) in
+                self.store.advert_positions_since(id, num, since).await?
+            {
+                places.push((
+                    at,
+                    Position {
+                        latitude,
+                        longitude,
+                        altitude: None,
+                        radius: None,
+                        source: None,
+                    },
+                ));
+            }
+        } else {
+            for (at, payload) in self.store.positions_since(id, num, since).await? {
+                let Ok(position) = meshctl_proto::meshtastic::Position::decode(payload.as_slice())
+                else {
+                    continue;
+                };
+                if let Some(p) = meshctl_core::mesh::position_from(position) {
+                    places.push((
+                        at,
+                        Position {
+                            latitude: p.latitude,
+                            longitude: p.longitude,
+                            altitude: p.altitude,
+                            radius: p.radius,
+                            source: None,
+                        },
+                    ));
+                }
+            }
+        }
+        let mut points: Vec<TrackPoint> = Vec::new();
+        for (at, place) in places {
+            if place.doubtful() {
+                continue;
+            }
+            if let Some(last) = points.last_mut()
+                && last.latitude == place.latitude
+                && last.longitude == place.longitude
+            {
+                last.until = at;
+                continue;
+            }
+            points.push(TrackPoint {
+                at,
+                until: at,
+                latitude: place.latitude,
+                longitude: place.longitude,
+                altitude: place.altitude,
+                radius: place.radius,
+            });
+        }
+        // The latest, when it moved a lot.
+        if points.len() > TRACK_POINTS {
+            points.drain(..points.len() - TRACK_POINTS);
+        }
+        Ok(Some(NodeTrack { points }))
+    }
+
     /// Keeps what a radio's links and coverages are worked out with, and
     /// tells every client; `false` if there is no such radio.
     pub async fn set_link_params(
@@ -5921,6 +6024,7 @@ impl Radios {
             last_connected: record.last_connected,
             map_max_age: record.map_max_age,
             map_waypoints: record.map_waypoints,
+            map_tracks: record.map_tracks,
             // Read from the store where it is asked for.
             unread: 0,
             battery: record.battery,
@@ -6108,7 +6212,13 @@ impl Radios {
                 };
                 let stored = match event {
                     Ok(mesh::Event::Node(node)) => store.save_node(id, &node).await,
-                    Ok(mesh::Event::NodeRemoved(num)) => store.remove_node(id, num).await,
+                    Ok(mesh::Event::NodeRemoved(num)) => {
+                        store.remove_node(id, num).await.map(|tracked| {
+                            if tracked {
+                                let _ = changes.send(Change::Radios);
+                            }
+                        })
+                    }
                     Ok(mesh::Event::Packet(heard)) => {
                         keep_packet(&store, &changes, id, &heard).await
                     }

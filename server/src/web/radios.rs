@@ -12,8 +12,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
     BatterySettings, Channel, Contact, DevicePosition, Error, ErrorCode, LinkState, MapMaxAge,
-    MapView, Node, NodeCheck, NodeFavorite, NodeIgnored, NodeLatest, NodeMuted, NodeTelemetry,
-    Radio, RadioId, RadioMqttVerify, RadioOrder, RadioSettings, RadioShareLocation, Status,
+    MapTrack, MapView, Node, NodeCheck, NodeFavorite, NodeIgnored, NodeLatest, NodeMuted,
+    NodeTelemetry, NodeTrack, Radio, RadioId, RadioMqttVerify, RadioOrder, RadioSettings,
+    RadioShareLocation, Status,
 };
 use meshctl_core::radio::{AdminError, Mesh};
 use serde::Deserialize;
@@ -45,6 +46,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(ignored))
         .routes(routes!(muted))
         .routes(routes!(telemetry))
+        .routes(routes!(track, set_track))
         .routes(routes!(export))
 }
 
@@ -802,6 +804,85 @@ async fn telemetry(
             tracing::error!(error = format_args!("{err:#}"), "node telemetry");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
+    }
+}
+
+/// Node track
+///
+/// Where a node was heard to be over a while, the oldest first: on
+/// Meshtastic, as the positions it sent said; on MeshCore, as its adverts
+/// did. A run of the same place is one point, from `at` to `until`. Only
+/// as far back as the packets heard are kept.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/nodes/{node}/track",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = String, Path, description = "The node's id or number", example = "!90cda275"),
+        Window,
+    ),
+    responses(
+        (status = 200, description = "Its track", body = NodeTrack),
+        (status = 400, description = "That is neither a node id nor a number", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio, or it knows of no such node", body = Error),
+    )
+)]
+async fn track(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, String)>,
+    Query(window): Query<Window>,
+) -> Response {
+    let Some(num) = node_num(&node) else {
+        return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
+    };
+    let window = window
+        .window
+        .unwrap_or(24 * 3600)
+        .clamp(WINDOW_MIN, WINDOW_MAX);
+    match state.radios.track(radio, num, window).await {
+        Ok(Some(track)) => Json(track).into_response(),
+        Ok(None) => not_found(),
+        Err(err) => {
+            tracing::error!(error = format_args!("{err:#}"), "node track");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Node track on the map
+///
+/// Has the radio's map draw the node's track, or no longer: kept with the
+/// radio, as `map_tracks`. Every client hears of it, as the radios changed.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/nodes/{node}/track",
+    tag = "nodes",
+    params(
+        ("radio" = RadioId, Path, description = "The radio's id"),
+        ("node" = String, Path, description = "The node's id or number", example = "!90cda275"),
+    ),
+    request_body = MapTrack,
+    responses(
+        (status = 204, description = "Kept"),
+        (status = 400, description = "That is neither a node id nor a number", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+    )
+)]
+async fn set_track(
+    State(state): State<AppState>,
+    Path((radio, node)): Path<(RadioId, String)>,
+    Json(track): Json<MapTrack>,
+) -> Response {
+    let Some(num) = node_num(&node) else {
+        return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
+    };
+    match state.radios.set_map_track(radio, num, track.shown).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(err) => failed(&err),
     }
 }
 

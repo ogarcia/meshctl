@@ -65,6 +65,8 @@ pub struct RadioRecord {
     pub map_max_age: Option<u32>,
     /// Whether its map shows its waypoints.
     pub map_waypoints: bool,
+    /// The nodes whose tracks its map draws.
+    pub map_tracks: Vec<u32>,
     /// What its battery shows, how it is told whether it runs on it, and
     /// what battery it is.
     pub battery: BatterySettings,
@@ -88,6 +90,7 @@ struct RadioRow {
     last_connected: Option<i64>,
     map_max_age: Option<i64>,
     map_waypoints: bool,
+    map_tracks: Option<String>,
     power: String,
     battery_shown: String,
     battery_chemistry: String,
@@ -117,6 +120,10 @@ impl RadioRow {
             last_connected: self.last_connected,
             map_max_age: self.map_max_age.and_then(|age| u32::try_from(age).ok()),
             map_waypoints: self.map_waypoints,
+            map_tracks: self
+                .map_tracks
+                .and_then(|tracks| serde_json::from_str(&tracks).ok())
+                .unwrap_or_default(),
             // What this build does not know, as it is by default.
             battery: BatterySettings {
                 shown: from_name(&self.battery_shown).unwrap_or_default(),
@@ -574,7 +581,7 @@ impl Store {
     pub async fn radios(&self) -> Result<Vec<RadioRecord>> {
         let rows: Vec<RadioRow> = sqlx::query_as(
             "SELECT id, name, kind, address, enabled, shown, badge, last_connected, map_max_age,
-                map_waypoints, power, battery_shown, battery_chemistry, share_location,
+                map_waypoints, map_tracks, power, battery_shown, battery_chemistry, share_location,
                 mqtt_verify, link_params
             FROM radio ORDER BY position, id",
         )
@@ -586,7 +593,7 @@ impl Store {
     pub async fn radio(&self, id: RadioId) -> Result<Option<RadioRecord>> {
         let row: Option<RadioRow> = sqlx::query_as(
             "SELECT id, name, kind, address, enabled, shown, badge, last_connected, map_max_age,
-                map_waypoints, power, battery_shown, battery_chemistry, share_location,
+                map_waypoints, map_tracks, power, battery_shown, battery_chemistry, share_location,
                 mqtt_verify, link_params
             FROM radio WHERE id = ?",
         )
@@ -617,6 +624,7 @@ impl Store {
             last_connected: None,
             map_max_age: None,
             map_waypoints: true,
+            map_tracks: Vec::new(),
             battery: BatterySettings::default(),
             share_location: false,
             mqtt_verify: true,
@@ -671,6 +679,22 @@ impl Store {
     pub async fn set_map_max_age(&self, radio: RadioId, max_age: Option<u32>) -> Result<bool> {
         let changed = sqlx::query("UPDATE radio SET map_max_age = ? WHERE id = ?")
             .bind(max_age.map(i64::from))
+            .bind(radio)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(changed > 0)
+    }
+
+    /// Keeps the nodes whose tracks a radio's map draws; `false` if there is
+    /// no such radio.
+    pub async fn set_map_tracks(&self, radio: RadioId, tracks: &[u32]) -> Result<bool> {
+        let changed = sqlx::query("UPDATE radio SET map_tracks = ? WHERE id = ?")
+            .bind(
+                (!tracks.is_empty())
+                    .then(|| serde_json::to_string(tracks))
+                    .transpose()?,
+            )
             .bind(radio)
             .execute(&self.pool)
             .await?
@@ -862,6 +886,51 @@ impl Store {
         .await?)
     }
 
+    /// The positions a radio heard a node send since a time, each as when it
+    /// was heard and what it carries, the oldest first.
+    pub async fn positions_since(
+        &self,
+        radio: RadioId,
+        from: u32,
+        since: i64,
+    ) -> Result<Vec<(i64, Vec<u8>)>> {
+        Ok(sqlx::query_as(
+            "SELECT s.at, p.payload FROM packet p JOIN packet_seen s ON s.packet = p.id
+            WHERE s.radio_id = ? AND p.from_num = ? AND p.portnum = ? AND p.at >= ?
+            ORDER BY s.at",
+        )
+        .bind(radio)
+        .bind(i64::from(from))
+        .bind(meshctl_proto::meshtastic::PortNum::PositionApp as i32)
+        .bind(since)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Where a MeshCore radio heard a node's adverts say it is since a time,
+    /// each as when, its latitude and its longitude, the oldest first.
+    pub async fn advert_positions_since(
+        &self,
+        radio: RadioId,
+        from: u32,
+        since: i64,
+    ) -> Result<Vec<(i64, f64, f64)>> {
+        Ok(sqlx::query_as(
+            "SELECT at, latitude, longitude FROM (
+                SELECT at, json_extract(info, '$.latitude') AS latitude,
+                    json_extract(info, '$.longitude') AS longitude
+                FROM meshcore_packet
+                WHERE radio_id = ? AND from_num = ? AND payload_type = 4 AND at >= ?
+            ) WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+            ORDER BY at",
+        )
+        .bind(radio)
+        .bind(i64::from(from))
+        .bind(since)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// How a radio heard a node directly since a time, each hearing as when,
     /// its SNR and its RSSI, the oldest first: not relayed, nor through MQTT.
     pub async fn signal_since(
@@ -925,15 +994,34 @@ impl Store {
         upsert_node(&self.pool, radio, node).await
     }
 
-    /// Forgets a node a radio forgot: out of its node list, what was heard
-    /// of it kept.
-    pub async fn remove_node(&self, radio: RadioId, num: u32) -> Result<()> {
+    /// Forgets a node a radio forgot: out of its node list, and out of the
+    /// tracks its map draws, what was heard of it kept. Whether its track
+    /// was drawn, for the radios to be told of anew.
+    pub async fn remove_node(&self, radio: RadioId, num: u32) -> Result<bool> {
+        let num = i64::from(num);
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query("DELETE FROM node WHERE radio_id = ? AND num = ?")
             .bind(radio)
-            .bind(i64::from(num))
-            .execute(&self.pool)
+            .bind(num)
+            .execute(&mut *tx)
             .await?;
-        Ok(())
+        let tracked = sqlx::query(
+            "UPDATE radio SET map_tracks = (
+                SELECT CASE WHEN count(*) = 0 THEN NULL ELSE json_group_array(value) END
+                FROM json_each(radio.map_tracks) WHERE value != ?
+            )
+            WHERE id = ? AND EXISTS (
+                SELECT 1 FROM json_each(radio.map_tracks) WHERE value = ?
+            )",
+        )
+        .bind(num)
+        .bind(radio)
+        .bind(num)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(tracked > 0)
     }
 
     /// Forgets all a radio has of a node: what it was asked and the routes
@@ -2666,6 +2754,28 @@ mod tests {
         assert!(store.set_map_max_age(one, None).await.unwrap());
         assert_eq!(store.radio(one).await.unwrap().unwrap().map_max_age, None);
         assert!(!store.set_map_max_age(999, None).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_node_forgotten_leaves_the_tracks_drawn() {
+        let store = Store::in_memory().await;
+        let one = store.add_radio(&home()).await.unwrap().id;
+        let other = store.add_radio(&home()).await.unwrap().id;
+        let tracks = |radio| {
+            let store = &store;
+            async move { store.radio(radio).await.unwrap().unwrap().map_tracks }
+        };
+        assert!(store.set_map_tracks(one, &[9, 5]).await.unwrap());
+        assert!(store.set_map_tracks(other, &[9]).await.unwrap());
+        // One with no track drawn changes nothing.
+        assert!(!store.remove_node(one, 7).await.unwrap());
+        assert!(store.remove_node(one, 9).await.unwrap());
+        assert_eq!(tracks(one).await, vec![5]);
+        // Another radio's are its own.
+        assert_eq!(tracks(other).await, vec![9]);
+        assert!(store.remove_node(one, 5).await.unwrap());
+        assert!(tracks(one).await.is_empty());
+        assert!(!store.remove_node(one, 5).await.unwrap());
     }
 
     #[tokio::test]

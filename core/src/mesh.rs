@@ -1336,7 +1336,7 @@ pub(crate) fn user_from(user: pb::User) -> User {
 }
 
 /// A position, if it says where. Zero for both is what an unset one reads as.
-fn position_from(position: pb::Position) -> Option<Position> {
+pub fn position_from(position: pb::Position) -> Option<Position> {
     let (latitude, longitude) = (position.latitude_i?, position.longitude_i?);
     if latitude == 0 && longitude == 0 {
         return None;

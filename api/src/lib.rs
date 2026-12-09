@@ -235,6 +235,9 @@ pub struct Radio {
     /// Whether its map shows the waypoints it heard and shared.
     #[serde(default = "shown")]
     pub map_waypoints: bool,
+    /// The nodes whose tracks its map draws, by number.
+    #[serde(default)]
+    pub map_tracks: Vec<u32>,
     /// How many messages others wrote in its conversations that were not
     /// read yet, all of them.
     #[serde(default)]
@@ -518,6 +521,44 @@ pub struct MapMaxAge {
     /// In seconds; none for every node.
     #[cfg_attr(feature = "openapi", schema(example = 86400))]
     pub max_age: Option<u32>,
+}
+
+/// Whether a radio's map draws a node's track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MapTrack {
+    pub shown: bool,
+}
+
+/// Where a node was heard to be over a while, the oldest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NodeTrack {
+    pub points: Vec<TrackPoint>,
+}
+
+/// A place a node was heard to be at: from when, and until when it went on
+/// saying the same.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TrackPoint {
+    /// In seconds since the epoch.
+    #[cfg_attr(feature = "openapi", schema(example = 1_795_519_657))]
+    pub at: i64,
+    /// The last time it said it, in seconds since the epoch: `at` when once.
+    #[cfg_attr(feature = "openapi", schema(example = 1_795_519_957))]
+    pub until: i64,
+    /// Degrees north.
+    #[cfg_attr(feature = "openapi", schema(example = 43.3623))]
+    pub latitude: f64,
+    /// Degrees east.
+    #[cfg_attr(feature = "openapi", schema(example = -8.4115))]
+    pub longitude: f64,
+    /// Metres above sea level.
+    pub altitude: Option<i32>,
+    /// How far, in metres, it may be from where the node was, as it shared
+    /// it rounded; none when exact or not said.
+    pub radius: Option<u32>,
 }
 
 impl MapView {
