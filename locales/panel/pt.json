@@ -971,6 +971,8 @@
   "admin_section_asking": "A pedi-la ao nó pela malha…",
   "admin_keys_remote_hint": "Se remover a chave do seu rádio, deixará de poder administrar este nó a partir daqui.",
   "admin_risky_confirm": "Vai alterar a LoRa ou os canais de outro nó pela malha. Se não coincidirem com os do seu rádio, o nó deixa de o ouvir e não há forma de o desfazer a partir daqui: só quem o tiver à mão o poderá resolver. Continuar?",
+  "section_checked": "Relido: o nó tem o que pediu.",
+  "section_missed": "Relido, o nó não aceitou: {{ fields }}. Reveja-o.",
   "admin_reboot_confirm": "A alteração vai para o nó pela malha, e ele pode reiniciar para a aplicar. Continuar?",
   "admin_applied_reboot": "O nó recebeu-a e vai reiniciar para a aplicar. Volte a ler daqui a pouco para confirmar.",
   "admin_applied": "O nó recebeu-a.",

@@ -971,6 +971,8 @@
   "admin_section_asking": "Pedíndolla ao nodo pola malla…",
   "admin_keys_remote_hint": "Se quitas a chave da túa radio, deixarás de poder administrar este nodo desde aquí.",
   "admin_risky_confirm": "Vas cambiar a LoRa ou as canles doutro nodo pola malla. Se non casan coas da túa radio, o nodo deixará de oíla e non haberá xeito de desfacelo desde aquí: só quen o teña a man poderá arranxalo. Seguir?",
+  "section_checked": "Relido: o nodo ten o que lle pediches.",
+  "section_missed": "Relido, o nodo non tomou: {{ fields }}. Revísao.",
   "admin_reboot_confirm": "O cambio vai ao nodo pola malla e pode que se reinicie para aplicalo. Seguir?",
   "admin_applied_reboot": "O nodo recibiuno e reiniciarase para aplicalo. Volve ler dentro dun anaco para comprobalo.",
   "admin_applied": "O nodo recibiuno.",

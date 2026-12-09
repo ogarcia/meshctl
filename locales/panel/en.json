@@ -971,6 +971,8 @@
   "admin_section_asking": "Asking the node for it over the mesh…",
   "admin_keys_remote_hint": "Removing your radio's key leaves you unable to administer this node from here.",
   "admin_risky_confirm": "You are about to change another node's LoRa or channels over the mesh. If they do not match your radio's, the node stops hearing it and there is no undoing it from here: only whoever has it at hand can fix it. Go on?",
+  "section_checked": "Read back: the node has what you asked for.",
+  "section_missed": "Read back, the node did not take: {{ fields }}. Look it over.",
   "admin_reboot_confirm": "The change goes to the node over the mesh, and it may reboot to apply it. Go on?",
   "admin_applied_reboot": "The node has it, and reboots to apply it. Read again in a while to check.",
   "admin_applied": "The node has it.",

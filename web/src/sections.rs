@@ -68,6 +68,48 @@ pub(crate) const CONSOLE: &str = "console";
 #[derive(Debug, Clone, Copy)]
 struct SectionNotices(RwSignal<BTreeMap<String, Result<bool, Failure>>>);
 
+/// What was sent of each section, to be checked against the node once it
+/// is read back, and how many syncs there had been then: the radio's own is
+/// read again once it is back, a node's as soon as it is sent. And how each
+/// check went: the settings, by their names, the node did not take.
+type Sent = (BTreeMap<String, Json>, u32);
+
+#[derive(Debug, Clone, Copy)]
+struct SectionChecks {
+    sent: RwSignal<BTreeMap<String, Sent>>,
+    missed: RwSignal<BTreeMap<String, Vec<String>>>,
+}
+
+/// Whether a setting read back is what was sent: numbers as numbers, an
+/// integer sent as a float or the other way.
+fn same(sent: &Json, read: &Json) -> bool {
+    match (sent.as_f64(), read.as_f64()) {
+        (Some(a), Some(b)) => (a - b).abs() <= 1e-6 * a.abs().max(1.0),
+        _ => sent == read,
+    }
+}
+
+/// The settings of what was sent that the section read back has otherwise;
+/// none if it has not been read yet. A secret, which is never read, is not
+/// checked.
+fn missed(sent: &BTreeMap<String, Json>, read: &SettingsSection) -> Option<Vec<String>> {
+    if read.fields.is_empty() {
+        return None;
+    }
+    Some(
+        sent.iter()
+            .filter(|(name, value)| {
+                read.fields
+                    .iter()
+                    .find(|f| &f.name == *name)
+                    .and_then(|f| f.value.as_ref())
+                    .is_some_and(|read| !same(value, read))
+            })
+            .map(|(name, _)| name.clone())
+            .collect(),
+    )
+}
+
 /// The section where the radio's position can be fixed.
 const POSITION: &str = "config.position";
 /// Where the radio is, fixed, among a section's edits: by a name no field
@@ -259,6 +301,36 @@ pub fn SectionsTab(
     // read again, and says it still.
     provide_context(SectionNotices(RwSignal::new(BTreeMap::new())));
     provide_context(sections);
+    // What was sent, checked as each section comes read back: the radio's
+    // own once it has synced again since, a node's once read again.
+    let checks = SectionChecks {
+        sent: RwSignal::new(BTreeMap::new()),
+        missed: RwSignal::new(BTreeMap::new()),
+    };
+    provide_context(checks);
+    Effect::new(move |_| {
+        let synced = live.synced.get_untracked();
+        let checked: Vec<(String, Vec<String>)> = sections.with(|all| {
+            checks.sent.with(|sent| {
+                sent.iter()
+                    .filter(|(_, (_, at))| node.is_some() || *at != synced)
+                    .filter_map(|(id, (values, _))| {
+                        let read = all.iter().find(|s| &s.id == id)?;
+                        Some((id.clone(), missed(values, read)?))
+                    })
+                    .collect()
+            })
+        });
+        if checked.is_empty() {
+            return;
+        }
+        checks.sent.update(|sent| {
+            for (id, _) in &checked {
+                sent.remove(id);
+            }
+        });
+        checks.missed.update(|all| all.extend(checked));
+    });
     let failed = RwSignal::new(BTreeMap::<String, Failure>::new());
     let unread =
         move || node.is_some() && current.with(|c| c.as_ref().is_some_and(|c| c.fields.is_empty()));
@@ -477,6 +549,7 @@ pub(crate) fn SectionForm(
     // How it went: whether the radio reboots for it, or why not; kept by
     // the tab too, as a node's section is drawn anew once read again.
     let notices = use_context::<SectionNotices>();
+    let checks = use_context::<SectionChecks>();
     let notice = RwSignal::new(
         notices.and_then(|n| n.0.with_untracked(|all| all.get(&section.id).cloned())),
     );
@@ -521,6 +594,20 @@ pub(crate) fn SectionForm(
         }
     };
 
+    // What each field is called, to say which the node did not take.
+    let labels: std::collections::HashMap<String, String> = section
+        .fields
+        .iter()
+        .map(|f| {
+            let label =
+                crate::fields::translated(i18n.get_locale_untracked(), &format!("{id}.{}", f.name))
+                    .map(|(label, _)| label.to_owned())
+                    .or_else(|| f.label.clone())
+                    .unwrap_or_else(|| words(&f.name));
+            (f.name.clone(), label)
+        })
+        .collect();
+
     let save = {
         let id = id.clone();
         let value_of = value_of.clone();
@@ -561,7 +648,14 @@ pub(crate) fn SectionForm(
             }
             let id = id.clone();
             busy.set(true);
+            if let Some(checks) = checks {
+                checks.missed.update(|all| {
+                    all.remove(&id);
+                });
+            }
             spawn_local(async move {
+                let sent = values.clone();
+                let at = live.synced.get_untracked();
                 let outcome = daemon::change_section(radio, node, &id, values, fixed).await;
                 // As said by then, the page perhaps gone.
                 let done = outcome.is_ok();
@@ -583,6 +677,12 @@ pub(crate) fn SectionForm(
                         }
                     });
                 }
+                // To be checked once read back.
+                if done && let Some(checks) = checks {
+                    let _ = checks
+                        .sent
+                        .try_update(|all| all.insert(id.clone(), (sent, at)));
+                }
             });
         }
     };
@@ -595,6 +695,24 @@ pub(crate) fn SectionForm(
         }
     };
 
+    // How the node took it, once read back: what it has otherwise.
+    let checked = {
+        let id = id.clone();
+        move || {
+            let missed = checks?.missed.with(|all| all.get(&id).cloned())?;
+            Some(if missed.is_empty() {
+                view! { <p class="note">{t!(i18n, section_checked)}</p> }.into_any()
+            } else {
+                let said = missed
+                    .iter()
+                    .map(|name| labels.get(name).cloned().unwrap_or_else(|| name.clone()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                view! { <p class="note bad">{t!(i18n, section_missed, fields = said)}</p> }
+                    .into_any()
+            })
+        }
+    };
     let notice_view = move || {
         notice.get().map(|outcome| match outcome {
             // A MeshCore node's radio, once it reboots, which is left to
@@ -671,6 +789,7 @@ pub(crate) fn SectionForm(
         <form novalidate on:submit=|ev| ev.prevent_default()>
             <div class="preferences">{fields}</div>
             {notice_view}
+            {checked}
             <SaveBar dirty busy=Signal::derive(move || busy.get()) save undo />
         </form>
     }
@@ -1225,6 +1344,7 @@ fn FieldInput(
                     {label}
                     {unit.clone().map(|u| format!(" ({u})"))}
                     {field.diy_only.then(|| view! { <span class="tag">"DIY"</span> })}
+
                 </span>
                 <span class="dim">{title}</span>
             </div>
@@ -1237,6 +1357,52 @@ fn FieldInput(
 mod tests {
     use super::words;
 
+    #[test]
+    fn what_was_sent_is_checked_against_what_is_read() {
+        use super::{missed, same};
+        use meshctl_api::{FieldKind, SettingsField, SettingsSection};
+        use serde_json::json;
+        let field = |name: &str, value: Option<serde_json::Value>| SettingsField {
+            name: name.to_owned(),
+            label: None,
+            description: None,
+            kind: FieldKind::Integer,
+            unit: None,
+            min: None,
+            max: None,
+            choices: Vec::new(),
+            value,
+            secret: false,
+            diy_only: false,
+            set: true,
+        };
+        assert!(same(&json!(13), &json!(13.0)));
+        assert!(same(&json!(869.618), &json!(869.618_000_1)));
+        assert!(!same(&json!("ALL"), &json!("CORE_PORTNUMS_ONLY")));
+        let read = SettingsSection {
+            id: "config.device".to_owned(),
+            name: "device".to_owned(),
+            module: false,
+            fields: vec![
+                field("buzzer_gpio", Some(json!(0))),
+                field("button_gpio", Some(json!(12))),
+                field("secret", None),
+            ],
+        };
+        let sent = [
+            ("buzzer_gpio".to_owned(), json!(13)),
+            ("button_gpio".to_owned(), json!(12)),
+            ("secret".to_owned(), json!("x")),
+        ]
+        .into();
+        assert_eq!(missed(&sent, &read), Some(vec!["buzzer_gpio".to_owned()]));
+        // Not read yet.
+        let unread = SettingsSection {
+            fields: Vec::new(),
+            ..read
+        };
+        assert_eq!(missed(&sent, &unread), None);
+    }
     #[test]
     fn names_read_as_words() {
         assert_eq!(words("external_notification"), "External notification");
