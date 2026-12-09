@@ -68,6 +68,18 @@ enum Command {
         #[arg(short = 'n', long, default_value_t = 20)]
         limit: u32,
     },
+    Search {
+        #[arg(required = true, num_args = 1..)]
+        text: Vec<String>,
+        #[arg(short = 'i', long = "in")]
+        chat: Vec<String>,
+        #[arg(short, long)]
+        by: Option<String>,
+        #[arg(long)]
+        relevance: bool,
+        #[arg(short = 'n', long, default_value_t = 20)]
+        limit: u32,
+    },
     Send {
         to: String,
         #[arg(required = true, num_args = 1..)]
@@ -93,6 +105,22 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Chats => commands::chats(&context),
         Command::Nodes { filter } => commands::nodes(&context, filter.as_deref()),
         Command::Messages { to, limit } => commands::messages(&context, &to, limit),
+        Command::Search {
+            text,
+            chat,
+            by,
+            relevance,
+            limit,
+        } => commands::search(
+            &context,
+            &commands::Search {
+                text: &text.join(" "),
+                chats: &chat,
+                by: by.as_deref(),
+                relevance,
+                limit,
+            },
+        ),
         Command::Send { to, text, wait } => commands::send(&context, &to, &text.join(" "), wait),
         Command::Follow => commands::follow(&context),
         Command::Trace { node } => commands::trace(&context, &node),

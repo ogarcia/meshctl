@@ -14,8 +14,9 @@ use anstream::{eprintln, print, println};
 use anyhow::{Result, bail};
 use meshctl_api::events::ServerMessage;
 use meshctl_api::{
-    Channel, Conversation, Hop, LinkState, Message, MessageStatus, NewMessage, NewRequest, Node,
-    Peer, Radio, RadioId, RadioKind, Request, RequestKind, RequestReply, RequestStatus, Status,
+    Channel, Conversation, Hop, LinkState, Message, MessageHit, MessageStatus, NewMessage,
+    NewRequest, Node, Peer, Radio, RadioId, RadioKind, Request, RequestKind, RequestReply,
+    RequestStatus, Status,
 };
 use serde::Serialize;
 use std::collections::hash_map::Entry;
@@ -497,6 +498,137 @@ pub fn messages(context: &Context, to: &str, limit: u32) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// What to look for in a radio's messages, and where.
+pub struct Search<'a> {
+    pub text: &'a str,
+    /// Only in these conversations; in any, if none.
+    pub chats: &'a [String],
+    /// Only those this node wrote, or, on MeshCore, whoever gave this name.
+    pub by: Option<&'a str>,
+    /// The most relevant first, instead of the newest.
+    pub relevance: bool,
+    pub limit: u32,
+}
+
+/// `search`: the messages with every word looked for, by conversation,
+/// each first where one of its messages first came, the newest or the most
+/// relevant first; in every radio if none is said, those of each radio
+/// where what narrows it is.
+pub fn search(context: &Context, search: &Search) -> Result<()> {
+    let radios = context.radios_meant()?;
+    let several = radios.len() > 1;
+    let mut read = Vec::new();
+    let mut refused = None;
+    for radio in radios {
+        let (names, channels, nodes) = context.names(&radio)?;
+        let query = match search_query(search, &radio, &channels, &nodes) {
+            Ok(query) => query,
+            // Alone, why it is not there; among several, only if none has it.
+            Err(err) if !several => return Err(err),
+            Err(err) => {
+                refused.get_or_insert(err);
+                continue;
+            }
+        };
+        let hits: Vec<MessageHit> = context
+            .client
+            .get_query(&format!("/radios/{}/messages/search", radio.id), &query)?;
+        read.push((radio, names, hits));
+    }
+    if read.is_empty()
+        && let Some(err) = refused
+    {
+        return Err(err);
+    }
+    // Among several, those where nothing was found are left out.
+    if several {
+        read.retain(|(_, _, hits)| !hits.is_empty());
+    }
+    if context.json {
+        return match read.as_slice() {
+            [(_, _, hits)] if !several => json(hits),
+            _ => json(
+                &read
+                    .iter()
+                    .map(|(radio, _, hits)| serde_json::json!({ "radio": radio.id, "hits": hits }))
+                    .collect::<Vec<_>>(),
+            ),
+        };
+    }
+    if read.iter().all(|(_, _, hits)| hits.is_empty()) {
+        println!("{}", paint(&t("search.none"), style::DIM));
+        return Ok(());
+    }
+    let mut first = true;
+    for (radio, names, hits) in &read {
+        let mut peers: Vec<Peer> = Vec::new();
+        for hit in hits {
+            if !peers.contains(&hit.peer) {
+                peers.push(hit.peer);
+            }
+        }
+        for peer in peers {
+            if !first {
+                println!();
+            }
+            first = false;
+            let chat = chat_cell(peer, names);
+            if several {
+                println!(
+                    "{} · {}",
+                    paint(&radio.name, style::RADIO),
+                    paint(&chat.text, chat.style)
+                );
+            } else {
+                println!("{}", paint(&chat.text, chat.style));
+            }
+            for hit in hits.iter().filter(|hit| hit.peer == peer) {
+                println!("{}", line(&hit.message, names, radio));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A search's query for a radio: the conversations and the author by what
+/// that radio has.
+fn search_query(
+    search: &Search,
+    radio: &Radio,
+    channels: &[Channel],
+    nodes: &[Node],
+) -> Result<Vec<(&'static str, String)>> {
+    let mut query = vec![
+        ("q", search.text.to_owned()),
+        ("limit", search.limit.to_string()),
+    ];
+    let (mut picked_channels, mut picked_nodes) = (Vec::new(), Vec::new());
+    for chat in search.chats {
+        match pick::to(chat, channels, nodes)? {
+            To::Channel(slot) => picked_channels.push(slot.to_string()),
+            To::Node(node) => picked_nodes.push(node.to_string()),
+        }
+    }
+    if !picked_channels.is_empty() {
+        query.push(("channels", picked_channels.join(",")));
+    }
+    if !picked_nodes.is_empty() {
+        query.push(("nodes", picked_nodes.join(",")));
+    }
+    if let Some(by) = search.by {
+        match pick::node(by, nodes) {
+            Ok(node) => query.push(("author", node.to_string())),
+            // On a MeshCore channel, a name is all a sender may have.
+            Err(_) if radio.kind == RadioKind::Meshcore => query.push(("sender", by.to_owned())),
+            Err(err) => return Err(err),
+        }
+    }
+    if search.relevance {
+        query.push(("order", "relevance".to_owned()));
+    }
+    Ok(query)
 }
 
 /// `send`: a message to a channel or a node; with `wait`, until it went,

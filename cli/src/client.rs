@@ -104,6 +104,28 @@ impl Client {
         read(response)
     }
 
+    /// What the API answers at a path asked with a query, its values
+    /// encoded as a URL needs them.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::get`].
+    pub fn get_query<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<T> {
+        let mut request = self
+            .agent
+            .get(self.address(path))
+            .query_pairs(query.iter().map(|(k, v)| (*k, v.as_str())));
+        if let Some(token) = &self.token {
+            request = request.header(TOKEN_HEADER, token);
+        }
+        let response = request.call().with_context(|| self.unreachable())?;
+        read(response)
+    }
+
     /// What the API answers to what is sent to a path.
     ///
     /// # Errors
