@@ -458,6 +458,19 @@ pub fn SectionsTab(
                         </span>
                         <span class="edited gone">"✎"</span>
                     </button>
+                    {crate::settings::node_of().is_none().then(|| view! {
+                        <button
+                            type="button"
+                            class:on=log
+                            on:click=move |_| picked.set(Some(LOG.to_owned()))
+                        >
+                            <span class="state none"></span>
+                            <span class="label">
+                                {move || names::section(i18n.get_locale(), "log")}
+                            </span>
+                            <span class="edited gone">"✎"</span>
+                        </button>
+                    })}
                     {crate::settings::node_of().is_some().then(|| view! {
                         <button
                             type="button"
@@ -495,19 +508,6 @@ pub fn SectionsTab(
                         </span>
                         <span class="edited gone">"✎"</span>
                     </button>
-                    {crate::settings::node_of().is_none().then(|| view! {
-                        <button
-                            type="button"
-                            class:on=log
-                            on:click=move |_| picked.set(Some(LOG.to_owned()))
-                        >
-                            <span class="state none"></span>
-                            <span class="label">
-                                {move || names::section(i18n.get_locale(), "log")}
-                            </span>
-                            <span class="edited gone">"✎"</span>
-                        </button>
-                    })}
                 })}
             </nav>
             // Drawn anew for each section, and as the radio tells it anew,
