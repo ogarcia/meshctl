@@ -204,6 +204,7 @@ meshctl chats                     # the conversations, of every radio
 meshctl nodes tower               # the nodes, those named so
 meshctl messages 0                # a channel's last messages, by slot…
 meshctl messages Óscar            # …or a node's, by name or !id
+meshctl search -i 0 repeater      # messages saying so, in a channel
 meshctl -r 2 send -w 0 hello all  # send, from radio 2, and wait
 meshctl follow                    # messages as they come, every radio
 meshctl -r home trace !0badcafe   # the route to a node and back
