@@ -8,9 +8,9 @@ use crate::channels::{Chat, Fingerprint, Slot, assign, provisional};
 use anyhow::{Context, Result};
 use meshctl_api::link::LinkParams;
 use meshctl_api::{
-    BROADCAST, Badge, BatterySettings, Conversation, MapView, Message, MessageId, MessageStatus,
-    PacketFilter, PacketKind, PacketReach, Peer, Preferences, RadioId, RadioKind, RadioSettings,
-    SightingId,
+    BROADCAST, Badge, BatterySettings, Conversation, MapView, Message, MessageHit, MessageId,
+    MessageStatus, PacketFilter, PacketKind, PacketReach, Peer, Preferences, RadioId, RadioKind,
+    RadioSettings, SearchOrder, SightingId,
 };
 use meshctl_core::mesh::{
     AckWay, ContactPath, Heard, LocalNode, Node, Position, PositionSource, User,
@@ -248,6 +248,70 @@ fn source_from(name: &str) -> Option<PositionSource> {
 /// signed 64-bit ones they fit in, and come back the same way.
 fn u32_from(value: i64) -> u32 {
     u32::try_from(value).unwrap_or_default()
+}
+
+/// Where in a conversation to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Span {
+    /// The newest messages, or those older than one.
+    Before(Option<MessageId>),
+    /// Those newer than one.
+    After(MessageId),
+    /// One and those around it.
+    Around(MessageId),
+}
+
+/// What to search a radio's messages for.
+#[derive(Debug, Clone, Copy)]
+pub struct MessageSearch<'a> {
+    /// The words, each to be in the text.
+    pub text: &'a str,
+    /// Only in these conversations; in any, if none.
+    pub peers: &'a [Peer],
+    /// Only those this node wrote.
+    pub author: Option<u32>,
+    /// Only those whose sender gave this name: on a MeshCore channel, all
+    /// that says who wrote.
+    pub sender: Option<&'a str>,
+    pub order: SearchOrder,
+}
+
+/// Which page of what a search finds: those older than a message, to read
+/// further back the newest first; and past how many, for the most relevant.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SearchPage {
+    pub before: Option<MessageId>,
+    pub offset: u32,
+}
+
+/// The most words a search looks for; the rest are left out.
+const SEARCH_WORDS: usize = 8;
+
+/// Narrows a query on `message_view` to a radio's conversation.
+fn push_peer(query: &mut sqlx::QueryBuilder<sqlx::Sqlite>, radio: RadioId, peer: Peer) {
+    match peer {
+        Peer::Channel { channel } => {
+            query
+                .push("channel_id = (SELECT channel_id FROM channel_slot WHERE radio_id = ")
+                .push_bind(radio)
+                .push(" AND slot = ")
+                .push_bind(i64::from(channel))
+                .push(")");
+        }
+        Peer::Node { node } => {
+            let node = i64::from(node);
+            query
+                .push("radio_id = ")
+                .push_bind(radio)
+                .push(" AND to_num != ")
+                .push_bind(i64::from(BROADCAST))
+                .push(" AND ((outgoing = 1 AND to_num = ")
+                .push_bind(node)
+                .push(") OR (outgoing = 0 AND from_num = ")
+                .push_bind(node)
+                .push("))");
+        }
+    }
 }
 
 const NODE_UPSERT: &str = "INSERT INTO node (radio_id, num, long_name, short_name, hw_model, role,
@@ -1550,6 +1614,8 @@ impl Store {
         Ok(forgotten)
     }
 
+    /// A conversation's messages, oldest first: the newest `limit` of them,
+    /// or those older than `before`.
     pub async fn messages(
         &self,
         radio: RadioId,
@@ -1557,41 +1623,167 @@ impl Store {
         before: Option<MessageId>,
         limit: u32,
     ) -> Result<Vec<Message>> {
-        let before = before.unwrap_or(i64::MAX);
-        let rows: Vec<MessageRow> = match peer {
-            Peer::Channel { channel } => {
-                sqlx::query_as(
-                    "SELECT * FROM message_view
-                    WHERE channel_id = (
-                        SELECT channel_id FROM channel_slot WHERE radio_id = ? AND slot = ?
-                    ) AND id < ?
-                    ORDER BY id DESC LIMIT ?",
-                )
-                .bind(radio)
-                .bind(i64::from(channel))
-                .bind(before)
-                .bind(limit)
-                .fetch_all(&self.pool)
-                .await?
+        self.messages_in(radio, peer, Span::Before(before), limit)
+            .await
+    }
+
+    /// A conversation's messages, oldest first, in a span of it: `limit` of
+    /// them before a message, after one, or around one, that one among them.
+    pub async fn messages_in(
+        &self,
+        radio: RadioId,
+        peer: Peer,
+        span: Span,
+        limit: u32,
+    ) -> Result<Vec<Message>> {
+        let rows = match span {
+            Span::Before(before) => {
+                let mut rows = self
+                    .messages_page(radio, peer, before.unwrap_or(i64::MAX), false, limit)
+                    .await?;
+                rows.reverse();
+                rows
             }
-            Peer::Node { node } => {
-                sqlx::query_as(
-                    "SELECT * FROM message_view
-                    WHERE radio_id = ? AND to_num != ? AND id < ?
-                        AND ((outgoing = 1 AND to_num = ?) OR (outgoing = 0 AND from_num = ?))
-                    ORDER BY id DESC LIMIT ?",
-                )
-                .bind(radio)
-                .bind(i64::from(BROADCAST))
-                .bind(before)
-                .bind(i64::from(node))
-                .bind(i64::from(node))
-                .bind(limit)
-                .fetch_all(&self.pool)
-                .await?
+            Span::After(after) => self.messages_page(radio, peer, after, true, limit).await?,
+            Span::Around(around) => {
+                // The message itself and the older half, then the newer.
+                let newer = limit / 2;
+                let mut rows = self
+                    .messages_page(radio, peer, around.saturating_add(1), false, limit - newer)
+                    .await?;
+                rows.reverse();
+                if newer > 0 {
+                    rows.extend(self.messages_page(radio, peer, around, true, newer).await?);
+                }
+                rows
             }
         };
-        Ok(rows.into_iter().rev().map(MessageRow::message).collect())
+        Ok(rows.into_iter().map(MessageRow::message).collect())
+    }
+
+    /// One page of a conversation from a message on, that one left out:
+    /// newer ones oldest first, or older ones newest first.
+    async fn messages_page(
+        &self,
+        radio: RadioId,
+        peer: Peer,
+        from: MessageId,
+        newer: bool,
+        limit: u32,
+    ) -> Result<Vec<MessageRow>> {
+        let mut query = sqlx::QueryBuilder::new("SELECT * FROM message_view WHERE ");
+        push_peer(&mut query, radio, peer);
+        if newer {
+            query.push(" AND id > ").push_bind(from);
+            query.push(" ORDER BY id LIMIT ").push_bind(limit);
+        } else {
+            query.push(" AND id < ").push_bind(from);
+            query.push(" ORDER BY id DESC LIMIT ").push_bind(limit);
+        }
+        Ok(query.build_query_as().fetch_all(&self.pool).await?)
+    }
+
+    /// The messages a radio keeps whose text has every word looked for, the
+    /// newest first or the most relevant: in any conversation it still has,
+    /// or in some, or by one author. Reactions are left out. Words of three
+    /// letters or more are looked up in the index, which minds neither case
+    /// nor accents and ranks them; shorter ones, in the text itself, minding
+    /// accents, with no rank: with only those, the newest first anyway.
+    /// Nothing if no word is looked for.
+    pub async fn search_messages(
+        &self,
+        radio: RadioId,
+        search: &MessageSearch<'_>,
+        page: SearchPage,
+        limit: u32,
+    ) -> Result<Vec<MessageHit>> {
+        let words: Vec<&str> = search.text.split_whitespace().take(SEARCH_WORDS).collect();
+        if words.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (indexed, short): (Vec<&str>, Vec<&str>) = words
+            .into_iter()
+            .partition(|word| word.chars().count() >= 3);
+        let mut query = sqlx::QueryBuilder::new("SELECT v.* FROM message_view v");
+        if !indexed.is_empty() {
+            // Each word a phrase of its own, whatever it has in it; how well
+            // each message has them, as the index ranks it.
+            let phrases: Vec<String> = indexed
+                .iter()
+                .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
+                .collect();
+            query
+                .push(" JOIN (SELECT rowid, rank FROM message_fts WHERE message_fts MATCH ")
+                .push_bind(phrases.join(" AND "))
+                .push(") f ON f.rowid = v.id");
+        }
+        query.push(" WHERE ");
+        if search.peers.is_empty() {
+            // A channel no longer on the radio is no conversation to go to.
+            query.push("radio_id = ").push_bind(radio).push(
+                " AND (channel_id IS NULL OR channel_id IN (
+                    SELECT channel_id FROM channel_slot WHERE radio_id = ",
+            );
+            query.push_bind(radio).push("))");
+        } else {
+            query.push("(");
+            for (i, peer) in search.peers.iter().enumerate() {
+                if i > 0 {
+                    query.push(" OR ");
+                }
+                query.push("(");
+                push_peer(&mut query, radio, *peer);
+                query.push(")");
+            }
+            query.push(")");
+        }
+        query.push(" AND emoji = 0");
+        for word in short {
+            query
+                .push(" AND instr(lower(text), ")
+                .push_bind(word.to_lowercase())
+                .push(") > 0");
+        }
+        if let Some(author) = search.author {
+            query
+                .push(" AND coalesce(author_num, from_num) = ")
+                .push_bind(i64::from(author));
+        }
+        if let Some(sender) = search.sender {
+            query
+                .push(" AND sender_name = ")
+                .push_bind(sender.to_owned());
+        }
+        if let Some(before) = page.before {
+            query.push(" AND v.id < ").push_bind(before);
+        }
+        match search.order {
+            SearchOrder::Relevance if !indexed.is_empty() => {
+                query.push(" ORDER BY f.rank, v.id DESC");
+            }
+            _ => {
+                query.push(" ORDER BY v.id DESC");
+            }
+        }
+        query.push(" LIMIT ").push_bind(limit);
+        query.push(" OFFSET ").push_bind(page.offset);
+        let rows: Vec<MessageRow> = query.build_query_as().fetch_all(&self.pool).await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let message = row.message();
+                let peer = if message.to == BROADCAST {
+                    Peer::Channel {
+                        channel: message.channel,
+                    }
+                } else if message.outgoing {
+                    Peer::Node { node: message.to }
+                } else {
+                    Peer::Node { node: message.from }
+                };
+                MessageHit { peer, message }
+            })
+            .collect())
     }
 
     /// Takes a radio's channels as just read: each slot's conversation is
@@ -3067,6 +3259,234 @@ mod tests {
                 (Peer::Node { node: 9 }, 3),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_conversation_is_read_after_and_around_a_message() {
+        let store = Store::in_memory().await;
+        let radio = store.add_radio(&home()).await.unwrap().id;
+        for packet in 1..=9 {
+            store
+                .add_message(radio, &text(packet, 9, BROADCAST, false))
+                .await
+                .unwrap();
+        }
+        // Another conversation's, in between, is not among them.
+        store
+            .add_message(radio, &text(10, 9, 7, false))
+            .await
+            .unwrap();
+        let channel = Peer::Channel { channel: 0 };
+        let all = store.messages(radio, channel, None, 50).await.unwrap();
+        let id = |packet: u32| all.iter().find(|m| m.packet_id == packet).unwrap().id;
+        let packets =
+            |messages: Vec<Message>| -> Vec<u32> { messages.iter().map(|m| m.packet_id).collect() };
+
+        let after = store
+            .messages_in(radio, channel, Span::After(id(6)), 2)
+            .await
+            .unwrap();
+        assert_eq!(packets(after), [7, 8]);
+
+        let around = store
+            .messages_in(radio, channel, Span::Around(id(5)), 4)
+            .await
+            .unwrap();
+        assert_eq!(packets(around), [4, 5, 6, 7]);
+        let at_the_start = store
+            .messages_in(radio, channel, Span::Around(id(1)), 4)
+            .await
+            .unwrap();
+        assert_eq!(packets(at_the_start), [1, 2, 3]);
+        let alone = store
+            .messages_in(radio, channel, Span::Around(id(9)), 1)
+            .await
+            .unwrap();
+        assert_eq!(packets(alone), [9]);
+    }
+
+    #[tokio::test]
+    async fn messages_are_found_by_their_words() {
+        let store = Store::in_memory().await;
+        let radio = store.add_radio(&home()).await.unwrap().id;
+        let other = store.add_radio(&home()).await.unwrap().id;
+        let says = |packet_id, from, to, outgoing, said: &str| NewMessageRow {
+            text: said.to_owned(),
+            ..text(packet_id, from, to, outgoing)
+        };
+        for row in [
+            says(1, 9, BROADCAST, false, "Mañana subo al Monte Xalo"),
+            says(2, 9, 7, false, "¿Subes al monte?"),
+            says(3, 7, 9, true, "Sí, mañana a las 10"),
+            says(4, 8, BROADCAST, false, "Que tal o monte"),
+            NewMessageRow {
+                emoji: true,
+                reply_id: Some(1),
+                ..says(5, 8, BROADCAST, false, "monte")
+            },
+        ] {
+            store.add_message(radio, &row).await.unwrap();
+        }
+        store
+            .add_message(other, &says(6, 9, BROADCAST, false, "monte"))
+            .await
+            .unwrap();
+        let find_in = |text: &'static str, peers: Vec<Peer>, author, order| {
+            let store = &store;
+            async move {
+                let search = MessageSearch {
+                    text,
+                    peers: &peers,
+                    author,
+                    sender: None,
+                    order,
+                };
+                store
+                    .search_messages(radio, &search, SearchPage::default(), 50)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|hit| (hit.peer, hit.message.packet_id))
+                    .collect::<Vec<_>>()
+            }
+        };
+        let find = |text: &'static str, peer: Option<Peer>, author| {
+            find_in(
+                text,
+                peer.into_iter().collect(),
+                author,
+                SearchOrder::Recent,
+            )
+        };
+        let channel = Peer::Channel { channel: 0 };
+        let nine = Peer::Node { node: 9 };
+        let eight = Peer::Node { node: 8 };
+
+        // In any case, a piece of a word, the newest first; not reactions,
+        // nor another radio's.
+        assert_eq!(
+            find("MONTE", None, None).await,
+            [(channel, 4), (nine, 2), (channel, 1)]
+        );
+        assert_eq!(
+            find("ont", None, None).await,
+            [(channel, 4), (nine, 2), (channel, 1)]
+        );
+        // Without minding accents, either way.
+        assert_eq!(find("manana", None, None).await, [(nine, 3), (channel, 1)]);
+        assert_eq!(find("súbo", None, None).await, [(channel, 1)]);
+        // Every word, short ones too.
+        assert_eq!(find("mañana  al", None, None).await, [(channel, 1)]);
+        assert_eq!(find("10", None, None).await, [(nine, 3)]);
+        // In some conversations, by one author.
+        assert_eq!(find("monte", Some(nine), None).await, [(nine, 2)]);
+        assert_eq!(
+            find_in("monte", vec![nine, channel], None, SearchOrder::Recent).await,
+            [(channel, 4), (nine, 2), (channel, 1)]
+        );
+        assert!(
+            find_in("monte", vec![eight], None, SearchOrder::Recent)
+                .await
+                .is_empty()
+        );
+        assert_eq!(find("monte", None, Some(8)).await, [(channel, 4)]);
+        // Quotes are words like any other.
+        assert!(find("\"monte", None, None).await.is_empty());
+        assert!(find("   ", None, None).await.is_empty());
+
+        // Further back, the newest first; further on, the most relevant.
+        let first = find("monte", None, None).await;
+        let search = MessageSearch {
+            text: "monte",
+            peers: &[],
+            author: None,
+            sender: None,
+            order: SearchOrder::Recent,
+        };
+        let newest = store
+            .search_messages(radio, &search, SearchPage::default(), 1)
+            .await
+            .unwrap();
+        assert_eq!(newest.len(), 1);
+        let back = SearchPage {
+            before: Some(newest[0].message.id),
+            offset: 0,
+        };
+        let older = store
+            .search_messages(radio, &search, back, 50)
+            .await
+            .unwrap();
+        assert_eq!(older.len(), first.len() - 1);
+
+        // Forgotten, and no longer found.
+        let gone = newest[0].message.id;
+        store.forget_message(radio, gone).await.unwrap();
+        assert_eq!(find("monte", None, None).await, [(nine, 2), (channel, 1)]);
+
+        // The most relevant first: the word in fewer others, the newest
+        // last; with only short words, which are not ranked, the newest
+        // first. Further on, past those read.
+        store
+            .add_message(
+                radio,
+                &says(
+                    7,
+                    8,
+                    BROADCAST,
+                    false,
+                    "Esta tarde imos todos xuntos dar unha volta longa polo monte",
+                ),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            find("monte", None, None).await,
+            [(channel, 7), (nine, 2), (channel, 1)]
+        );
+        assert_eq!(
+            find_in("monte", Vec::new(), None, SearchOrder::Relevance).await,
+            [(nine, 2), (channel, 1), (channel, 7)]
+        );
+        assert_eq!(
+            find_in("al", Vec::new(), None, SearchOrder::Relevance).await,
+            [(nine, 2), (channel, 1)]
+        );
+        let relevant = MessageSearch {
+            order: SearchOrder::Relevance,
+            ..search
+        };
+        let on = SearchPage {
+            before: None,
+            offset: 1,
+        };
+        let rest = store
+            .search_messages(radio, &relevant, on, 50)
+            .await
+            .unwrap();
+        let rest: Vec<_> = rest.iter().map(|h| h.message.packet_id).collect();
+        assert_eq!(rest, [1, 7]);
+
+        // By the name a sender gave, as on a MeshCore channel, with no node.
+        store
+            .add_message(
+                radio,
+                &NewMessageRow {
+                    sender_name: Some("EA1XYZ".to_owned()),
+                    ..says(8, 0, BROADCAST, false, "Subo ao monte")
+                },
+            )
+            .await
+            .unwrap();
+        let named = MessageSearch {
+            sender: Some("EA1XYZ"),
+            ..search
+        };
+        let found = store
+            .search_messages(radio, &named, SearchPage::default(), 50)
+            .await
+            .unwrap();
+        let found: Vec<_> = found.iter().map(|h| h.message.packet_id).collect();
+        assert_eq!(found, [8]);
     }
 
     #[tokio::test]

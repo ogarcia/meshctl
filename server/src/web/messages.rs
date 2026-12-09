@@ -5,13 +5,14 @@
 
 use super::AppState;
 use crate::radios::SendFailure;
+use crate::store::{MessageSearch, SearchPage, Span};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
-    Conversation, ConversationMute, ConversationRead, Error, ErrorCode, Message, MessageId,
-    MessageRoute, NewMessage, Packet, Peer, PositionShare, RadioId,
+    Conversation, ConversationMute, ConversationRead, Error, ErrorCode, Message, MessageHit,
+    MessageId, MessageRoute, NewMessage, Packet, Peer, PositionShare, RadioId, SearchOrder,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -30,6 +31,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(read))
         .routes(routes!(mute))
         .routes(routes!(messages, send, forget_conversation))
+        .routes(routes!(search))
         .routes(routes!(forget))
         .routes(routes!(message_packet))
         .routes(routes!(message_routes))
@@ -152,6 +154,11 @@ struct Which {
     node: Option<u32>,
     /// Only messages older than this one, to read further back.
     before: Option<MessageId>,
+    /// Only messages newer than this one, to read on.
+    after: Option<MessageId>,
+    /// This message and those around it, half older and half newer, to go
+    /// to it.
+    around: Option<MessageId>,
     /// How many, 50 if not said and at most 500.
     limit: Option<u32>,
 }
@@ -160,7 +167,9 @@ struct Which {
 ///
 /// The messages of a channel (`channel`) or exchanged with a node (`node`),
 /// the newest page of them, oldest first. Pass the first one's id as `before`
-/// for the page before it.
+/// for the page before it, the last one's as `after` for the page after it,
+/// or a message's as `around` for the page it is in the middle of; one of
+/// them at most.
 #[utoipa::path(
     get,
     path = "/radios/{radio}/messages",
@@ -168,7 +177,7 @@ struct Which {
     params(("radio" = RadioId, Path, description = "The radio's id"), Which),
     responses(
         (status = 200, description = "The messages", body = Vec<Message>),
-        (status = 400, description = "Neither a channel nor a node, or both", body = Error),
+        (status = 400, description = "Neither a channel nor a node, or both; or more than one of before, after and around", body = Error),
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "There is no such radio", body = Error),
     )
@@ -183,13 +192,121 @@ async fn messages(
         (None, Some(node)) => Peer::Node { node },
         _ => return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest),
     };
+    let span = match (which.before, which.after, which.around) {
+        (before, None, None) => Span::Before(before),
+        (None, Some(after), None) => Span::After(after),
+        (None, None, Some(around)) => Span::Around(around),
+        _ => return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest),
+    };
     let limit = which.limit.unwrap_or(PAGE).clamp(1, PAGE_MAX);
+    match state.radios.messages(radio, peer, span, limit).await {
+        Ok(Some(messages)) => Json(messages).into_response(),
+        Ok(None) => error(StatusCode::NOT_FOUND, ErrorCode::NotFound),
+        Err(err) => failed(&err),
+    }
+}
+
+/// What to search a radio's messages for, and which page of what is found.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct Search {
+    /// The words to look for, each to be in the text: of three letters or
+    /// more, minding neither case nor accents; shorter, as written. Eight
+    /// at most; the rest are left out.
+    q: String,
+    /// Only in these channels, by their slots, separated by commas.
+    channels: Option<String>,
+    /// Only in the direct messages exchanged with these nodes, or in these
+    /// rooms, by their numbers, separated by commas.
+    nodes: Option<String>,
+    /// Only those this node wrote: the sender, or a room post's author.
+    author: Option<u32>,
+    /// Only those whose sender gave this name, as on MeshCore channels, where
+    /// that is all that says who wrote.
+    sender: Option<String>,
+    /// `recent`, the newest first, as by default; or `relevance`, those that
+    /// have the words the most first.
+    order: Option<SearchOrder>,
+    /// Only messages older than this one: the newest first, to read further
+    /// back.
+    before: Option<MessageId>,
+    /// Past how many: the most relevant first, to read further.
+    offset: Option<u32>,
+    /// How many, 50 if not said and at most 500.
+    limit: Option<u32>,
+}
+
+/// Numbers separated by commas; none if any is not one.
+fn numbers(list: Option<&str>) -> Option<Vec<u32>> {
+    list.map_or(Some(Vec::new()), |list| {
+        list.split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(|n| n.parse().ok())
+            .collect()
+    })
+}
+
+/// Search messages
+///
+/// The messages the radio keeps with every word looked for in their text,
+/// each with the conversation it is in: in any of the radio's conversations,
+/// or only in some channels (`channels`) and with some nodes (`nodes`), or
+/// only by one author (`author`). The newest first, `before` the last one's
+/// id for the next page; or the most relevant first (`order=relevance`),
+/// `offset` as many as read for the next page. Reactions are left out, and so
+/// are the messages of channels no longer on the radio. Messages are indexed
+/// as they are kept; those kept before meshctl 0.22.0 were indexed when it
+/// first started.
+#[utoipa::path(
+    get,
+    path = "/radios/{radio}/messages/search",
+    tag = "chat",
+    params(("radio" = RadioId, Path, description = "The radio's id"), Search),
+    responses(
+        (status = 200, description = "The messages found", body = Vec<MessageHit>),
+        (status = 400, description = "No word to look for, or a channel or node that is no number", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+    )
+)]
+async fn search(
+    State(state): State<AppState>,
+    Path(radio): Path<RadioId>,
+    Query(search): Query<Search>,
+) -> Response {
+    let (Some(channels), Some(nodes)) = (
+        numbers(search.channels.as_deref()),
+        numbers(search.nodes.as_deref()),
+    ) else {
+        return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
+    };
+    if search.q.trim().is_empty() {
+        return error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest);
+    }
+    let peers: Vec<Peer> = channels
+        .into_iter()
+        .map(|channel| Peer::Channel { channel })
+        .chain(nodes.into_iter().map(|node| Peer::Node { node }))
+        .collect();
+    let what = MessageSearch {
+        text: &search.q,
+        peers: &peers,
+        author: search.author,
+        sender: search.sender.as_deref(),
+        order: search.order.unwrap_or_default(),
+    };
+    let page = SearchPage {
+        before: search.before,
+        offset: search.offset.unwrap_or(0),
+    };
+    let limit = search.limit.unwrap_or(PAGE).clamp(1, PAGE_MAX);
     match state
         .radios
-        .messages(radio, peer, which.before, limit)
+        .search_messages(radio, &what, page, limit)
         .await
     {
-        Ok(Some(messages)) => Json(messages).into_response(),
+        Ok(Some(hits)) => Json(hits).into_response(),
         Ok(None) => error(StatusCode::NOT_FOUND, ErrorCode::NotFound),
         Err(err) => failed(&err),
     }

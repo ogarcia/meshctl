@@ -6,15 +6,17 @@
 //! that keeps that mesh current. They are started, restarted and stopped as
 //! radios are added, changed and removed.
 
-use crate::store::{Answered, NewMessageRow, RadioRecord, Store, now};
+use crate::store::{
+    Answered, MessageSearch, NewMessageRow, RadioRecord, SearchPage, Span, Store, now,
+};
 use anyhow::Result;
 use meshctl_api::{
     BADGE_COLORS, Badge, BadgeContent, ChannelSecret, Conversation, ErrorCode, FixedPosition, Hop,
-    LinkContents, LinkState, MapView, Message, MessageId, MessageStatus, NewMessage, NewRequest,
-    NodeAccess, NodeCheck, NodeLatest, NodeLogin, NodeRoute, NodeSettings, NodeSettingsChange,
-    NodeTelemetry, Pace, Packet, PacketFilter, Peer, PositionShare, Preferences, Radio, RadioId,
-    RadioKind, RadioSettings, Request, RequestKind, SectionSecret, SettingsApplied,
-    SettingsSection, SightingId, Status, TelemetryPoint, TelemetrySeries, Waits,
+    LinkContents, LinkState, MapView, Message, MessageHit, MessageId, MessageStatus, NewMessage,
+    NewRequest, NodeAccess, NodeCheck, NodeLatest, NodeLogin, NodeRoute, NodeSettings,
+    NodeSettingsChange, NodeTelemetry, Pace, Packet, PacketFilter, Peer, PositionShare,
+    Preferences, Radio, RadioId, RadioKind, RadioSettings, Request, RequestKind, SectionSecret,
+    SettingsApplied, SettingsSection, SightingId, Status, TelemetryPoint, TelemetrySeries, Waits,
 };
 use meshctl_core::link::Transport;
 use meshctl_core::mesh::{self, AckWay, MeshState};
@@ -2634,13 +2636,30 @@ impl Radios {
         &self,
         id: RadioId,
         peer: Peer,
-        before: Option<MessageId>,
+        span: Span,
         limit: u32,
     ) -> Result<Option<Vec<Message>>> {
         if self.mesh(id).is_none() {
             return Ok(None);
         }
-        Ok(Some(self.store.messages(id, peer, before, limit).await?))
+        Ok(Some(self.store.messages_in(id, peer, span, limit).await?))
+    }
+
+    /// The messages a radio keeps that have what is looked for, in the order
+    /// asked; none if there is no such radio.
+    pub async fn search_messages(
+        &self,
+        id: RadioId,
+        search: &MessageSearch<'_>,
+        page: SearchPage,
+        limit: u32,
+    ) -> Result<Option<Vec<MessageHit>>> {
+        if self.mesh(id).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(
+            self.store.search_messages(id, search, page, limit).await?,
+        ))
     }
 
     /// Asks a node for something it tells on request; the answer, or the lack

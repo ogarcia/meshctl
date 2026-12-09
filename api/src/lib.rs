@@ -2414,6 +2414,28 @@ pub enum Peer {
     Node { node: u32 },
 }
 
+/// How the messages found searching go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SearchOrder {
+    /// The newest first.
+    #[default]
+    Recent,
+    /// Those that have the words looked for the most first, as the index
+    /// ranks them: in fewer words, more times; the newest first among the
+    /// same.
+    Relevance,
+}
+
+/// A message found searching, and the conversation it is in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MessageHit {
+    pub peer: Peer,
+    pub message: Message,
+}
+
 /// A conversation, and where it was left.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
