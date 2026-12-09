@@ -2624,6 +2624,11 @@ fn RadioSidebar() -> impl IntoView {
                 "item"
             }
         };
+        let icon = match page {
+            Page::Map => crate::phone::MAP,
+            Page::Nodes => crate::phone::ANTENNA,
+            _ => crate::phone::ACTIVITY,
+        };
         let (label, count) = match page {
             Page::Map => (
                 t!(i18n, page_map).into_any(),
@@ -2644,6 +2649,7 @@ fn RadioSidebar() -> impl IntoView {
         };
         view! {
             <button class=class on:click=move |_| live.go(page)>
+                <span class="page-icon" inner_html=icon></span>
                 {label}
                 {count.map(|count| view! { <span class="count">{count}</span> })}
             </button>

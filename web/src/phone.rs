@@ -14,10 +14,12 @@ use leptos::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
-const MAP: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/map.svg");
-const ANTENNA: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/antenna.svg");
+pub(crate) const MAP: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/map.svg");
+pub(crate) const ANTENNA: &str =
+    include_str!("../vendor/tabler-icons-3.51.0/icons/outline/antenna.svg");
 const MESSAGE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/message.svg");
-const ACTIVITY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/activity.svg");
+pub(crate) const ACTIVITY: &str =
+    include_str!("../vendor/tabler-icons-3.51.0/icons/outline/activity.svg");
 const DOTS: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/dots.svg");
 
 /// The tab a page is under.

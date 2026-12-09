@@ -730,6 +730,11 @@
       .link-adder .buttons { display: flex; justify-content: flex-end; gap: 8px; }
       /* A radio's pages, over its conversations, which scroll under them. */
       .sidebar-pages { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px; }
+      /* Each page by the icon its tab has on a phone, as a conversation by its
+         mark. */
+      .page-icon { display: flex; flex: none; }
+      .page-icon svg { width: 18px; height: 18px; stroke-width: 1.75; }
+      .item.active .page-icon { color: var(--mc-primary); }
       .sidebar-pages + .sidebar-body > h2:first-child { margin-top: 6px; }
       /* A line under the pages only while something of the list is out of
          view under them: drawn always, and covered by a strip that scrolls

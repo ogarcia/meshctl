@@ -294,6 +294,7 @@ pub fn SearchItem() -> impl IntoView {
             aria-keyshortcuts="/"
             on:click=move |_| open(live)
         >
+            <span class="page-icon" inner_html=SEARCH></span>
             <span class="label">{t!(i18n, search_title)}</span>
         </button>
     }
