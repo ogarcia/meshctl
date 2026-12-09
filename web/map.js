@@ -118,6 +118,14 @@ window.meshctlMap = (() => {
   let waypointPopup = null;
   let waypointPopupFor = null;
 
+  // A key used on the page gives a map pressed its focus ring back, as
+  // `create` says.
+  document.addEventListener("keydown", (event) => {
+    if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(event.key)) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    for (const map of document.querySelectorAll(".map.pointed")) map.classList.remove("pointed");
+  });
+
   // A colour of the interface's, as the style sheet has it now.
   const color = (name) =>
     getComputedStyle(document.body).getPropertyValue(name).trim();
@@ -200,6 +208,15 @@ window.meshctlMap = (() => {
     for (const kind of ["pointerdown", "wheel", "keydown"]) {
       target.addEventListener(kind, () => (touched = true), { passive: true });
     }
+    // Leaflet focuses the map itself as it is pressed, which a browser
+    // takes for the keyboard's doing when a key was the last thing pressed,
+    // as one to reload the page: the ring would show for a click. Pressed,
+    // it has none until a key is used on the page: Tab back to it, or its
+    // arrows. Not for one alone that goes with others, as to change tabs,
+    // which gives it its focus back as it was.
+    target.addEventListener("pointerdown", () => target.classList.add("pointed"), {
+      passive: true,
+    });
     map.on("moveend", () => {
       if (!touched) return;
       clearTimeout(saveTimer);

@@ -3521,7 +3521,7 @@
       }
       /* Leaflet's map, over the panes drawn over its own ring. */
       .map.leaflet-container:focus-visible { outline: none; }
-      .map.leaflet-container:focus-visible::after {
+      .map.leaflet-container:focus-visible:not(.pointed)::after {
         content: "";
         position: absolute;
         inset: 0;
