@@ -19,6 +19,13 @@ const INFO: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/inf
 const GITHUB: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/brand-github.svg");
 const BUG: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/bug.svg");
 const FLAG: &str = include_str!("../icons/flag-eu.svg");
+const REFRESH: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/refresh.svg");
+const DOWNLOAD: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/download.svg");
+const CHECK: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/circle-check.svg");
+const WARNING: &str =
+    include_str!("../vendor/tabler-icons-3.51.0/icons/outline/alert-triangle.svg");
+/// meshctl's latest release, as GitHub's API tells it to any page.
+const LATEST: &str = "https://api.github.com/repos/ogarcia/meshctl/releases/latest";
 
 /// meshctl's logo: the mesh, its main node a gear, as assets/icons/meshctl.svg
 /// draws it, in the colour of the text around.
@@ -58,6 +65,115 @@ fn ask_version(live: Live) {
             live.version.set(Some(shown));
         }
     });
+}
+
+/// The latest release, of what GitHub says of it.
+#[derive(serde::Deserialize)]
+struct Release {
+    tag_name: String,
+    html_url: String,
+}
+
+/// How looking for a newer release went.
+#[derive(Debug, Clone, PartialEq)]
+enum Update {
+    Looking,
+    Current,
+    Newer { version: String, url: String },
+    Failed,
+}
+
+/// A version as it is ordered: its numbers, then whether it is the release
+/// itself, as one in the making (`-dev`) goes before the release of its
+/// numbers.
+fn rank(version: &str) -> Option<(u64, u64, u64, bool)> {
+    let version = version.trim().trim_start_matches('v');
+    let version = version.split_once('+').map_or(version, |(v, _)| v);
+    let (numbers, released) = match version.split_once('-') {
+        Some((numbers, _)) => (numbers, false),
+        None => (version, true),
+    };
+    let mut parts = numbers.split('.').map(|part| part.parse::<u64>().ok());
+    Some((parts.next()??, parts.next()??, parts.next()??, released))
+}
+
+/// Asks GitHub for the latest release, and tells it apart from this one.
+async fn look_for_update() -> Update {
+    let Ok(ours) = daemon::version().await else {
+        return Update::Failed;
+    };
+    let Ok(response) = gloo_net::http::Request::get(LATEST).send().await else {
+        return Update::Failed;
+    };
+    if !response.ok() {
+        return Update::Failed;
+    }
+    let Ok(latest) = response.json::<Release>().await else {
+        return Update::Failed;
+    };
+    match (rank(&latest.tag_name), rank(&ours.version)) {
+        (Some(theirs), Some(mine)) if theirs > mine => Update::Newer {
+            version: latest.tag_name,
+            url: latest.html_url,
+        },
+        (Some(_), Some(_)) => Update::Current,
+        _ => Update::Failed,
+    }
+}
+
+/// The way to look for a newer release, and what was found.
+#[component]
+fn UpdateCheck() -> impl IntoView {
+    let i18n = use_i18n();
+    let update = RwSignal::new(None::<Update>);
+    let look = move |_| {
+        update.set(Some(Update::Looking));
+        spawn_local(async move {
+            update.try_set(Some(look_for_update().await));
+        });
+    };
+    let button = move |again: bool| {
+        view! {
+            <button type="button" on:click=look>
+                <span class="icon" inner_html=REFRESH></span>
+                {if again {
+                    t!(i18n, about_check_again).into_any()
+                } else {
+                    t!(i18n, about_check).into_any()
+                }}
+            </button>
+        }
+    };
+    move || match update.get() {
+        None => button(false).into_any(),
+        Some(Update::Looking) => view! {
+            <span class="dim">{t!(i18n, about_checking)}</span>
+        }
+        .into_any(),
+        Some(Update::Current) => view! {
+            <span class="about-said ok">
+                <span class="icon" inner_html=CHECK></span>
+                {t!(i18n, about_current)}
+            </span>
+        }
+        .into_any(),
+        Some(Update::Newer { version, url }) => view! {
+            <span class="about-said">{t!(i18n, about_newer, version = version)}</span>
+            <a class="button primary" href=url target="_blank" rel="noopener">
+                <span class="icon" inner_html=DOWNLOAD></span>
+                {t!(i18n, about_download)}
+            </a>
+        }
+        .into_any(),
+        Some(Update::Failed) => view! {
+            <span class="about-said bad">
+                <span class="icon" inner_html=WARNING></span>
+                {t!(i18n, about_check_failed)}
+            </span>
+            {button(true)}
+        }
+        .into_any(),
+    }
 }
 
 /// The foot of meshctl's settings, and of a phone's "More": its logo, its
@@ -126,6 +242,9 @@ pub fn AboutDialog() -> impl IntoView {
                         <Logo class="about-logo" />
                         <h2 id="about-title">"meshctl"</h2>
                         <p class="about-version">{move || version.get().unwrap_or_default()}</p>
+                        <div class="about-update">
+                            <UpdateCheck />
+                        </div>
                         <p>{t!(i18n, about_text)}</p>
                         <nav class="about-links" aria-label=move || t_string!(i18n, about_title)>
                             <a class="button" href=WEBSITE target="_blank" rel="noopener">
@@ -173,5 +292,20 @@ pub fn AboutDialog() -> impl IntoView {
                 </div>
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rank;
+
+    #[test]
+    fn versions_in_the_making_go_before_their_release() {
+        assert!(rank("0.22.0") > rank("0.22.0-dev"));
+        assert!(rank("0.22.0-dev") > rank("0.21.0"));
+        assert!(rank("0.21.1") > rank("0.21.0"));
+        assert!(rank("0.10.0") > rank("0.9.1"));
+        assert_eq!(rank("v1.2.3"), rank("1.2.3+abc"));
+        assert_eq!(rank("nonsense"), None);
     }
 }
