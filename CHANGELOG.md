@@ -3,6 +3,95 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.22.0 (2026-12-09)
+
+The radio's messages searched, notifications sent on to services on the
+web, and a moving node's track on the map.
+
+### Search
+
+- "Search messages", among the radio's pages, looks for words in all its
+  messages, as writing pauses, minding neither case nor accents: a piece
+  of three letters or more of any word is found, in any language. `/`
+  goes to it from anywhere nothing is being written.
+- What it finds goes by conversation, the newest first or the most
+  relevant, each message with its author and the words marked. Chips
+  narrow it to some channels, rooms or direct conversations, and to an
+  author: a node, or, on MeshCore channels, the name a sender gave.
+- A message found opens its conversation around it, ringed a moment; the
+  search stays as it was left, to go on through it.
+- A conversation reads on as it is scrolled, older messages past the
+  newest 200 it was limited to, and newer ones while away from the end;
+  "Go to the latest" goes back there.
+- `meshctl search` does the same on the command line, in every radio when
+  none is said.
+
+### Notifications
+
+- Destinations: notifications go, besides the apps and the panel, to as
+  many services on the web as wanted, whether notifications are on there
+  or not. A generic webhook, which gets a fixed JSON; Discord, Slack,
+  Telegram and ntfy; or a custom one, with the fields picked under the
+  keys given, fixed ones, other headers and its method. A generic or
+  custom one may be let in by credentials or a token.
+- Each is told of the kinds of news it is set to be, messages, waypoints
+  or the system's, with what messages say or not, of every radio or those
+  picked. One that fails is tried twice again, and how it last failed is
+  shown; one can be tried as written, saved or not, and a Telegram bot's
+  chat is found on a button.
+- A radio's link down for two minutes is notified of, and once it is
+  back, wherever a MeshCore radio full is.
+- The guide tells of each service, and the JSON a generic one gets.
+
+### Map
+
+- A node that moved has a button over the small map on its page that
+  shows its track on the map: a line in its colour fading back to the
+  oldest, a dot on each place telling when, over as long as the map shows
+  nodes heard, or a day. It comes from what is kept already: the
+  positions sent on Meshtastic, the adverts on MeshCore. It stays until
+  the same button takes it away, or the node is forgotten.
+- A click on the PNG map no longer shows its focus ring, as after a key
+  to reload the page or back from another tab; Tab and the arrows still
+  do.
+- On the vector map, waypoints and a coverage's site go under the nodes,
+  as on the PNG one, rather than over them.
+
+### Settings
+
+- Once a section's change is read back, the panel says the node has it,
+  or which settings it did not take, as one it clamped or ignored.
+- A Meshtastic radio's log goes after its security in the device tab,
+  rather than last.
+
+### Interface
+
+- The radio's pages in the sidebar have each the icon its tab has on a
+  phone.
+- The about window looks for a newer release on a button, and only then:
+  it says this one is the latest, or which is newer, with the way to
+  download it.
+
+### Apps
+
+- The desktop app looks for radios by Bluetooth with every adapter that
+  is on, not the first alone, and reaches one by the adapter that hears
+  it best, then the next; looking takes four seconds instead of eight.
+  Windows goes as before.
+- The guide tells how to pair a radio with `bluetoothctl` on Linux, when
+  the system's settings never ask for its PIN.
+
+### API
+
+- `GET /radios/{radio}/messages/search`, and messages read after one or
+  around one; the messages kept before are indexed on upgrading.
+- `/notifications/targets`, the destinations, with
+  `/notifications/targets/test` to try one and
+  `/notifications/telegram-chats` to find a bot's chats.
+- `GET /radios/{radio}/nodes/{node}/track`, a node's track, and `PUT` on
+  it, whether the map draws it; a radio has `map_tracks`.
+- All of it in one migration, 0024.
+
 ## 0.21.1 (2026-12-08)
 
 - A coverage reaches 100 km, rather than 50: from a hill, LoRa goes well
