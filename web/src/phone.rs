@@ -25,7 +25,7 @@ fn tab_of(page: Page) -> Page {
     match page {
         Page::Map => Page::Map,
         Page::Nodes | Page::Node | Page::NodeSettings => Page::Nodes,
-        Page::Chats | Page::Chat | Page::Channels => Page::Chats,
+        Page::Chats | Page::Chat | Page::Channels | Page::Search => Page::Chats,
         Page::Packets => Page::Packets,
         Page::More
         | Page::RadioSettings
@@ -61,7 +61,7 @@ pub fn is_tab(page: Page) -> bool {
 /// own way back.
 pub fn back_of(page: Page) -> Option<Page> {
     match page {
-        Page::Chat | Page::Channels => Some(Page::Chats),
+        Page::Chat | Page::Channels | Page::Search => Some(Page::Chats),
         Page::RadioSettings
         | Page::Preferences
         | Page::Radios
@@ -70,6 +70,15 @@ pub fn back_of(page: Page) -> Option<Page> {
         | Page::Data => Some(Page::More),
         _ => None,
     }
+}
+
+/// Where the page shown goes back to, on a phone: a conversation opened
+/// from the search, to the search, to go on through what it found.
+fn back_to(live: Live, page: Page) -> Option<Page> {
+    if page == Page::Chat && live.came_from.get_untracked() == Page::Search {
+        return Some(Page::Search);
+    }
+    back_of(page)
 }
 
 /// The bar of tabs at the foot.
@@ -172,7 +181,7 @@ pub fn PhoneBack() -> impl IntoView {
     };
     move || {
         let page = live.page.get();
-        back_of(page).map(|to| {
+        back_to(live, page).map(|to| {
             let wide = (page == Page::RadioSettings)
                 .then(|| button("icon-button wide-back", live.came_from.get()));
             view! {
@@ -278,6 +287,7 @@ pub fn RadioSheet() -> impl IntoView {
 pub fn ChatsView() -> impl IntoView {
     view! {
         <div class="phone-list">
+            <crate::search::PhoneSearchItem />
             <Conversations />
         </div>
     }
@@ -345,7 +355,7 @@ fn hardware_back(live: Live) -> bool {
     let document = document();
     let has = |selector: &str| document.query_selector(selector).ok().flatten().is_some();
     // Each of these closes on Escape.
-    if has(".modal-back, .sheet-back, .drawer, .emoji-popover") {
+    if has(".modal-back, .sheet-back, .drawer, .emoji-popover, .picker-menu") {
         let init = web_sys::KeyboardEventInit::new();
         init.set_key("Escape");
         if let Ok(escape) =
@@ -392,7 +402,7 @@ fn hardware_back(live: Live) -> bool {
         return true;
     }
     if narrow() {
-        match back_of(page) {
+        match back_to(live, page) {
             Some(to) => live.go_back_to(to),
             None => live.go(Page::Map),
         }

@@ -14,9 +14,10 @@ use gloo_net::websocket::futures::WebSocket;
 use meshctl_api::events::{ClientMessage, EVENTS_PATH, Hello, ServerMessage};
 use meshctl_api::{
     API_V1, Channel, ChannelHistory, ChannelOrder, ChannelSecret, Conversation, Error, ErrorCode,
-    MapView, Message, NewMessage, Node, NodeSettings, NodeSettingsChange, Packet, PacketFilter,
-    Peer, Preferences, Radio, RadioId, RadioOrder, RadioSettings, SectionChange, SectionSecret,
-    SettingsApplied, SettingsSection, SightingId, Status, TOKEN_HEADER,
+    MapView, Message, MessageHit, MessageId, NewMessage, Node, NodeSettings, NodeSettingsChange,
+    Packet, PacketFilter, Peer, Preferences, Radio, RadioId, RadioOrder, RadioSettings,
+    SearchOrder, SectionChange, SectionSecret, SettingsApplied, SettingsSection, SightingId,
+    Status, TOKEN_HEADER,
 };
 use serde::de::DeserializeOwned;
 use std::rc::Rc;
@@ -161,6 +162,61 @@ pub async fn messages(radio: RadioId, peer: Peer) -> Result<Vec<Message>, Failur
         Peer::Node { node } => format!("node={node}"),
     };
     get(&format!("/radios/{radio}/messages?{which}&limit=200")).await
+}
+
+/// How many messages found a page of them has: fewer, and there are no more.
+pub const SEARCH_PAGE: usize = 50;
+
+/// The messages a radio keeps with every word looked for, in an order: in
+/// some conversations or by one author, if said; before one, the newest
+/// first, or past so many, the most relevant first, for the next pages.
+pub async fn search_messages(
+    radio: RadioId,
+    text: &str,
+    peers: &[Peer],
+    author: Option<u32>,
+    order: SearchOrder,
+    before: Option<MessageId>,
+    offset: usize,
+) -> Result<Vec<MessageHit>, Failure> {
+    let mut query = format!(
+        "q={}&limit={SEARCH_PAGE}",
+        String::from(js_sys::encode_uri_component(text))
+    );
+    let list = |numbers: Vec<String>| numbers.join(",");
+    let channels: Vec<String> = peers
+        .iter()
+        .filter_map(|peer| match peer {
+            Peer::Channel { channel } => Some(channel.to_string()),
+            Peer::Node { .. } => None,
+        })
+        .collect();
+    let nodes: Vec<String> = peers
+        .iter()
+        .filter_map(|peer| match peer {
+            Peer::Node { node } => Some(node.to_string()),
+            Peer::Channel { .. } => None,
+        })
+        .collect();
+    if !channels.is_empty() {
+        query.push_str(&format!("&channels={}", list(channels)));
+    }
+    if !nodes.is_empty() {
+        query.push_str(&format!("&nodes={}", list(nodes)));
+    }
+    if let Some(author) = author {
+        query.push_str(&format!("&author={author}"));
+    }
+    if order == SearchOrder::Relevance {
+        query.push_str("&order=relevance");
+    }
+    if let Some(before) = before {
+        query.push_str(&format!("&before={before}"));
+    }
+    if offset > 0 {
+        query.push_str(&format!("&offset={offset}"));
+    }
+    get(&format!("/radios/{radio}/messages/search?{query}")).await
 }
 
 pub async fn send_message(radio: RadioId, message: &NewMessage) -> Result<Message, Failure> {

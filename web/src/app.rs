@@ -117,6 +117,8 @@ pub enum Page {
     Nodes,
     /// What the selected radio hears, as it hears it.
     Packets,
+    /// The selected radio's messages, searched.
+    Search,
     /// The open conversation.
     Chat,
     /// The open node.
@@ -429,6 +431,8 @@ pub struct Live {
     /// The lines of the log of the radio whose log is open, numbered as
     /// they came: none, while none is.
     pub radio_log: RwSignal<crate::radio_log::Feed>,
+    /// The search of the selected radio's messages, as it was left.
+    pub search: crate::search::Searching,
 }
 
 impl Live {
@@ -529,6 +533,7 @@ impl Live {
             console: RwSignal::new(Vec::new()),
             discovery: RwSignal::new(None),
             radio_log: RwSignal::new((None, Vec::new())),
+            search: crate::search::Searching::new(),
         }
     }
 
@@ -2203,6 +2208,7 @@ fn Shell() -> impl IntoView {
 #[component]
 fn Frame() -> impl IntoView {
     let live = expect_context::<Live>();
+    crate::search::wire_key(live);
     let class = move || {
         if live.menu.get() {
             "app menu-open"
@@ -2329,6 +2335,7 @@ fn Content() -> impl IntoView {
         Shown::Page(Page::Chat) => view! { <ChatView /> }.into_any(),
         Shown::Page(Page::Node) => view! { <NodeView /> }.into_any(),
         Shown::Page(Page::Packets) => view! { <PacketsView /> }.into_any(),
+        Shown::Page(Page::Search) => view! { <crate::search::SearchView /> }.into_any(),
         Shown::Page(Page::RadioSettings) => view! { <SettingsView /> }.into_any(),
         Shown::Page(Page::Channels) => view! { <SettingsView channels=true /> }.into_any(),
         Shown::Page(Page::NodeSettings) => {
@@ -2570,6 +2577,7 @@ fn RadioSidebar() -> impl IntoView {
                 {page_item(Page::Map)}
                 {page_item(Page::Nodes)}
                 {page_item(Page::Packets)}
+                <crate::search::SearchItem />
             </nav>
             <div class="sidebar-body">
                 <Conversations />
@@ -3199,6 +3207,7 @@ fn Topbar() -> impl IntoView {
             </div>
         }
         .into_any(),
+        Page::Search => view! { <h1>{t!(i18n, search_title)}</h1> }.into_any(),
         // On a phone: the way to the radio's channels, to edit them.
         Page::Chats => view! {
             <h1 class="page-title">{t!(i18n, page_chats)}</h1>

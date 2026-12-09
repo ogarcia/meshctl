@@ -50,6 +50,7 @@ mod remote_nodes;
 mod rooms;
 mod route_edit;
 mod save;
+mod search;
 mod sections;
 mod settings;
 mod shared;

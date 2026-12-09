@@ -588,7 +588,7 @@ pub(crate) async fn send(
 }
 
 /// Who wrote a message, as the conversation shows it.
-fn author_of(live: Live, message: &Message) -> String {
+pub(crate) fn author_of(live: Live, message: &Message) -> String {
     if message.outgoing {
         return live.status.with(|s| {
             s.as_ref()
@@ -647,7 +647,7 @@ const AWAY: i32 = 240;
 
 /// The local day something happened, as year, month and day in a number:
 /// 20261123 for 23 November 2026.
-fn day_of(at: i64) -> i64 {
+pub(crate) fn day_of(at: i64) -> i64 {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(at as f64 * 1000.0));
     i64::from(date.get_full_year()) * 10_000
         + i64::from(date.get_month() + 1) * 100
@@ -655,14 +655,14 @@ fn day_of(at: i64) -> i64 {
 }
 
 /// The hour and minute of something, as the time a message shows.
-fn clock(at: i64) -> String {
+pub(crate) fn clock(at: i64) -> String {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(at as f64 * 1000.0));
     format!("{:02}:{:02}", date.get_hours(), date.get_minutes())
 }
 
 /// A day as a conversation names it: today, yesterday, the day of the week
 /// within a week, the day and month this year, and with the year before.
-fn day_name(i18n: I18nContext<Locale>, day: i64, now: u32) -> String {
+pub(crate) fn day_name(i18n: I18nContext<Locale>, day: i64, now: u32) -> String {
     let (year, month, date) = (day / 10_000, day / 100 % 100, day % 100);
     let midnight = |y: f64, m: f64, d: f64| {
         js_sys::Date::new_with_year_month_day(y as u32, m as i32, d as i32)
