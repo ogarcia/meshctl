@@ -1330,7 +1330,7 @@ impl Live {
             match done {
                 Ok(traceroute) => {
                     // A MeshCore radio sends one whenever asked.
-                    if self.selected_kind() != Some(meshctl_api::RadioKind::Meshcore) {
+                    if self.kind.get_untracked() != Some(meshctl_api::RadioKind::Meshcore) {
                         self.paced(Pace::Traceroute);
                     }
                     self.keep_traceroute(traceroute);

@@ -873,11 +873,12 @@ pub fn MapView() -> impl IntoView {
                 "waypoint-watch" => crate::waypoints::watch(live, num, true),
                 "waypoint-unwatch" => crate::waypoints::watch(live, num, false),
                 "unroute" => live.map_route.set(None),
-                // A new trace, and nothing else: the map stays as it is, the
-                // route it shows, if any, the new one as it comes, unless one
-                // before was picked to be shown.
+                // A new trace, shown as it comes: its last until then, not
+                // one picked before, which would hide the new one.
                 "retrace" => {
                     live.trace(num, 0);
+                    live.map_trace.set(None);
+                    live.map_route.set(Some(num));
                 }
                 "route" => {
                     if live.map_route.get_untracked() == Some(num) {
