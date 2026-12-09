@@ -378,6 +378,7 @@
   "search_add": "Conversation",
   "search_by": "By {{ name }}",
   "search_remove": "Remove",
+  "search_clear": "Clear",
   "search_order": "Order",
   "search_recent": "Recent",
   "search_relevance": "Relevance",

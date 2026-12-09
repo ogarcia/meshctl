@@ -161,37 +161,81 @@ pub async fn messages(radio: RadioId, peer: Peer) -> Result<Vec<Message>, Failur
         Peer::Channel { channel } => format!("channel={channel}"),
         Peer::Node { node } => format!("node={node}"),
     };
-    get(&format!("/radios/{radio}/messages?{which}&limit=200")).await
+    get(&format!(
+        "/radios/{radio}/messages?{which}&limit={THREAD_PAGE}"
+    ))
+    .await
+}
+
+/// How many messages of a conversation are read at a time.
+pub const THREAD_PAGE: usize = 200;
+
+/// Where in a conversation to read, from a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Span {
+    Before(MessageId),
+    After(MessageId),
+    Around(MessageId),
+}
+
+/// A page of a conversation's messages, oldest first: before a message,
+/// after one, or around one, half on each side.
+pub async fn messages_in(radio: RadioId, peer: Peer, span: Span) -> Result<Vec<Message>, Failure> {
+    let which = match peer {
+        Peer::Channel { channel } => format!("channel={channel}"),
+        Peer::Node { node } => format!("node={node}"),
+    };
+    let from = match span {
+        Span::Before(id) => format!("before={id}"),
+        Span::After(id) => format!("after={id}"),
+        Span::Around(id) => format!("around={id}"),
+    };
+    get(&format!(
+        "/radios/{radio}/messages?{which}&{from}&limit={THREAD_PAGE}"
+    ))
+    .await
 }
 
 /// How many messages found a page of them has: fewer, and there are no more.
 pub const SEARCH_PAGE: usize = 50;
 
-/// The messages a radio keeps with every word looked for, in an order: in
-/// some conversations or by one author, if said; before one, the newest
-/// first, or past so many, the most relevant first, for the next pages.
+/// What to search a radio's messages for, and which page of what is found.
+#[derive(Debug, Clone, Copy)]
+pub struct SearchQuery<'a> {
+    /// The words, each to be in the text.
+    pub text: &'a str,
+    /// Only in these conversations; in any, if none.
+    pub peers: &'a [Peer],
+    /// Only those this node wrote.
+    pub author: Option<u32>,
+    /// Only those whose sender gave this name.
+    pub sender: Option<&'a str>,
+    pub order: SearchOrder,
+    /// Older than this one, the newest first, for the next page.
+    pub before: Option<MessageId>,
+    /// Past so many, the most relevant first, for the next page.
+    pub offset: usize,
+}
+
+/// The messages a radio keeps with every word looked for, as a query says.
 pub async fn search_messages(
     radio: RadioId,
-    text: &str,
-    peers: &[Peer],
-    author: Option<u32>,
-    order: SearchOrder,
-    before: Option<MessageId>,
-    offset: usize,
+    search: &SearchQuery<'_>,
 ) -> Result<Vec<MessageHit>, Failure> {
     let mut query = format!(
         "q={}&limit={SEARCH_PAGE}",
-        String::from(js_sys::encode_uri_component(text))
+        String::from(js_sys::encode_uri_component(search.text))
     );
-    let list = |numbers: Vec<String>| numbers.join(",");
-    let channels: Vec<String> = peers
+    let channels: Vec<String> = search
+        .peers
         .iter()
         .filter_map(|peer| match peer {
             Peer::Channel { channel } => Some(channel.to_string()),
             Peer::Node { .. } => None,
         })
         .collect();
-    let nodes: Vec<String> = peers
+    let nodes: Vec<String> = search
+        .peers
         .iter()
         .filter_map(|peer| match peer {
             Peer::Node { node } => Some(node.to_string()),
@@ -199,22 +243,28 @@ pub async fn search_messages(
         })
         .collect();
     if !channels.is_empty() {
-        query.push_str(&format!("&channels={}", list(channels)));
+        query.push_str(&format!("&channels={}", channels.join(",")));
     }
     if !nodes.is_empty() {
-        query.push_str(&format!("&nodes={}", list(nodes)));
+        query.push_str(&format!("&nodes={}", nodes.join(",")));
     }
-    if let Some(author) = author {
+    if let Some(author) = search.author {
         query.push_str(&format!("&author={author}"));
     }
-    if order == SearchOrder::Relevance {
+    if let Some(sender) = search.sender {
+        query.push_str(&format!(
+            "&sender={}",
+            String::from(js_sys::encode_uri_component(sender))
+        ));
+    }
+    if search.order == SearchOrder::Relevance {
         query.push_str("&order=relevance");
     }
-    if let Some(before) = before {
+    if let Some(before) = search.before {
         query.push_str(&format!("&before={before}"));
     }
-    if offset > 0 {
-        query.push_str(&format!("&offset={offset}"));
+    if search.offset > 0 {
+        query.push_str(&format!("&offset={}", search.offset));
     }
     get(&format!("/radios/{radio}/messages/search?{query}")).await
 }

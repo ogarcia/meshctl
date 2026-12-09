@@ -271,6 +271,14 @@ pub struct Live {
     pub open: RwSignal<Option<Peer>>,
     /// The messages of the open conversation, oldest first.
     pub thread: RwSignal<Vec<Message>>,
+    /// Whether the thread has the conversation's first message: no older
+    /// ones to read.
+    pub thread_first: RwSignal<bool>,
+    /// Whether the thread stops short of the conversation's newest, read
+    /// around a message gone to: what comes is not put at its end.
+    pub thread_cut: RwSignal<bool>,
+    /// The message to bring into view as the thread comes, glowing a moment.
+    pub jump: RwSignal<Option<meshctl_api::MessageId>>,
     /// Of the selected radio, the newest first.
     pub traceroutes: RwSignal<Vec<Traceroute>>,
     /// The selected radio's waypoints, those not gone.
@@ -469,6 +477,9 @@ impl Live {
             emojis: RwSignal::new(None),
             open: RwSignal::new(None),
             thread: RwSignal::new(Vec::new()),
+            thread_first: RwSignal::new(false),
+            thread_cut: RwSignal::new(false),
+            jump: RwSignal::new(None),
             traceroutes: RwSignal::new(Vec::new()),
             waypoints: RwSignal::new(Vec::new()),
             waypoint_form: RwSignal::new(None),
@@ -843,6 +854,7 @@ impl Live {
         self.selected.set(Some(radio));
         self.open.set(None);
         self.thread.set(Vec::new());
+        self.thread_cut.set(false);
         self.node.set(None);
         self.requests.set(Vec::new());
         self.map_pick.set(None);
@@ -872,9 +884,66 @@ impl Live {
     pub fn open_chat(self, peer: Peer) {
         self.open.set(Some(peer));
         self.thread.set(Vec::new());
+        self.thread_cut.set(false);
+        self.jump.set(None);
         self.go(Page::Chat);
         spawn_local(async move {
             let _ = self.refresh_thread().await;
+        });
+    }
+
+    /// Opens a conversation at one of its messages, which glows a moment:
+    /// what is around it, the newest perhaps not among it.
+    pub fn open_chat_at(self, peer: Peer, id: meshctl_api::MessageId) {
+        self.open.set(Some(peer));
+        self.thread.set(Vec::new());
+        self.jump.set(Some(id));
+        self.go(Page::Chat);
+        spawn_local(async move {
+            let Some(radio) = self.selected.get_untracked() else {
+                return;
+            };
+            let Ok(messages) = daemon::messages_in(radio, peer, daemon::Span::Around(id)).await
+            else {
+                return;
+            };
+            if self.selected.get_untracked() != Some(radio)
+                || self.open.get_untracked() != Some(peer)
+            {
+                return;
+            }
+            // Half each side, as the daemon reads them: fewer, and that side
+            // ends there.
+            let half = daemon::THREAD_PAGE / 2;
+            let newer = messages.iter().filter(|m| m.id > id).count();
+            let older = messages.len() - newer;
+            self.thread_first.set(older < daemon::THREAD_PAGE - half);
+            self.thread_cut.set(newer >= half);
+            self.thread.set(messages);
+        });
+    }
+
+    /// Reads the open conversation's newest messages, from wherever it was
+    /// read.
+    pub async fn latest_thread(self) -> Result<(), Failure> {
+        self.thread_cut.set(false);
+        self.jump.set(None);
+        self.refresh_thread().await
+    }
+
+    /// A message sent from here to the open conversation, in it: at its end,
+    /// or, read away from its newest, with the newest read again.
+    pub fn add_sent(self, sent: Message) {
+        if self.thread_cut.get_untracked() {
+            spawn_local(async move {
+                let _ = self.latest_thread().await;
+            });
+            return;
+        }
+        self.thread.update(|thread| {
+            if !thread.iter().any(|m| m.id == sent.id) {
+                thread.push(sent);
+            }
         });
     }
 
@@ -907,14 +976,22 @@ impl Live {
         });
     }
 
-    /// Reads the open conversation's messages again.
+    /// Reads the open conversation's newest messages again; not while it is
+    /// read away from them, after a message gone to, which would be lost.
     pub async fn refresh_thread(self) -> Result<(), Failure> {
         let (Some(radio), Some(peer)) = (self.selected.get_untracked(), self.open.get_untracked())
         else {
             return Ok(());
         };
+        if self.thread_cut.get_untracked() {
+            return Ok(());
+        }
         let messages = daemon::messages(radio, peer).await?;
-        if self.selected.get_untracked() == Some(radio) && self.open.get_untracked() == Some(peer) {
+        if self.selected.get_untracked() == Some(radio)
+            && self.open.get_untracked() == Some(peer)
+            && !self.thread_cut.get_untracked()
+        {
+            self.thread_first.set(messages.len() < daemon::THREAD_PAGE);
             self.thread.set(messages);
         }
         Ok(())
@@ -1587,6 +1664,7 @@ impl Live {
                     let goes = matches!(peer, Peer::Node { node } if !self.is_room(node));
                     if self.open.get_untracked() == Some(peer) {
                         self.thread.set(Vec::new());
+                        self.thread_cut.set(false);
                         if goes {
                             self.open.set(None);
                             if self.page.get_untracked() == Page::Chat {
@@ -1609,6 +1687,7 @@ impl Live {
                     if self.open.get_untracked() == Some(peer) {
                         self.open.set(None);
                         self.thread.set(Vec::new());
+                        self.thread_cut.set(false);
                         if self.page.get_untracked() == Page::Chat {
                             self.go(Page::Chats);
                         }
@@ -1645,12 +1724,15 @@ impl Live {
                     let peer = peer_of(&message);
                     let open = self.open.get_untracked();
                     if open == Some(peer) {
+                        let cut = self.thread_cut.get_untracked();
                         // One already shown, as one of ours that waited its
                         // turn and went, is as it is now: its packet id the
                         // radio's, which replies and reactions name.
                         self.thread.update(|thread| {
                             match thread.iter_mut().find(|m| m.id == message.id) {
                                 Some(shown) => *shown = message,
+                                // Read away from the newest, it comes with them.
+                                None if cut => {}
                                 None => thread.push(message),
                             }
                         });

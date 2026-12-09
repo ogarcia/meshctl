@@ -4072,14 +4072,51 @@
         margin: 0 auto;
       }
       .search-tools { display: flex; flex-direction: column; gap: 8px; }
-      .search-tools .message-search { width: 100%; min-height: 40px; font-size: 15px; }
-      /* Where to look in chips, wrapping as they need; the order, a chip
-         too, aside on the first row. All of them one height, a finger's on
-         a touch screen, whether a button or a chip with its ✕. */
-      .search-filters { display: flex; align-items: flex-start; gap: 6px 12px; }
-      .search-filters .chips { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-      .order-picker { flex: none; }
-      .order-picker .picker-menu { right: 0; left: auto; min-width: 180px; }
+      .search-field { position: relative; }
+      .search-tools .message-search { width: 100%; min-height: 40px; padding-right: 44px; font-size: 15px; }
+      .message-search::-webkit-search-cancel-button { display: none; }
+      /* What is written, cleared at once, by the field's end. */
+      .search-clear {
+        position: absolute;
+        top: 50%;
+        right: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--mc-muted);
+        transform: translateY(-50%);
+      }
+      .search-clear:hover { background: var(--mc-raised); color: var(--mc-text); }
+      .search-clear svg { width: 18px; height: 18px; }
+      /* Where to look in chips, flowing over the whole width, under the
+         order too: all, those picked, the author, and more to pick, last;
+         the order, a chip too, at the end of the first row. All of them one
+         height, a finger's on a touch screen, whether a button or a chip
+         with its ✕. */
+      .search-filters { display: flow-root; margin-bottom: -6px; }
+      .search-filters .where { display: block; min-width: 0; }
+      .search-filters .picked { display: contents; }
+      .search-filters .where > *, .search-filters .picked > * { vertical-align: top; margin: 0 6px 6px 0; }
+      .search-filters .picker { display: inline-block; }
+      .order-picker { float: right; margin: 0 0 6px 12px; }
+      .order-picker .picker-menu { right: 0; left: auto; min-width: 0; }
+      /* On a phone, all, more to pick and the order on the first row, where
+         they stay; those picked under them, rows of their own. */
+      @media (max-width: 520px) {
+        .search-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 0; }
+        .search-filters .where { display: contents; }
+        .search-filters .where > *, .search-filters .picked > * { margin: 0; }
+        .order-picker { float: none; order: 1; margin: 0 0 0 auto; }
+        .search-filters .picked { display: flex; flex-wrap: wrap; flex-basis: 100%; order: 2; gap: 6px; min-width: 0; }
+        .search-filters .picked.none { display: none; }
+      }
       .order-pick {
         display: flex;
         align-items: center;
@@ -4135,7 +4172,7 @@
         .chip { height: 40px; padding: 0 14px; }
         .chip:has(.chip-off) { padding-right: 4px; }
         .chip-off { width: 32px; height: 32px; min-height: 0; }
-        .order-pick, .peer-pick { min-height: 44px; }
+        .picker-menu .order-pick, .picker-menu .peer-pick { min-height: 44px; }
       }
       /* The conversations to tick, under their chip, over what was found. */
       .picker { position: relative; }
@@ -4149,7 +4186,7 @@
         width: max-content;
         min-width: 220px;
         max-width: min(320px, calc(100vw - 32px));
-        max-height: min(420px, 60vh);
+        max-height: 60vh;
         overflow-y: auto;
         padding: 6px;
         border: 1px solid var(--mc-border);
@@ -4171,19 +4208,39 @@
       .peer-pick input { flex: none; margin: 0; }
       .peer-pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .message-search-page .empty-state { margin-top: 48px; }
-      .search-hits { list-style: none; margin: 0; padding: 0; }
+      /* What was found by conversation, its name over its messages, as
+         a list's group; each message by its author's avatar, which, as their
+         name, keeps only theirs, as the rest of the row opens it. */
+      .hit-group + .hit-group { margin-top: 12px; }
+      .hit-group ol { list-style: none; margin: 0; padding: 0; }
+      .hit-where {
+        margin: 0;
+        padding: 6px 8px;
+        overflow: hidden;
+        border-bottom: 1px solid var(--mc-border);
+        color: var(--mc-muted);
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-overflow: ellipsis;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
       .search-hit {
         display: flex;
-        flex-direction: column;
-        gap: 4px;
+        align-items: flex-start;
+        gap: 10px;
         padding: 10px 8px;
         border-bottom: 1px solid var(--mc-border);
         cursor: pointer;
       }
       .search-hit:last-child { border-bottom: 0; }
       .search-hit:hover, .search-hit:focus-visible { background: var(--mc-raised); }
+      .hit-avatar.node-avatar { flex: none; width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; font-size: 10px; }
+      .hit-avatar:disabled { cursor: default; opacity: 1; }
+      .hit-avatar:not(:disabled):hover { box-shadow: 0 0 0 2px var(--mc-surface), 0 0 0 4px var(--mc-primary); }
+      .hit-body { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
       .hit-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; }
-      .hit-where { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .hit-who {
         min-width: 0;
         overflow: hidden;
@@ -4192,10 +4249,20 @@
         padding: 0;
         border: 0;
         background: none;
-        color: var(--mc-muted);
+        min-height: 0;
         font: inherit;
+        color: var(--mc-text);
+        font-weight: 600;
       }
-      button.hit-who:hover { color: var(--mc-text); text-decoration: underline; }
+      button.hit-who:not(:disabled):hover { color: var(--mc-primary); text-decoration: underline; }
+      .hit-who:disabled { cursor: default; opacity: 1; }
+      /* By a finger, only the avatar keeps an author's, a target of its own,
+         larger; their name is the message's, as the rest of the row. */
+      @media (pointer: coarse) {
+        .search-clear { width: 40px; height: 40px; right: 2px; }
+        .hit-avatar.node-avatar { width: 40px; height: 40px; }
+        .hit-who { pointer-events: none; }
+      }
       .hit-when { flex: none; margin-left: auto; font-size: 12px; }
       .hit-text { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
       .hit-text mark { border-radius: 3px; background: color-mix(in srgb, var(--mc-primary) 28%, transparent); color: var(--mc-text); font-weight: 600; }
@@ -4553,6 +4620,18 @@
       .bubble-row { position: relative; display: flex; align-self: flex-start; max-width: min(70%, 560px); }
       .bubble-row.mine { align-self: flex-end; }
       .bubble-row > .bubble { position: relative; min-width: 0; max-width: none; }
+      /* Older messages read in over the top keep what is read in place, by
+         hand: alike in every browser. */
+      .messages { overflow-anchor: none; }
+      /* A message gone to from the search: ringed in the accent a moment. */
+      .bubble-row.found > .bubble { animation: found 2.4s ease-out; }
+      @keyframes found {
+        0%, 40% { box-shadow: 0 0 0 3px var(--mc-primary); }
+        100% { box-shadow: 0 0 0 3px transparent; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bubble-row.found > .bubble { animation: none; box-shadow: 0 0 0 2px var(--mc-primary); }
+      }
       .bubble .answer {
         position: absolute;
         right: 10px;

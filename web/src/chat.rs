@@ -579,11 +579,7 @@ pub(crate) async fn send(
         scope,
     };
     let sent = daemon::send_message(radio, &message).await?;
-    live.thread.update(|thread| {
-        if !thread.iter().any(|m| m.id == sent.id) {
-            thread.push(sent);
-        }
-    });
+    live.add_sent(sent);
     Ok(())
 }
 
@@ -644,6 +640,9 @@ const RUN: i64 = 10 * 60;
 
 /// How far from the newest, in pixels, reads as away from it.
 const AWAY: i32 = 240;
+
+/// How near the top or the end, in pixels, more of the conversation is read.
+const EDGE: i32 = 400;
 
 /// The local day something happened, as year, month and day in a number:
 /// 20261123 for 23 November 2026.
@@ -803,9 +802,23 @@ pub fn ChatView() -> impl IntoView {
     let fresh = RwSignal::new(0_usize);
     let seen = StoredValue::new((None::<Peer>, 0_usize));
     // Whether the open conversation was placed yet, once its messages came:
-    // on the line where what was not read starts, or at its newest.
+    // on a message gone to, on the line where what was not read starts, or
+    // at its newest.
     let placed = StoredValue::new(false);
+    // Older or newer messages read in as it is scrolled, which stay where
+    // they are: none of them new.
+    let paging = StoredValue::new(false);
     let to_latest = move |smooth: bool| {
+        // Read away from the newest: they, read again, and gone down to.
+        if live.thread_cut.get_untracked() {
+            band.set(None);
+            placed.set_value(false);
+            spawn_local(async move {
+                let _ = live.latest_thread().await;
+            });
+            fresh.set(0);
+            return;
+        }
         if let Some(list) = list.try_get_untracked().flatten() {
             let options = web_sys::ScrollToOptions::new();
             options.set_top(f64::from(list.scroll_height()));
@@ -827,6 +840,10 @@ pub fn ChatView() -> impl IntoView {
         list.track();
         let (before, counted) = seen.get_value();
         seen.set_value((open, said));
+        if paging.get_value() {
+            paging.set_value(false);
+            return;
+        }
         let elsewhere = before != open;
         if elsewhere {
             away.set(false);
@@ -835,27 +852,42 @@ pub fn ChatView() -> impl IntoView {
         if said > 0 && !placed.get_value() {
             placed.set_value(true);
             request_animation_frame(move || {
-                let line = document()
-                    .query_selector(".messages .unread-line")
-                    .ok()
-                    .flatten();
-                match (line, list.try_get_untracked().flatten()) {
-                    (Some(line), Some(list)) => {
-                        // Where it is in the list, scrolled as it is.
-                        let at = line.get_bounding_client_rect().top()
-                            - list.get_bounding_client_rect().top()
-                            + f64::from(list.scroll_top());
-                        // A quarter of the way down: clear of the way back to
-                        // the newest, over the list's top, and under some of
-                        // what was read before it.
-                        let room = (f64::from(list.client_height()) / 4.0).max(64.0);
-                        #[allow(clippy::cast_possible_truncation)]
-                        list.set_scroll_top((at - room).max(0.0) as i32);
-                        let left = list.scroll_height() - list.scroll_top() - list.client_height();
-                        away.set(left > AWAY);
-                    }
-                    _ => to_latest(false),
+                let Some(list) = list.try_get_untracked().flatten() else {
+                    return;
+                };
+                // Where something is in the list, scrolled as it is.
+                let at = |element: &web_sys::Element| {
+                    element.get_bounding_client_rect().top() - list.get_bounding_client_rect().top()
+                        + f64::from(list.scroll_top())
+                };
+                let jump = live.jump.get_untracked().and_then(|id| {
+                    list.query_selector(&format!(".bubble-row[data-id=\"{id}\"]"))
+                        .ok()
+                        .flatten()
+                });
+                let line = list.query_selector(".unread-line").ok().flatten();
+                if let Some(row) = jump {
+                    live.jump.set(None);
+                    // In the middle, glowing a moment.
+                    let middle = (f64::from(list.client_height())
+                        - row.get_bounding_client_rect().height())
+                        / 2.0;
+                    #[allow(clippy::cast_possible_truncation)]
+                    list.set_scroll_top((at(&row) - middle).max(0.0) as i32);
+                    let _ = row.class_list().add_1("found");
+                } else if let Some(line) = line {
+                    // A quarter of the way down: clear of the way back to
+                    // the newest, over the list's top, and under some of
+                    // what was read before it.
+                    let room = (f64::from(list.client_height()) / 4.0).max(64.0);
+                    #[allow(clippy::cast_possible_truncation)]
+                    list.set_scroll_top((at(&line) - room).max(0.0) as i32);
+                } else {
+                    to_latest(false);
+                    return;
                 }
+                let left = list.scroll_height() - list.scroll_top() - list.client_height();
+                away.set(left > AWAY);
             });
         } else if elsewhere || !away.get_untracked() || ours {
             request_animation_frame(move || to_latest(false));
@@ -974,6 +1006,69 @@ pub fn ChatView() -> impl IntoView {
             None => live.room.set(None),
         }
     });
+    // Older messages near the top, while there are; newer ones near the
+    // end, while read away from the newest. One page at a time.
+    let reading_in = StoredValue::new(false);
+    let read_in = move |older: bool| {
+        let (Some(radio), Some(peer)) = (live.selected.get_untracked(), live.open.get_untracked())
+        else {
+            return;
+        };
+        if reading_in.get_value() {
+            return;
+        }
+        let from = live.thread.with_untracked(|t| {
+            if older {
+                t.first().map(|m| daemon::Span::Before(m.id))
+            } else {
+                t.last().map(|m| daemon::Span::After(m.id))
+            }
+        });
+        let Some(from) = from else { return };
+        reading_in.set_value(true);
+        spawn_local(async move {
+            let page = daemon::messages_in(radio, peer, from).await;
+            if reading_in.is_disposed() {
+                return;
+            }
+            reading_in.set_value(false);
+            let Ok(page) = page else { return };
+            if live.open.get_untracked() != Some(peer)
+                || live.selected.get_untracked() != Some(radio)
+            {
+                return;
+            }
+            let whole = page.len() >= daemon::THREAD_PAGE;
+            let Some(element) = list.try_get_untracked().flatten() else {
+                return;
+            };
+            // Older ones go over what is read, which stays where it is.
+            let (height, top) = (element.scroll_height(), element.scroll_top());
+            paging.set_value(true);
+            live.thread.update(|thread| {
+                let mut page: Vec<Message> = page
+                    .into_iter()
+                    .filter(|m| !thread.iter().any(|t| t.id == m.id))
+                    .collect();
+                if older {
+                    page.append(thread);
+                    *thread = page;
+                } else {
+                    thread.append(&mut page);
+                }
+            });
+            if older {
+                live.thread_first.set(!whole);
+                request_animation_frame(move || {
+                    if let Some(list) = list.try_get_untracked().flatten() {
+                        list.set_scroll_top(top + list.scroll_height() - height);
+                    }
+                });
+            } else if !whole {
+                live.thread_cut.set(false);
+            }
+        });
+    };
     let scrolled = move |_| {
         mark_soon();
         let Some(list) = list.try_get_untracked().flatten() else {
@@ -985,6 +1080,11 @@ pub fn ChatView() -> impl IntoView {
         if !now_away {
             fresh.set(0);
         }
+        if list.scroll_top() < EDGE && !live.thread_first.get_untracked() {
+            read_in(true);
+        } else if left < EDGE && live.thread_cut.get_untracked() {
+            read_in(false);
+        }
     };
 
     view! {
@@ -992,7 +1092,7 @@ pub fn ChatView() -> impl IntoView {
             {move || match live.open.get() {
                 None => view! { <p class="empty dim">{t!(i18n, chat_pick)}</p> }.into_any(),
                 Some(peer) => view! {
-                    <Show when=move || away.get()>
+                    <Show when=move || away.get() || live.thread_cut.get()>
                         <button type="button" class="to-latest" on:click=move |_| to_latest(true)>
                             <span class="icon" inner_html=DOWN></span>
                             {move || match fresh.get() {
@@ -2690,11 +2790,7 @@ fn Composer(peer: Peer) -> impl IntoView {
             match daemon::share_position(radio, &share).await {
                 Ok(sent) => {
                     let _ = error.try_set(None);
-                    live.thread.update(|thread| {
-                        if !thread.iter().any(|m| m.id == sent.id) {
-                            thread.push(sent);
-                        }
-                    });
+                    live.add_sent(sent);
                 }
                 Err(failure) => {
                     let _ = error.try_set(Some(failure));

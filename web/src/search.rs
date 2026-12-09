@@ -33,8 +33,34 @@ const PAUSE: Duration = Duration::from_millis(300);
 /// How near its end more messages found are read.
 const NEAR_END: i32 = 600;
 
+/// How wide a menu under a chip may be, as its style has it.
+const MENU_WIDTH: f64 = 320.0;
+
 /// The search field's class, to put the cursor in it.
 const FIELD: &str = "message-search";
+
+/// Who wrote a message: a node, or, with none known, as on MeshCore
+/// channels, the name the message gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Author {
+    Node(u32),
+    Name(String),
+}
+
+/// The author of a message, to look among theirs: none for one that says
+/// nothing of who wrote it.
+fn author(message: &meshctl_api::Message) -> Option<Author> {
+    let node = message.author.unwrap_or(message.from);
+    if node != 0 {
+        Some(Author::Node(node))
+    } else {
+        message
+            .sender_name
+            .clone()
+            .filter(|n| !n.is_empty())
+            .map(Author::Name)
+    }
+}
 
 /// A search of the selected radio's messages, and what it found.
 #[derive(Debug, Clone, Copy)]
@@ -45,8 +71,8 @@ pub struct Searching {
     text: RwSignal<String>,
     /// Only in these conversations; in any, if none.
     peers: RwSignal<Vec<Peer>>,
-    /// Only by this node.
-    author: RwSignal<Option<u32>>,
+    /// Only by this author.
+    author: RwSignal<Option<Author>>,
     order: RwSignal<SearchOrder>,
     hits: RwSignal<Vec<MessageHit>>,
     /// The words the messages found have; none before looking.
@@ -116,16 +142,22 @@ impl Searching {
         offset: usize,
     ) -> Result<Vec<MessageHit>, daemon::Failure> {
         let peers = self.peers.get_untracked();
-        daemon::search_messages(
-            radio,
+        let author = self.author.get_untracked();
+        let (node, name) = match &author {
+            Some(Author::Node(node)) => (Some(*node), None),
+            Some(Author::Name(name)) => (None, Some(name.as_str())),
+            None => (None, None),
+        };
+        let query = daemon::SearchQuery {
             text,
-            &peers,
-            self.author.get_untracked(),
-            self.order.get_untracked(),
+            peers: &peers,
+            author: node,
+            sender: name,
+            order: self.order.get_untracked(),
             before,
             offset,
-        )
-        .await
+        };
+        daemon::search_messages(radio, &query).await
     }
 
     /// Looks for what is written once writing pauses.
@@ -197,6 +229,14 @@ impl Searching {
             }
         });
         self.run();
+    }
+
+    /// Looks only among an author's, or no longer.
+    fn by(self, author: Option<Author>) {
+        if self.author.with_untracked(|a| *a != author) {
+            self.author.set(author);
+            self.run();
+        }
     }
 }
 
@@ -340,6 +380,7 @@ pub fn SearchView() -> impl IntoView {
     view! {
         <div class="message-search-page">
             <div class="search-tools">
+                <div class="search-field">
                 <input
                     type="search"
                     class=FIELD
@@ -357,6 +398,23 @@ pub fn SearchView() -> impl IntoView {
                         }
                     }
                 />
+                <Show when=move || search.text.with(|t| !t.is_empty())>
+                    <button
+                        type="button"
+                        class="search-clear"
+                        title=move || t_string!(i18n, search_clear)
+                        aria-label=move || t_string!(i18n, search_clear)
+                        inner_html=X
+                        on:click=move |_| {
+                            search.text.set(String::new());
+                            search.run();
+                            if let Some(field) = field.get_untracked() {
+                                let _ = field.focus();
+                            }
+                        }
+                    ></button>
+                </Show>
+                </div>
                 <Filters />
             </div>
             {move || {
@@ -382,15 +440,11 @@ pub fn SearchView() -> impl IntoView {
                     .into_any();
                 }
                 view! {
-                    <ol class="search-hits">
-                        <For
-                            each=move || search.hits.get()
-                            key=|hit| hit.message.id
-                            let:hit
-                        >
-                            <Hit hit words=words />
+                    <div class="search-hits">
+                        <For each=move || search.hits.with(|h| conversations(h)) key=|peer| *peer let:peer>
+                            <HitGroup peer words=words />
                         </For>
-                    </ol>
+                    </div>
                     <Show when=move || search.end.get()>
                         <p class="dim end">{t!(i18n, packets_end)}</p>
                     </Show>
@@ -401,9 +455,23 @@ pub fn SearchView() -> impl IntoView {
     }
 }
 
-/// Where to look, and whose, in chips: all the conversations, or those
-/// picked, each to be let go; the author, if one was picked by their name;
-/// more conversations to pick, from a menu. The order, aside.
+/// The conversations the messages found are in, each first where one of
+/// its messages first came, in the order searched: the newest or the most
+/// relevant first.
+fn conversations(hits: &[MessageHit]) -> Vec<Peer> {
+    let mut peers: Vec<Peer> = Vec::new();
+    for hit in hits {
+        if !peers.contains(&hit.peer) {
+            peers.push(hit.peer);
+        }
+    }
+    peers
+}
+
+/// Where to look, and whose, in chips: all the conversations, and more to
+/// pick from a menu, always first, where they are; then those picked, each
+/// to be let go, and the author, if one was picked by their name. The
+/// order, aside.
 #[component]
 fn Filters() -> impl IntoView {
     let i18n = use_i18n();
@@ -414,10 +482,17 @@ fn Filters() -> impl IntoView {
         search.peers.set(Vec::new());
         search.run();
     };
+    let author_name = move |author: &Author| match author {
+        Author::Node(node) => node_name(live, *node),
+        Author::Name(name) => name.clone(),
+    };
+    let picked =
+        move || search.peers.with(|p| !p.is_empty()) || search.author.with(Option::is_some);
 
     view! {
         <div class="search-filters">
-            <div class="chips" role="group" aria-label=move || t_string!(i18n, search_where)>
+            <OrderPicker />
+            <div class="chips where" role="group" aria-label=move || t_string!(i18n, search_where)>
                 <button
                     type="button"
                     class="chip"
@@ -427,6 +502,7 @@ fn Filters() -> impl IntoView {
                 >
                     {t!(i18n, search_everywhere)}
                 </button>
+            <div class="picked" class:none=move || !picked()>
                 <For each=move || search.peers.get() key=|peer| *peer let:peer>
                     <span class="chip on">
                         <span class="chip-label">{move || title(live, peer)}</span>
@@ -444,25 +520,22 @@ fn Filters() -> impl IntoView {
                         view! {
                             <span class="chip on author">
                                 <span class="chip-label">
-                                    {move || t!(i18n, search_by, name = node_name(live, author))}
+                                    {move || t!(i18n, search_by, name = author_name(&author))}
                                 </span>
                                 <button
                                     type="button"
                                     class="chip-off"
                                     aria-label=move || t_string!(i18n, search_remove)
                                     inner_html=X
-                                    on:click=move |_| {
-                                        search.author.set(None);
-                                        search.run();
-                                    }
+                                    on:click=move |_| search.by(None)
                                 ></button>
                             </span>
                         }
                     })
                 }}
+            </div>
                 <PeerPicker />
             </div>
-            <OrderPicker />
         </div>
     }
 }
@@ -491,6 +564,39 @@ fn menu_open(wrapper: NodeRef<html::Div>) -> RwSignal<bool> {
         escaping.remove();
     });
     open
+}
+
+/// Where a menu under a chip goes: from the chip's left edge, or, with no
+/// room for it there, from its right edge, opening to the left; as tall as
+/// what is left of the window below it, over a phone's tabs, short of a
+/// margin, a scroll only when that is not enough.
+fn placed(wrapper: NodeRef<html::Div>) -> String {
+    let Some(chip) = wrapper
+        .get_untracked()
+        .map(|w| w.get_bounding_client_rect())
+    else {
+        return String::new();
+    };
+    let window = window();
+    let size = |value: Result<wasm_bindgen::JsValue, _>| {
+        value.ok().and_then(|v| v.as_f64()).unwrap_or(0.0)
+    };
+    let width = size(window.inner_width());
+    let mut bottom = size(window.inner_height());
+    let tabs = document().query_selector(".tabbar").ok().flatten();
+    if let Some(tabs) = tabs {
+        let tabs = tabs.get_bounding_client_rect();
+        if tabs.height() > 0.0 {
+            bottom = bottom.min(tabs.top());
+        }
+    }
+    let height = (bottom - chip.bottom() - 6.0 - 12.0).max(160.0).floor();
+    let side = if chip.left() + MENU_WIDTH > width - 12.0 {
+        "left: auto; right: 0"
+    } else {
+        "left: 0; right: auto"
+    };
+    format!("max-height: {height}px; {side}")
 }
 
 /// The order of what is found, as a chip saying it: the newest first or
@@ -617,7 +723,7 @@ fn PeerPicker() -> impl IntoView {
                 {t!(i18n, search_add)}
             </button>
             <Show when=move || open.get()>
-                <div class="picker-menu">
+                <div class="picker-menu" style=move || placed(wrapper)>
                     {move || group(t_string!(i18n, nav_channels).to_owned(), channels())}
                     {move || group(t_string!(i18n, nav_rooms).to_owned(), nodes(true))}
                     {move || group(t_string!(i18n, nav_directs).to_owned(), nodes(false))}
@@ -627,9 +733,35 @@ fn PeerPicker() -> impl IntoView {
     }
 }
 
-/// A message found: where and who, when, and its text with what was looked
-/// for marked. Its conversation, at it, a click away; its author's, a click
-/// on their name, to look only among theirs.
+/// The messages found in one conversation: its name over them, then each
+/// one, in the order searched.
+#[component]
+fn HitGroup(peer: Peer, words: Memo<Vec<String>>) -> impl IntoView {
+    let live = expect_context::<Live>();
+    let search = live.search;
+    let hits = move || {
+        search.hits.with(|hits| {
+            hits.iter()
+                .filter(|hit| hit.peer == peer)
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    };
+    view! {
+        <section class="hit-group">
+            <h3 class="hit-where">{move || title(live, peer)}</h3>
+            <ol>
+                <For each=hits key=|hit| hit.message.id let:hit>
+                    <Hit hit words=words />
+                </For>
+            </ol>
+        </section>
+    }
+}
+
+/// A message found: who wrote it, with their avatar, when, and its text
+/// with what was looked for marked. Its conversation, at it, a click on
+/// it; only its author's, a click on their avatar or their name.
 #[component]
 fn Hit(hit: MessageHit, words: Memo<Vec<String>>) -> impl IntoView {
     let i18n = use_i18n();
@@ -638,17 +770,42 @@ fn Hit(hit: MessageHit, words: Memo<Vec<String>>) -> impl IntoView {
     let MessageHit { peer, message } = hit;
     let at = message.at;
     let who = author_of(live, &message);
-    // Known by its node, not only by the name it gives.
-    let author = Some(message.author.unwrap_or(message.from)).filter(|&num| num != 0);
-    let text = shown(&message.text);
-    let open = move || live.open_chat(peer);
-    let by_author = move |ev: leptos::ev::MouseEvent| {
-        ev.stop_propagation();
-        if let Some(author) = author {
-            search.author.set(Some(author));
-            search.run();
+    let by = author(&message);
+    let node = message.author.unwrap_or(message.from);
+    let short = {
+        let who = who.clone();
+        move || {
+            let short = if node != 0 {
+                crate::chat::short_name(live, node)
+            } else {
+                String::new()
+            };
+            crate::badge::fit(&if short.is_empty() {
+                crate::badge::initials(&who)
+            } else {
+                short
+            })
         }
     };
+    let emoji = {
+        let short = short.clone();
+        move || crate::badge::is_emoji(&short())
+    };
+    let style = {
+        let who = who.clone();
+        move || crate::mesh::avatar_style(live, node, &who)
+    };
+    let text = shown(&message.text);
+    let id = message.id;
+    let open = move || live.open_chat_at(peer, id);
+    let only_theirs = {
+        let by = by.clone();
+        move |ev: leptos::ev::MouseEvent| {
+            ev.stop_propagation();
+            search.by(by.clone());
+        }
+    };
+    let pick = by.is_some();
     view! {
         <li
             class="search-hit"
@@ -661,40 +818,47 @@ fn Hit(hit: MessageHit, words: Memo<Vec<String>>) -> impl IntoView {
                 }
             }
         >
-            <div class="hit-head">
-                <span class="hit-where">{move || title(live, peer)}</span>
-                {match author {
-                    Some(_) => view! {
-                        <button
-                            type="button"
-                            class="hit-who"
-                            title=move || t_string!(i18n, search_by_author)
-                            on:click=by_author
-                        >
-                            {who}
-                        </button>
-                    }
-                    .into_any(),
-                    None => view! { <span class="hit-who">{who}</span> }.into_any(),
-                }}
-                <span class="hit-when dim">
-                    {move || format!("{} {}", day_name(i18n, day_of(at), live.now.get()), clock(at))}
-                </span>
+            <button
+                type="button"
+                class="hit-avatar node-avatar"
+                class:emoji=emoji
+                style=style
+                disabled=!pick
+                title=move || t_string!(i18n, search_by_author)
+                on:click=only_theirs.clone()
+            >
+                {short}
+            </button>
+            <div class="hit-body">
+                <div class="hit-head">
+                    <button
+                        type="button"
+                        class="hit-who"
+                        disabled=!pick
+                        title=move || t_string!(i18n, search_by_author)
+                        on:click=only_theirs
+                    >
+                        {who}
+                    </button>
+                    <span class="hit-when dim">
+                        {move || format!("{} {}", day_name(i18n, day_of(at), live.now.get()), clock(at))}
+                    </span>
+                </div>
+                <p class="hit-text">
+                    {move || {
+                        words.with(|words| marked(&text, words))
+                            .into_iter()
+                            .map(|(found, piece)| {
+                                if found {
+                                    view! { <mark>{piece}</mark> }.into_any()
+                                } else {
+                                    piece.into_any()
+                                }
+                            })
+                            .collect_view()
+                    }}
+                </p>
             </div>
-            <p class="hit-text">
-                {move || {
-                    words.with(|words| marked(&text, words))
-                        .into_iter()
-                        .map(|(found, piece)| {
-                            if found {
-                                view! { <mark>{piece}</mark> }.into_any()
-                            } else {
-                                piece.into_any()
-                            }
-                        })
-                        .collect_view()
-                }}
-            </p>
         </li>
     }
 }

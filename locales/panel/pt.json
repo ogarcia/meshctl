@@ -378,6 +378,7 @@
   "search_add": "Conversa",
   "search_by": "De {{ name }}",
   "search_remove": "Remover",
+  "search_clear": "Limpar",
   "search_order": "Ordem",
   "search_recent": "Recentes",
   "search_relevance": "Relevância",
