@@ -909,7 +909,9 @@ fn role_name(kind: u8) -> String {
         2 => "REPEATER".to_owned(),
         3 => "ROOM".to_owned(),
         4 => "SENSOR".to_owned(),
-        other => other.to_string(),
+        // None of those, as a node that gives the firmware's none (0) or one
+        // still to come: not known, rather than a bare number.
+        _ => "UNKNOWN".to_owned(),
     }
 }
 
@@ -4353,6 +4355,14 @@ fn channel(state: &mut MeshState, message: &ChannelMessage) -> Vec<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_contact_type_not_known_is_unknown() {
+        assert_eq!(role_name(2), "REPEATER");
+        assert_eq!(role_name(0), "UNKNOWN");
+        assert_eq!(role_name(9), "UNKNOWN");
+        assert_eq!(kind_of("UNKNOWN"), 1);
+    }
 
     #[test]
     fn a_console_answer_is_told_by_the_prefix_it_says_back() {

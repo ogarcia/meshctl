@@ -84,6 +84,7 @@
   "role.LOST_AND_FOUND": "Lost and found",
   "role.CHAT": "Companion",
   "role.ROOM": "Room",
+  "role.UNKNOWN": "Unknown",
   "routing_error.NO_ROUTE": "No route to it",
   "routing_error.GOT_NAK": "Refused on the way",
   "routing_error.TIMEOUT": "Timed out",

@@ -84,6 +84,7 @@
   "role.LOST_AND_FOUND": "Perdidos e achados",
   "role.CHAT": "Companheiro",
   "role.ROOM": "Sala",
+  "role.UNKNOWN": "Desconhecido",
   "routing_error.NO_ROUTE": "Sem rota para o destino",
   "routing_error.GOT_NAK": "Rejeitado pelo caminho",
   "routing_error.TIMEOUT": "Tempo esgotado",
