@@ -25,7 +25,7 @@ use crate::packets::{KEPT, PacketsView};
 use crate::preferences::PreferencesView;
 use crate::radios::{Editing, RadiosView};
 use crate::settings::SettingsView;
-use crate::traces::{Traceroute, TracerouteStatus};
+use crate::traces::{Traceroute, TracerouteId, TracerouteStatus};
 use gloo_timers::future::sleep;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -388,6 +388,10 @@ pub struct Live {
     /// A route traced before, to show on the map rather than the last one
     /// to its node, while that node's is the route shown.
     pub map_trace: RwSignal<Option<Traceroute>>,
+    /// A node's route traced again from the map, and the newest of its
+    /// traceroutes then: the map shows none of those, only the new one, as
+    /// if it were its first.
+    pub map_since: RwSignal<Option<(u32, TracerouteId)>>,
     /// What the open node was asked for, the newest first.
     pub requests: RwSignal<Vec<Request>>,
     /// What the open node last told of each kind.
@@ -526,6 +530,7 @@ impl Live {
             map_focus: RwSignal::new(None),
             map_route: RwSignal::new(None),
             map_trace: RwSignal::new(None),
+            map_since: RwSignal::new(None),
             requests: RwSignal::new(Vec::new()),
             latest: RwSignal::new(None),
             checks: RwSignal::new(Vec::new()),
@@ -741,6 +746,7 @@ impl Live {
         self.map_from.set_value(None);
         self.map_route.set(None);
         self.map_trace.set(None);
+        self.map_since.set(None);
         self.map_pick.set(None);
         let top = self.left_at(Back::Node(node));
         self.show_node(node);
@@ -778,6 +784,7 @@ impl Live {
         let node = traceroute.target;
         let from = self.node_page();
         self.map_trace.set(Some(traceroute));
+        self.map_since.set(None);
         self.map_route.set(Some(node));
         self.map_pick.set(Some(node));
         self.go(Page::Map);
@@ -860,6 +867,7 @@ impl Live {
         self.map_pick.set(None);
         self.map_route.set(None);
         self.map_trace.set(None);
+        self.map_since.set(None);
         self.map_from.set_value(None);
         // The live view's channel and node were the last one's.
         self.packet_filter.update(|f| {
@@ -1323,8 +1331,9 @@ impl Live {
             return;
         };
         self.ask_error.set(None);
+        // On its way from now: what waits for it says so at once.
+        let count = self.sending_to(node);
         spawn_local(async move {
-            let count = self.sending_to(node);
             let done = daemon::trace(radio, node, channel, None).await;
             self.sent_to(node, count);
             match done {

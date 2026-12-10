@@ -329,7 +329,7 @@ fn keyed() -> bool {
 
 /// Why something asked of a node was not sent, in words: of the login it
 /// goes first with, by whether it went with the password kept.
-fn refusal_words(i18n: I18nContext<Locale>, failure: Failure) -> AnyView {
+pub(crate) fn refusal_words(i18n: I18nContext<Locale>, failure: Failure) -> AnyView {
     let keyed = keyed();
     match failure {
         Failure::Rejected(ErrorCode::TooSoon) => t!(i18n, ask_too_soon).into_any(),

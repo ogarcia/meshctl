@@ -15,7 +15,7 @@ use crate::traces::{Traceroute, TracerouteId, TracerouteStatus};
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use meshctl_api::{Hop, MapView, Node, Peer, PositionSource, RadioId, RadioKind};
+use meshctl_api::{Hop, MapView, Node, Pace, Peer, PositionSource, RadioId, RadioKind};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -527,6 +527,9 @@ struct Marker {
     /// Whether a new route can be traced beside the one it has: with its
     /// route to show or hide, not while it is traced.
     retrace: bool,
+    /// While the radio keeps from tracing another route, how long still, for
+    /// a route to trace: its buttons wait, filling up.
+    paced: Option<Paced>,
     /// Whether it can be written to: not a MeshCore node the radio does not
     /// keep, as MeshCore sends only to its contacts, nor a MeshCore repeater
     /// or sensor, which reads nothing written to it.
@@ -534,6 +537,16 @@ struct Marker {
     /// Whether it tells that nobody reads what is sent to it: its chat is
     /// offered, as on its page, but not as the thing to do.
     unmessagable: bool,
+}
+
+/// How long the radio still keeps from tracing another route.
+#[derive(Debug, Clone, Serialize)]
+struct Paced {
+    /// Said on hovering.
+    text: String,
+    /// In seconds: those left, and those between two.
+    left: u32,
+    interval: u32,
 }
 
 /// A route traced before to the node, picked to be shown rather than its
@@ -556,6 +569,31 @@ fn traces_of(live: Live, node: u32) -> (Option<Traceroute>, Option<Traceroute>) 
             .find(|t| t.status == TracerouteStatus::Done);
         (newest, done)
     })
+}
+
+/// The node's traceroutes the map shows, as `traces_of` tells them: once its
+/// route is traced again from the map, only the new one, none before it.
+fn shown_traces(live: Live, node: u32) -> (Option<Traceroute>, Option<Traceroute>) {
+    let (newest, done) = traces_of(live, node);
+    match live.map_since.get().filter(|(n, _)| *n == node) {
+        Some((_, since)) => {
+            let newest = newest.filter(|t| t.id > since);
+            let done = newest
+                .clone()
+                .filter(|t| t.status == TracerouteStatus::Done);
+            (newest, done)
+        }
+        None => (newest, done),
+    }
+}
+
+/// Whether the node's route is being traced: its newest traceroute waits for
+/// its answer, or, with none yet, one asked for from the map is on its way.
+fn tracing(live: Live, node: u32, newest: Option<&Traceroute>) -> bool {
+    newest.map_or_else(
+        || live.map_route.get() == Some(node) && live.sending_to_now(node),
+        |t| t.status == TracerouteStatus::Pending,
+    )
 }
 
 /// What a node is there for, when the map marks it with an icon: `router`
@@ -873,11 +911,13 @@ pub fn MapView() -> impl IntoView {
                 "waypoint-watch" => crate::waypoints::watch(live, num, true),
                 "waypoint-unwatch" => crate::waypoints::watch(live, num, false),
                 "unroute" => live.map_route.set(None),
-                // A new trace, shown as it comes: its last until then, not
-                // one picked before, which would hide the new one.
+                // A new trace, as if it were the first: none of those
+                // before shown, the route drawn once it comes.
                 "retrace" => {
+                    let since = traces_of(live, num).0.map_or(0, |t| t.id);
                     live.trace(num, 0);
                     live.map_trace.set(None);
+                    live.map_since.set(Some((num, since)));
                     live.map_route.set(Some(num));
                 }
                 "route" => {
@@ -891,6 +931,7 @@ pub fn MapView() -> impl IntoView {
                         }
                         // Its last, not one picked before.
                         live.map_trace.set(None);
+                        live.map_since.set(None);
                         live.map_route.set(Some(num));
                     }
                 }
@@ -970,19 +1011,26 @@ pub fn MapView() -> impl IntoView {
             if picked != Some(num) || !traceable || local == Some(num) {
                 return None;
             }
-            let (newest, done) = traces_of(live, num);
-            Some(
-                if newest.is_some_and(|t| t.status == TracerouteStatus::Pending) {
-                    "tracing"
-                } else if shown_route == Some(num) && done.is_some() {
-                    "hide"
-                } else if done.is_some() {
-                    "show"
-                } else {
-                    "trace"
-                },
-            )
+            // Traced as the map shows it, but with a route before to show.
+            let done = traces_of(live, num).1;
+            let newest = shown_traces(live, num).0;
+            Some(if tracing(live, num, newest.as_ref()) {
+                "tracing"
+            } else if shown_route == Some(num) && done.is_some() {
+                "hide"
+            } else if done.is_some() {
+                "show"
+            } else {
+                "trace"
+            })
         };
+        // Read again as the clock ticks, but to the second.
+        let left = live.wait(Pace::Traceroute, crate::app::now());
+        let paced = (traceable && left > 0).then(|| Paced {
+            text: t_string!(i18n, node_pace_traceroute).replace("{n}", &left.to_string()),
+            left,
+            interval: u32::try_from(Pace::Traceroute.interval()).unwrap_or(1),
+        });
         let hop_words = HopWords {
             direct: t_string!(i18n, map_direct).to_owned(),
             one: t_string!(i18n, map_one_hop).to_owned(),
@@ -1045,6 +1093,7 @@ pub fn MapView() -> impl IntoView {
                         selected: picked == Some(n.num),
                         route: route_button(n.num),
                         retrace: matches!(route_button(n.num), Some("show" | "hide")),
+                        paced: paced.clone().filter(|_| picked == Some(n.num)),
                         writable: (traceable || n.on_radio != Some(false))
                             && (traceable
                                 || !matches!(n.role.as_deref(), Some("REPEATER" | "SENSOR"))),
@@ -1171,7 +1220,7 @@ pub fn MapView() -> impl IntoView {
         let drawing = live.map_route.get().and_then(|num| {
             // One picked of those before, while it is to this node; its last,
             // otherwise.
-            let traceroute = picked_trace(live, num).or_else(|| traces_of(live, num).1)?;
+            let traceroute = picked_trace(live, num).or_else(|| shown_traces(live, num).1)?;
             let at = |node: u32| {
                 live.nodes.with(|nodes| {
                     let position = nodes.get(&node)?.position.as_ref()?;
@@ -1397,14 +1446,13 @@ pub fn MapView() -> impl IntoView {
 }
 
 /// The node whose route the map is to show, if its newest traceroute went
-/// unanswered and none before it was: nothing to show but that.
+/// unanswered, or was never sent, and none it shows before it was: nothing
+/// to show but that.
 fn unanswered(live: Live) -> Option<u32> {
     let num = live.map_route.get()?;
-    let (newest, done) = traces_of(live, num);
-    (picked_trace(live, num).is_none()
-        && done.is_none()
-        && newest.is_some_and(|t| t.status == TracerouteStatus::Failed))
-    .then_some(num)
+    let (newest, done) = shown_traces(live, num);
+    (picked_trace(live, num).is_none() && done.is_none() && !tracing(live, num, newest.as_ref()))
+        .then_some(num)
 }
 
 /// While a route is shown, what it is, and the way to take it away. One
@@ -1430,14 +1478,12 @@ fn RouteNotice() -> impl IntoView {
     move || {
         let num = live.map_route.get()?;
         let name = title(live, Peer::Node { node: num });
-        let (newest, done) = traces_of(live, num);
+        let (newest, done) = shown_traces(live, num);
         // One picked of those before is the one shown, whatever is traced
         // meanwhile.
         let picked = picked_trace(live, num);
-        let what = match (&picked, &newest, &done) {
-            (None, Some(t), _) if t.status == TracerouteStatus::Pending => {
-                t!(i18n, map_route_tracing_to, name = name.clone()).into_any()
-            }
+        let what = match (&picked, tracing(live, num, newest.as_ref()), &done) {
+            (None, true, _) => t!(i18n, map_route_tracing_to, name = name.clone()).into_any(),
             (Some(done), _, _) | (None, _, Some(done)) => {
                 let at = u32::try_from(done.at).unwrap_or_default();
                 t!(
@@ -1448,7 +1494,11 @@ fn RouteNotice() -> impl IntoView {
                 )
                 .into_any()
             }
-            _ => t!(i18n, map_route_none, name = name.clone()).into_any(),
+            // Never sent: why, as the node's page says it.
+            _ => match live.ask_error.get().filter(|_| newest.is_none()) {
+                Some(failure) => crate::node::refusal_words(i18n, failure),
+                None => t!(i18n, map_route_none, name = name.clone()).into_any(),
+            },
         };
         Some(view! {
             <div class="map-route-notice" role="status">

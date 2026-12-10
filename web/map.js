@@ -138,6 +138,32 @@ window.meshctlMap = (() => {
     return made;
   }
 
+  // A button to trace a route, while the radio keeps from tracing another:
+  // off, saying so on hovering, filling up until it can, then on again.
+  function paced(button, wait) {
+    if (!wait || wait.left <= 0) return;
+    button.disabled = true;
+    button.title = wait.text;
+    button.classList.add("filling");
+    const fill = element("i", "fill");
+    const filled = 100 - (Math.min(wait.left, wait.interval) * 100) / wait.interval;
+    fill.style.width = `${filled}%`;
+    fill.style.transition = `width ${wait.left}s linear`;
+    button.append(fill);
+    // Laid out as it is now first, so that it grows from there.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        fill.style.width = "100%";
+      }),
+    );
+    setTimeout(() => {
+      button.disabled = false;
+      button.removeAttribute("title");
+      button.classList.remove("filling");
+      fill.remove();
+    }, wait.left * 1000);
+  }
+
   // A longitude within -180 and 180.
   const wrapLon = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
@@ -822,6 +848,9 @@ window.meshctlMap = (() => {
         act && act(node.num, "route");
       });
       routes.append(button);
+      if (node.route === "trace") {
+        paced(button, node.paced);
+      }
       if (node.retrace) {
         const again = element("button", "mc-card-route", labels.retrace);
         again.type = "button";
@@ -829,6 +858,7 @@ window.meshctlMap = (() => {
           map.stop(event);
           act && act(node.num, "retrace");
         });
+        paced(again, node.paced);
         routes.append(again);
       }
       box.append(routes);
