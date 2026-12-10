@@ -3,6 +3,9 @@
     <string name="main_activity_title">"meshctl"</string>
     <string name="listening_channel">Listening to the radios</string>
     <string name="listening_text">Listening to your radios with the app closed</string>
+    <string name="zones_channel">Map downloads</string>
+    <string name="zone_downloading">Downloading %1$s</string>
+    <string name="zone_progress">%1$d of %2$d tiles</string>
     <string name="messages_channel">Messages</string>
     <string name="message_new">New message</string>
     <string name="waypoint_shared">Shared a waypoint</string>

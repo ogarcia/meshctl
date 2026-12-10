@@ -1665,7 +1665,29 @@ impl Radios {
         // Every client hears as the maps' sources start or stop being
         // reached, and of the zones.
         let changes = self.changes.clone();
+        // The app hears of the zone being downloaded, while it is: one at
+        // a time, so that another's end or removal tells it nothing.
+        let host = self.host.clone();
+        let downloading = std::sync::Mutex::new(None::<u32>);
         tiles.on_event(move |event| {
+            if let Some(host) = host.get() {
+                let mut current = downloading.lock().expect("downloading");
+                match &event {
+                    MapEvent::Zone(zone)
+                        if zone.state == meshctl_api::MapZoneState::Downloading =>
+                    {
+                        *current = Some(zone.id);
+                        host.downloading(Some(zone));
+                    }
+                    MapEvent::Zone(meshctl_api::MapZone { id, .. }) | MapEvent::ZoneGone(id)
+                        if *current == Some(*id) =>
+                    {
+                        *current = None;
+                        host.downloading(None);
+                    }
+                    _ => {}
+                }
+            }
             let _ = changes.send(match event {
                 MapEvent::Reachable(reachable) => Change::MapsReachable(reachable),
                 MapEvent::Zone(zone) => Change::MapZone(zone),

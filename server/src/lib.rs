@@ -64,6 +64,11 @@ pub trait Host: Send + Sync + 'static {
     /// A conversation read: its notification, if one is shown, goes.
     fn read(&self, _radio: meshctl_api::RadioId, _peer: meshctl_api::Peer) {}
 
+    /// The zone of maps being downloaded, as it goes, about once a second;
+    /// none once it ends, however it did. A phone's app keeps running while
+    /// one is, showing how far it got, as Android stops what is not seen.
+    fn downloading(&self, _zone: Option<&meshctl_api::MapZone>) {}
+
     /// Whether it can tell where the device is, as it moves: a phone's
     /// app, which then tells it at `PUT /device/position`.
     fn locates(&self) -> bool {

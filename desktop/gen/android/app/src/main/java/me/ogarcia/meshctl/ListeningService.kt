@@ -34,8 +34,9 @@ import androidx.core.app.ServiceCompat
  * has it. Started as the window opens.
  *
  * In the foreground, with its notification, when the daemon says it is to
- * go on listening with the app closed; as any other service if not, which
- * Android stops a while after the app is left, and the daemon with it.
+ * go on listening with the app closed, and while a zone of maps downloads,
+ * its progress in it; as any other service if not, which Android stops a
+ * while after the app is left, and the daemon with it.
  */
 class ListeningService : Service() {
   private var daemon: Thread? = null
@@ -43,6 +44,17 @@ class ListeningService : Service() {
 
   @Volatile
   private var foreground = false
+
+  /** What it was put in the foreground as, by Android's types. */
+  private var foregroundType = 0
+
+  /** Whether the daemon said it is to go on listening with the app closed. */
+  private var listening = false
+
+  /** A zone of maps being downloaded: its name, tiles done, of all. */
+  private class Zone(val name: String, val done: Int, val tiles: Int)
+
+  private var zone: Zone? = null
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -55,7 +67,7 @@ class ListeningService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     // Notifications just allowed: its own, posted before and unseen, again.
     if (intent?.action == REFRESH && foreground) {
-      post()
+      main.post { show() }
     }
     return START_NOT_STICKY
   }
@@ -77,12 +89,44 @@ class ListeningService : Service() {
   @Keep
   fun keepListening(on: Boolean) {
     main.post {
-      if (on) {
-        post()
-      } else if (foreground) {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        foreground = false
-      }
+      listening = on
+      show()
+    }
+  }
+
+  /**
+   * Called by the daemon, about once a second, while a zone of maps is
+   * downloaded: in the foreground meanwhile, as Android would stop it
+   * with the app left, how far it got in the notification.
+   */
+  @Keep
+  fun downloadingZone(name: String, done: Int, tiles: Int) {
+    main.post {
+      zone = Zone(name, done, tiles)
+      show()
+    }
+  }
+
+  /** Called by the daemon as the zone's download ends, however it did. */
+  @Keep
+  fun zoneDownloaded() {
+    main.post {
+      zone = null
+      show()
+    }
+  }
+
+  /**
+   * In the foreground or not, as it is to be: the zone downloading shown
+   * over the listening, which comes back once it ends; neither, out of it.
+   */
+  private fun show() {
+    if (zone != null || listening) {
+      post()
+    } else if (foreground) {
+      ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+      foreground = false
+      foregroundType = 0
     }
   }
 
@@ -107,7 +151,7 @@ class ListeningService : Service() {
     main.post {
       located = on
       if (on) location.start() else location.stop()
-      if (foreground) post()
+      if (foreground) show()
     }
   }
 
@@ -146,6 +190,11 @@ class ListeningService : Service() {
           CHANNEL, getString(R.string.listening_channel), NotificationManager.IMPORTANCE_LOW
         ).apply { setShowBadge(false) }
       )
+      manager.createNotificationChannel(
+        NotificationChannel(
+          ZONES_CHANNEL, getString(R.string.zones_channel), NotificationManager.IMPORTANCE_LOW
+        ).apply { setShowBadge(false) }
+      )
     }
     val open = PendingIntent.getActivity(
       this,
@@ -153,29 +202,54 @@ class ListeningService : Service() {
       Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
-    val notification = NotificationCompat.Builder(this, CHANNEL)
+    val downloading = zone
+    val builder = if (downloading != null) {
+      // The zone, and how far it got, by its tiles.
+      NotificationCompat.Builder(this, ZONES_CHANNEL)
+        .setContentTitle(getString(R.string.zone_downloading, downloading.name))
+        .setContentText(getString(R.string.zone_progress, downloading.done, downloading.tiles))
+        .setProgress(downloading.tiles, downloading.done, downloading.tiles == 0)
+    } else {
+      NotificationCompat.Builder(this, CHANNEL)
+        .setContentTitle(getString(R.string.app_name))
+        .setContentText(getString(R.string.listening_text))
+    }
+    val notification = builder
       .setSmallIcon(R.drawable.ic_listening)
-      .setContentTitle(getString(R.string.app_name))
-      .setContentText(getString(R.string.listening_text))
       .setContentIntent(open)
       .setOngoing(true)
       .setSilent(true)
       .setCategory(NotificationCompat.CATEGORY_SERVICE)
       .build()
-    // One that knows where the phone is too, while a radio is told it and
-    // Android lets it: it has it know only then, with the app closed.
+    // Listening, one that talks to devices; and that knows where the phone
+    // is too, while a radio is told it and Android lets it: it has it know
+    // only then, with the app closed. Downloading, one that syncs data.
     val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-        if (located && location.allowed()) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+      (if (listening) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0) or
+        (if (listening && located && location.allowed()) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0) or
+        (if (downloading != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0)
     } else {
       0
     }
+    // Already in the foreground as it is now: only its notification
+    // changes, which Android lets be with the app left too.
+    if (foreground && type == foregroundType) {
+      manager.notify(NOTIFICATION, notification)
+      return
+    }
+    // As it is now, also as less, a download ended: Android counts the
+    // hours a day one syncs data, and stops it past them.
     try {
       ServiceCompat.startForeground(this, NOTIFICATION, notification, type)
       foreground = true
+      foregroundType = type
     } catch (error: Exception) {
-      // Android lets an app start one only while it is in sight.
-      android.util.Log.w("meshctl", "cannot listen in the foreground: $error")
+      // Android lets an app start one only while it is in sight; already
+      // in the foreground, it stays as it was, its notification changed.
+      android.util.Log.w("meshctl", "cannot be in the foreground as $type: $error")
+      if (foreground) {
+        manager.notify(NOTIFICATION, notification)
+      }
     }
   }
 
@@ -375,6 +449,7 @@ class ListeningService : Service() {
     /** Posts its notification again, if it is in the foreground. */
     const val REFRESH = "me.ogarcia.meshctl.REFRESH"
     private const val CHANNEL = "listening"
+    private const val ZONES_CHANNEL = "zones"
     private const val NOTIFICATION = 1
     private const val STOPPING_MS = 8000L
     private const val WRITE_MS = 2000

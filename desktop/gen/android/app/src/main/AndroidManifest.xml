@@ -9,6 +9,8 @@
     <!-- And, while a radio is told where the phone is, of a kind that knows
          it, with the app closed too. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- And while a zone of maps downloads, one that syncs data. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Radios by Bluetooth: looked for and reached, never to find where the
@@ -78,7 +80,7 @@
             android:name=".ListeningService"
             android:process=":daemon"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice|location" />
+            android:foregroundServiceType="connectedDevice|location|dataSync" />
 
         <provider
           android:name="androidx.core.content.FileProvider"

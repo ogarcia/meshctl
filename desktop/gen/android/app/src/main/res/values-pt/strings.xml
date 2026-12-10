@@ -1,6 +1,9 @@
 <resources>
     <string name="listening_channel">Escuta dos rádios</string>
     <string name="listening_text">A escutar os seus rádios com a app fechada</string>
+    <string name="zones_channel">Transferências de mapas</string>
+    <string name="zone_downloading">A transferir %1$s</string>
+    <string name="zone_progress">%1$d de %2$d mosaicos</string>
     <string name="messages_channel">Mensagens</string>
     <string name="message_new">Mensagem nova</string>
     <string name="waypoint_shared">Partilhou um waypoint</string>

@@ -132,6 +132,29 @@ impl meshctld::Host for Service {
         });
     }
 
+    // In the foreground while it lasts, its progress in the notification.
+    fn downloading(&self, zone: Option<&meshctl_api::MapZone>) {
+        let Some(zone) = zone else {
+            self.call("zoneDownloaded", |env, service| {
+                env.call_method(service, jni_str!("zoneDownloaded"), jni_sig!("()V"), &[])
+                    .map(|_| ())
+            });
+            return;
+        };
+        let done = jint::try_from(zone.done).unwrap_or(jint::MAX);
+        let tiles = jint::try_from(zone.tiles).unwrap_or(jint::MAX);
+        self.call("downloadingZone", |env, service| {
+            let name = env.new_string(&zone.name)?;
+            env.call_method(
+                service,
+                jni_str!("downloadingZone"),
+                jni_sig!("(Ljava/lang/String;II)V"),
+                &[JValue::Object(&name), JValue::Int(done), JValue::Int(tiles)],
+            )
+            .map(|_| ())
+        });
+    }
+
     fn locates(&self) -> bool {
         true
     }

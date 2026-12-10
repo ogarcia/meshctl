@@ -1,6 +1,9 @@
 <resources>
     <string name="listening_channel">Escucha de las radios</string>
     <string name="listening_text">Escuchando tus radios con la app cerrada</string>
+    <string name="zones_channel">Descargas de mapas</string>
+    <string name="zone_downloading">Descargando %1$s</string>
+    <string name="zone_progress">%1$d de %2$d teselas</string>
     <string name="messages_channel">Mensajes</string>
     <string name="message_new">Mensaje nuevo</string>
     <string name="waypoint_shared">Compartió un waypoint</string>
