@@ -648,6 +648,7 @@ impl MapTiles {
             jobs: Mutex::new(jobs),
             done: AtomicU32::new(0),
             bytes: AtomicU64::new(0),
+            fetched: AtomicU64::new(0),
             told: AtomicI64::new(0),
             failed: AtomicBool::new(false),
             full: AtomicBool::new(false),
@@ -736,7 +737,13 @@ impl MapTiles {
                     .fetch_into(&url, &path, matches!(job, Job::Relief(..)))
                     .await
                 {
-                    Ok(size) => size,
+                    Ok(size) => {
+                        let fetched = run.fetched.fetch_add(size, Ordering::Relaxed) + size;
+                        if fetched > MapZonePlan::MOST_BYTES {
+                            run.full.store(true, Ordering::Relaxed);
+                        }
+                        size
+                    }
                     Err(err) => {
                         tracing::warn!(error = format_args!("{err:#}"), "a map zone stopped");
                         run.failed.store(true, Ordering::Relaxed);
@@ -746,9 +753,6 @@ impl MapTiles {
             };
             let bytes = run.bytes.fetch_add(size, Ordering::Relaxed) + size;
             let done = run.done.fetch_add(1, Ordering::Relaxed) + 1;
-            if bytes > MapZonePlan::MOST_BYTES {
-                run.full.store(true, Ordering::Relaxed);
-            }
             let now = millis();
             let told = run.told.load(Ordering::Relaxed);
             if now - told >= TOLD_EVERY
@@ -869,7 +873,12 @@ impl MapTiles {
 struct Run {
     jobs: Mutex<VecDeque<Job>>,
     done: AtomicU32,
+    /// The room the zone takes, what was kept before too.
     bytes: AtomicU64,
+    /// What this download fetched: what OpenFreeMap's limit counts, one
+    /// download at a time, as started by the person; a zone larger is
+    /// gone on with by resuming it, another download.
+    fetched: AtomicU64,
     /// When its progress was last told, in milliseconds.
     told: AtomicI64,
     failed: AtomicBool,
@@ -1102,6 +1111,11 @@ mod tests {
     /// tiles' description pointing to version `v1`, each tile its own
     /// address, the rest the same; each asked for in a thread of its own.
     fn openfreemap() -> String {
+        openfreemap_weighing(0)
+    }
+
+    /// The same, its vector tiles made as large as `pad` bytes more.
+    fn openfreemap_weighing(pad: usize) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let base = url.clone();
@@ -1116,6 +1130,8 @@ mod tests {
                     let path = request.split(' ').nth(1).unwrap_or("/").to_owned();
                     let body = if path == "/planet" {
                         format!(r#"{{"tiles":["{base}/planet/v1/{{z}}/{{x}}/{{y}}.pbf"]}}"#)
+                    } else if path.starts_with("/planet/") {
+                        format!("{path}{}", " ".repeat(pad))
                     } else {
                         path
                     };
@@ -1231,6 +1247,67 @@ mod tests {
         assert!(tiles.zones().await.is_empty());
         assert!(!dir.join("maps/zones/1").exists());
         assert!(!dir.join("maps/common").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// How a download of a zone ends, as told.
+    async fn ended(hear: &mut tokio::sync::mpsc::UnboundedReceiver<MapEvent>) -> MapZone {
+        loop {
+            match tokio::time::timeout(Duration::from_secs(60), hear.recv()).await {
+                Ok(Some(MapEvent::Zone(zone))) if zone.state != MapZoneState::Downloading => {
+                    return zone;
+                }
+                Ok(Some(_)) => {}
+                other => panic!("the download did not end: {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_zone_larger_than_one_download_is_resumed() {
+        let dir = folder("resumed");
+        let town = MapArea {
+            west: -8.42,
+            south: 43.36,
+            east: -8.40,
+            north: 43.37,
+        };
+        // Tiles so large that the zone's take three times what one download
+        // may fetch: three downloads, each its four at work, a few more.
+        let count = u64::from(plan(&Extent::of_area(town)).tiles);
+        let pad = usize::try_from(MapZonePlan::MOST_BYTES * 3 / count).unwrap();
+        let tiles = at(&dir, openfreemap_weighing(pad));
+        let (told, mut hear) = tokio::sync::mpsc::unbounded_channel();
+        tiles.on_event(move |event| {
+            let _ = told.send(event);
+        });
+        let begun = tiles
+            .add_zone(MapZoneAsk {
+                name: "A Coruña".to_owned(),
+                area: town,
+                shape: None,
+            })
+            .await
+            .unwrap();
+        let cut = ended(&mut hear).await;
+        assert_eq!(cut.state, MapZoneState::Incomplete);
+        assert!(cut.done < cut.tiles);
+        assert!(cut.bytes > MapZonePlan::MOST_BYTES);
+        // Resumed, what it had is kept and not counted again: each time it
+        // goes on from where it was, until the end.
+        let mut last = cut;
+        for _ in 0..5 {
+            tiles.update_zone(begun.id).await.unwrap();
+            let resumed = ended(&mut hear).await;
+            assert!(resumed.bytes > last.bytes, "a resumed download got nowhere");
+            last = resumed;
+            if last.state == MapZoneState::Ready {
+                break;
+            }
+            assert_eq!(last.state, MapZoneState::Incomplete);
+        }
+        assert_eq!(last.state, MapZoneState::Ready);
+        assert_eq!(last.done, last.tiles);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
