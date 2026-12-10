@@ -173,6 +173,14 @@ pub enum ErrorCode {
     /// be reached, as with no connection to the internet, and it is not
     /// kept.
     MapUnreachable,
+    /// A zone of maps too large to download even at the least detail, or
+    /// not a part of the world: west of east, south of north, not across
+    /// the antimeridian.
+    MapZoneTooLarge,
+    /// Another zone of maps is being downloaded: one at a time.
+    MapZoneBusy,
+    /// Something failed within the daemon.
+    MapZoneFailed,
 }
 
 /// The body of every error the API answers with.
@@ -1711,6 +1719,147 @@ impl Default for MapCache {
             limit_bytes: Self::DEFAULT,
         }
     }
+}
+
+/// A part of the world, between two longitudes and two latitudes, in
+/// degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MapArea {
+    #[cfg_attr(feature = "openapi", schema(example = -9.3))]
+    pub west: f64,
+    #[cfg_attr(feature = "openapi", schema(example = 41.8))]
+    pub south: f64,
+    #[cfg_attr(feature = "openapi", schema(example = -6.7))]
+    pub east: f64,
+    #[cfg_attr(feature = "openapi", schema(example = 43.8))]
+    pub north: f64,
+}
+
+/// A place found by its name, to download its maps.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MapPlace {
+    /// Its name in full, as the search gives it.
+    pub name: String,
+    /// What kind of place it is, as Nominatim says, to tell apart places of
+    /// the same name: `city`, `county`, `province`, `state`…
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = "province"))]
+    pub kind: Option<String>,
+    /// What it takes of the world.
+    pub area: MapArea,
+    /// Its outline, as GeoJSON, simplified; none for a place with no
+    /// outline, as a point, or one too large to give.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    pub outline: Option<serde_json::Value>,
+}
+
+/// What a zone's download would be: as detailed as fits in what one
+/// download may take, which is no more than OpenFreeMap lets one take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MapZonePlan {
+    /// The most detailed zoom downloaded, as fits; up to 14, the most
+    /// there is.
+    pub max_zoom: u8,
+    /// The tiles it takes.
+    pub tiles: u32,
+    /// Whether it is less detailed than the most there is, to fit.
+    pub lowered: bool,
+    /// Whether it fits at all: a zone too large does not even at the least
+    /// detail downloaded.
+    pub fits: bool,
+}
+
+impl MapZonePlan {
+    /// The most tiles a download may take, as OpenFreeMap lets one take.
+    pub const MOST_TILES: u32 = 3_000;
+    /// The most room a download may take, as OpenFreeMap lets one take.
+    pub const MOST_BYTES: u64 = 50_000_000;
+    /// The most detailed zoom there is.
+    pub const MOST_ZOOM: u8 = 14;
+    /// The least detailed a zone is downloaded with: less is not worth a
+    /// zone, as nothing would be seen nearer.
+    pub const LEAST_ZOOM: u8 = 10;
+}
+
+/// A zone that could be downloaded, to know what it would be.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MapZoneDraft {
+    pub area: MapArea,
+    /// Its shape, if not all of its area: rings of points, as `[lon, lat]`,
+    /// each closed by going back to its first; only the tiles they take are
+    /// downloaded. Its area is then theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<Vec<Vec<f64>>>>))]
+    pub shape: Option<Vec<Vec<[f64; 2]>>>,
+}
+
+/// A zone to download, as asked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MapZoneAsk {
+    #[cfg_attr(feature = "openapi", schema(example = "A Coruña"))]
+    pub name: String,
+    pub area: MapArea,
+    /// Its shape, if not all of its area: rings of points, as `[lon, lat]`,
+    /// each closed by going back to its first; only the tiles they take are
+    /// downloaded. Its area is then theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<Vec<Vec<f64>>>>))]
+    pub shape: Option<Vec<Vec<[f64; 2]>>>,
+}
+
+/// Where a zone's download is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub enum MapZoneState {
+    /// Being downloaded.
+    Downloading,
+    /// Downloaded in full.
+    Ready,
+    /// Stopped before the end: it took more room than one download may,
+    /// or it was stopped as meshctl stopped. What was downloaded is shown.
+    Incomplete,
+    /// Stopped before the end, its source not reached. What was downloaded
+    /// is shown.
+    Failed,
+}
+
+/// A part of the world whose vector maps are downloaded, to be seen with
+/// no connection.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MapZone {
+    pub id: u32,
+    pub name: String,
+    pub area: MapArea,
+    /// Its shape, if not all of its area: rings of points, as `[lon, lat]`,
+    /// each closed by going back to its first; only the tiles they take are
+    /// downloaded. Its area is then theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<Vec<Vec<f64>>>>))]
+    pub shape: Option<Vec<Vec<[f64; 2]>>>,
+    /// The most detailed zoom to download.
+    pub max_zoom: u8,
+    /// The most detailed zoom downloaded in full, the least detail first:
+    /// below the most for a download stopped short, as of the last one;
+    /// none if not even the least detail was.
+    #[serde(default)]
+    pub reached_zoom: Option<u8>,
+    pub state: MapZoneState,
+    /// Its tiles downloaded, of all it takes.
+    pub done: u32,
+    pub tiles: u32,
+    /// The room it takes, in bytes.
+    pub bytes: u64,
+    /// When it was first downloaded, and last, in seconds since the epoch.
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 /// Conversations left behind, and their messages.

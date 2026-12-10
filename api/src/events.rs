@@ -148,6 +148,11 @@ pub enum ServerMessage {
     /// changes, as the daemon finds when it asks them for a tile; until it
     /// is first told, they are taken to be reached.
     MapsReachable { reachable: bool },
+    /// A zone of downloaded maps, as it is begun, goes on (now and then,
+    /// not with every tile) and ends.
+    MapZone { zone: crate::MapZone },
+    /// A zone of downloaded maps removed.
+    MapZoneGone { id: u32 },
     /// What became of a message sent.
     MessageStatus {
         radio: RadioId,

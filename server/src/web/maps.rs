@@ -5,12 +5,14 @@
 //! that a map seen before shows again when the Internet does not.
 
 use super::AppState;
-use crate::map_tiles::{Missing, Source};
+use crate::map_tiles::{Missing, Source, ZoneError};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use meshctl_api::{Error, ErrorCode};
+use meshctl_api::{Error, ErrorCode, MapPlace, MapZone, MapZoneAsk, MapZoneDraft, MapZonePlan};
+use serde::Deserialize;
+use utoipa::IntoParams;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -18,6 +20,11 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(osm_tile))
         .routes(routes!(openfreemap))
+        .routes(routes!(search_places))
+        .routes(routes!(zone_plan))
+        .routes(routes!(zones, add_zone))
+        .routes(routes!(remove_zone))
+        .routes(routes!(update_zone))
 }
 
 /// OpenStreetMap tile
@@ -96,6 +103,189 @@ async fn piece(state: &AppState, source: Source, path: &str) -> Response {
         Err(Missing::BadPath) => error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest),
         Err(Missing::NotFound) => error(StatusCode::NOT_FOUND, ErrorCode::NotFound),
         Err(Missing::Unreachable) => error(StatusCode::GATEWAY_TIMEOUT, ErrorCode::MapUnreachable),
+    }
+}
+
+/// A place's name to search for, and the language to name what is found in.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct PlaceSearch {
+    /// Its name, or part of it, as written: 200 characters at most.
+    q: String,
+    /// The language to name them in, as `es` or `gl`; the place's own if
+    /// none.
+    lang: Option<String>,
+}
+
+/// Search places
+///
+/// Places by their name, to download their maps, as Nominatim finds them:
+/// what each takes of the world and its outline. One search at a time, a
+/// second apart at least, as Nominatim asks; each kept, to be given again.
+/// To be asked as a search is made, not as it is written.
+/// `MESHCTL_NOMINATIM_URL` gives another Nominatim.
+#[utoipa::path(
+    get,
+    path = "/maps/search",
+    tag = "maps",
+    params(PlaceSearch),
+    responses(
+        (status = 200, description = "The places found, the likeliest first", body = Vec<MapPlace>),
+        (status = 400, description = "No name, or too long: `bad_request`", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 504, description = "Nominatim cannot be reached: `map_unreachable`", body = Error),
+    )
+)]
+async fn search_places(
+    State(state): State<AppState>,
+    Query(search): Query<PlaceSearch>,
+) -> Response {
+    let Some(tiles) = state.radios.map_tiles() else {
+        return error(StatusCode::GATEWAY_TIMEOUT, ErrorCode::MapUnreachable);
+    };
+    match tiles
+        .search(&search.q, search.lang.as_deref().unwrap_or_default())
+        .await
+    {
+        Ok(found) => Json(found).into_response(),
+        Err(Missing::Unreachable) => error(StatusCode::GATEWAY_TIMEOUT, ErrorCode::MapUnreachable),
+        Err(_) => error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest),
+    }
+}
+
+/// Plan a zone
+///
+/// What downloading a part of the world would be: as detailed as fits in
+/// what one download may take (3,000 tiles), up to zoom 14, and whether it
+/// fits at all, at zoom 10 at least.
+#[utoipa::path(
+    post,
+    path = "/maps/zones/plan",
+    tag = "maps",
+    request_body = MapZoneDraft,
+    responses(
+        (status = 200, description = "What it would be", body = MapZonePlan),
+        (status = 400, description = "Not a part of the world: `map_zone_too_large`", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+    )
+)]
+async fn zone_plan(Json(draft): Json<MapZoneDraft>) -> Response {
+    match crate::map_tiles::Extent::new(draft.area, draft.shape.as_deref()) {
+        Ok(extent) => Json(crate::map_tiles::plan(&extent)).into_response(),
+        Err(err) => zone_error(err),
+    }
+}
+
+/// Zones
+///
+/// The zones of vector maps downloaded, or being, to be seen with no
+/// connection.
+#[utoipa::path(
+    get,
+    path = "/maps/zones",
+    tag = "maps",
+    responses(
+        (status = 200, description = "Every zone, the first downloaded first", body = Vec<MapZone>),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+    )
+)]
+async fn zones(State(state): State<AppState>) -> Response {
+    match state.radios.map_tiles() {
+        Some(tiles) => Json(tiles.zones().await).into_response(),
+        None => Json(Vec::<MapZone>::new()).into_response(),
+    }
+}
+
+/// Download a zone
+///
+/// Begins downloading a part of the world's vector maps, as OpenFreeMap
+/// lets them be: as detailed as fits in 3,000 tiles, up to 50 MB, four
+/// requests at a time. It goes on aside: every client hears how it goes as
+/// `map_zone`. One at a time.
+#[utoipa::path(
+    post,
+    path = "/maps/zones",
+    tag = "maps",
+    request_body = MapZoneAsk,
+    responses(
+        (status = 202, description = "Begun", body = MapZone),
+        (status = 400, description = "Too large, or not a part of the world: `map_zone_too_large`", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 409, description = "Another is being downloaded: `map_zone_busy`", body = Error),
+    )
+)]
+async fn add_zone(State(state): State<AppState>, Json(ask): Json<MapZoneAsk>) -> Response {
+    let Some(tiles) = state.radios.map_tiles() else {
+        return error(StatusCode::GATEWAY_TIMEOUT, ErrorCode::MapUnreachable);
+    };
+    match tiles.add_zone(ask).await {
+        Ok(zone) => (StatusCode::ACCEPTED, Json(zone)).into_response(),
+        Err(err) => zone_error(err),
+    }
+}
+
+/// Download a zone again
+///
+/// A zone downloaded in full, downloaded again, for its maps to be as they
+/// are now; one that is not, what it lacks.
+#[utoipa::path(
+    post,
+    path = "/maps/zones/{id}/update",
+    tag = "maps",
+    params(("id" = u32, Path, description = "The zone")),
+    responses(
+        (status = 202, description = "Begun", body = MapZone),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "No such zone: `not_found`", body = Error),
+        (status = 409, description = "Another is being downloaded: `map_zone_busy`", body = Error),
+    )
+)]
+async fn update_zone(State(state): State<AppState>, Path(id): Path<u32>) -> Response {
+    let Some(tiles) = state.radios.map_tiles() else {
+        return error(StatusCode::NOT_FOUND, ErrorCode::NotFound);
+    };
+    match tiles.update_zone(id).await {
+        Ok(zone) => (StatusCode::ACCEPTED, Json(zone)).into_response(),
+        Err(err) => zone_error(err),
+    }
+}
+
+/// Remove a zone
+///
+/// Removes a zone's maps, stopping their download if they are being
+/// downloaded.
+#[utoipa::path(
+    delete,
+    path = "/maps/zones/{id}",
+    tag = "maps",
+    params(("id" = u32, Path, description = "The zone")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "No such zone: `not_found`", body = Error),
+    )
+)]
+async fn remove_zone(State(state): State<AppState>, Path(id): Path<u32>) -> Response {
+    let Some(tiles) = state.radios.map_tiles() else {
+        return error(StatusCode::NOT_FOUND, ErrorCode::NotFound);
+    };
+    match tiles.remove_zone(id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => zone_error(err),
+    }
+}
+
+fn zone_error(err: ZoneError) -> Response {
+    match err {
+        ZoneError::BadArea | ZoneError::TooLarge => {
+            error(StatusCode::BAD_REQUEST, ErrorCode::MapZoneTooLarge)
+        }
+        ZoneError::Busy => error(StatusCode::CONFLICT, ErrorCode::MapZoneBusy),
+        ZoneError::NotFound => error(StatusCode::NOT_FOUND, ErrorCode::NotFound),
+        ZoneError::Failed(err) => {
+            tracing::warn!(error = format_args!("{err:#}"), "a map zone failed");
+            error(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::MapZoneFailed)
+        }
     }
 }
 

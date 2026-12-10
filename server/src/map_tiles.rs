@@ -16,6 +16,13 @@
 //! go first. With no room at all, nothing is kept and each is fetched.
 //! `MESHCTL_OSM_URL` and `MESHCTL_OPENFREEMAP_URL` give other sources of
 //! the same, as OpenStreetMap asks that its own can be changed.
+//!
+//! Apart from that, zones of OpenFreeMap's vector maps downloaded as asked,
+//! to be seen with no connection: see [`zones`].
+
+mod zones;
+
+pub use zones::{Extent, ZoneError, plan};
 
 use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize};
@@ -53,6 +60,17 @@ const MOST: u64 = 8 << 20;
 const WEEK: i64 = 7 * 24 * 3600;
 /// The room kept for them until something else is set.
 pub const DEFAULT_LIMIT: u64 = meshctl_api::MapCache::DEFAULT;
+
+/// What those who show the maps are told of, as it happens.
+#[derive(Debug, Clone)]
+pub enum MapEvent {
+    /// The sources started or stopped being reached.
+    Reachable(bool),
+    /// A zone was begun, went on or ended.
+    Zone(meshctl_api::MapZone),
+    /// A zone was removed.
+    ZoneGone(u32),
+}
 
 /// Where a map's tiles come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +173,15 @@ impl Index {
     }
 }
 
+/// Where the maps come from: OpenStreetMap's tiles as a template with
+/// `{z}`, `{x}` and `{y}`; OpenFreeMap's as the address everything is
+/// under; places searched by name at a Nominatim.
+pub struct Sources {
+    pub osm: String,
+    pub openfreemap: String,
+    pub nominatim: String,
+}
+
 /// The maps' tiles, fetched and kept.
 #[derive(Clone)]
 pub struct MapTiles {
@@ -174,8 +201,10 @@ struct Inner {
     at_once: Semaphore,
     /// Whether the sources were last reached: taken to be, until asked.
     reachable: AtomicBool,
-    /// Who is told as that changes.
-    tell: OnceLock<Box<dyn Fn(bool) + Send + Sync>>,
+    /// Who is told as that changes, and of the zones.
+    tell: OnceLock<Box<dyn Fn(MapEvent) + Send + Sync>>,
+    /// The zones downloaded.
+    zones: zones::Zones,
     /// What was last asked of a source that could not be reached: asked
     /// again, now and then, until it answers.
     tried: Mutex<Option<String>>,
@@ -184,9 +213,10 @@ struct Inner {
 }
 
 impl MapTiles {
-    /// Kept in a directory of their own, made when first needed; from the
-    /// sources the environment says, or the usual ones.
-    pub fn new(dir: PathBuf) -> Self {
+    /// What is kept as seen in one directory of its own, the zones in
+    /// another, each made when first needed; from the sources the
+    /// environment says, or the usual ones.
+    pub fn new(dir: PathBuf, zones: PathBuf) -> Self {
         let from_env = |name: &str, default: &str| {
             std::env::var(name)
                 .ok()
@@ -195,15 +225,22 @@ impl MapTiles {
         };
         Self::with_sources(
             dir,
-            from_env("MESHCTL_OSM_URL", OSM_URL),
-            from_env("MESHCTL_OPENFREEMAP_URL", OPENFREEMAP_URL),
+            zones,
+            Sources {
+                osm: from_env("MESHCTL_OSM_URL", OSM_URL),
+                openfreemap: from_env("MESHCTL_OPENFREEMAP_URL", OPENFREEMAP_URL),
+                nominatim: from_env("MESHCTL_NOMINATIM_URL", zones::NOMINATIM_URL),
+            },
         )
     }
 
-    /// The same, from the sources given: OpenStreetMap's as a template with
-    /// `{z}`, `{x}` and `{y}`, OpenFreeMap's as the address everything is
-    /// under.
-    pub fn with_sources(dir: PathBuf, osm_url: String, openfreemap_url: String) -> Self {
+    /// The same, from the sources given.
+    pub fn with_sources(dir: PathBuf, zones: PathBuf, sources: Sources) -> Self {
+        let Sources {
+            osm: osm_url,
+            openfreemap: openfreemap_url,
+            nominatim,
+        } = sources;
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(WAIT))
             .user_agent(AGENT)
@@ -222,6 +259,7 @@ impl MapTiles {
                 at_once: Semaphore::new(AT_ONCE),
                 reachable: AtomicBool::new(true),
                 tell: OnceLock::new(),
+                zones: zones::Zones::new(zones, nominatim),
                 tried: Mutex::new(None),
                 probed: Mutex::new(0),
             }),
@@ -272,6 +310,30 @@ impl MapTiles {
     /// may be given so.
     pub async fn get(&self, source: Source, path: &str) -> Result<Piece, Missing> {
         let (relative, url) = self.address(source, path).ok_or(Missing::BadPath)?;
+        // A vector tile of a zone downloaded: as downloaded, asking nothing.
+        if let Some((z, x, y)) = planet_tile(&relative)
+            && let Some(piece) = self.zone_tile(z, x, y).await
+        {
+            return Ok(piece);
+        }
+        match self.kept_else_fetched(source, &relative, url).await {
+            // What every map needs, as a style or a font, downloaded with
+            // the zones: when there is no other.
+            Err(Missing::Unreachable) if source == Source::OpenFreeMap => self
+                .zone_common(&relative)
+                .await
+                .ok_or(Missing::Unreachable),
+            got => got,
+        }
+    }
+
+    async fn kept_else_fetched(
+        &self,
+        source: Source,
+        relative: &Path,
+        url: String,
+    ) -> Result<Piece, Missing> {
+        let relative = relative.to_owned();
         self.probe();
         if self.limit() == 0 {
             let _permit = self
@@ -309,10 +371,16 @@ impl MapTiles {
         got
     }
 
-    /// Who is told when the sources start or stop being reached: once, as
-    /// it starts.
-    pub fn on_reachable(&self, tell: impl Fn(bool) + Send + Sync + 'static) {
+    /// Who is told when the sources start or stop being reached, and of
+    /// the zones: once, as it starts.
+    pub fn on_event(&self, tell: impl Fn(MapEvent) + Send + Sync + 'static) {
         let _ = self.inner.tell.set(Box::new(tell));
+    }
+
+    fn tell(&self, event: MapEvent) {
+        if let Some(tell) = self.inner.tell.get() {
+            tell(event);
+        }
     }
 
     /// Whether the sources were last reached.
@@ -326,10 +394,8 @@ impl MapTiles {
         if !now {
             *self.inner.tried.lock().expect("tried") = Some(url.to_owned());
         }
-        if self.inner.reachable.swap(now, Ordering::Relaxed) != now
-            && let Some(tell) = self.inner.tell.get()
-        {
-            tell(now);
+        if self.inner.reachable.swap(now, Ordering::Relaxed) != now {
+            self.tell(MapEvent::Reachable(now));
         }
     }
 
@@ -706,6 +772,16 @@ fn fetch(agent: &ureq::Agent, url: &str, kept: Option<&Meta>) -> Result<Fetched>
     }
 }
 
+/// The zoom, column and row of one of OpenFreeMap's vector tiles, by where
+/// it is kept: `openfreemap/planet/<version>/z/x/y.pbf`.
+fn planet_tile(relative: &Path) -> Option<(u32, u32, u32)> {
+    let parts: Vec<_> = relative.iter().filter_map(|p| p.to_str()).collect();
+    let ["openfreemap", "planet", _, z, x, y] = parts.as_slice() else {
+        return None;
+    };
+    tile(&format!("{z}/{x}/{}", y.strip_suffix(".pbf").unwrap_or(y)))
+}
+
 /// A tile's zoom, column and row, as `z/x/y`, within the world.
 fn tile(path: &str) -> Option<(u32, u32, u32)> {
     let mut parts = path.split('/');
@@ -825,6 +901,20 @@ fn now() -> i64 {
 mod tests {
     use super::*;
 
+    /// The tiles kept in `dir`, their zones beside it, from those sources.
+    fn tiles_at(dir: PathBuf, osm: String, openfreemap: String) -> MapTiles {
+        let zones = dir.with_extension("zones");
+        MapTiles::with_sources(
+            dir,
+            zones,
+            Sources {
+                osm,
+                openfreemap,
+                nominatim: "http://127.0.0.1:9".to_owned(),
+            },
+        )
+    }
+
     #[test]
     fn cache_control_is_read() {
         let c = caching(
@@ -856,7 +946,7 @@ mod tests {
 
     #[test]
     fn only_what_maps_ask_for_is_fetched() {
-        let tiles = MapTiles::with_sources(
+        let tiles = tiles_at(
             PathBuf::from("/kept"),
             "https://osm.test/{z}/{x}/{y}.png".into(),
             "https://ofm.test/".into(),
@@ -978,7 +1068,7 @@ mod tests {
             ("500 Internal Server Error", vec![], Vec::new()),
         ]);
         let folder = dir("osm");
-        let tiles = MapTiles::with_sources(
+        let tiles = tiles_at(
             folder.clone(),
             format!("{url}/{{z}}/{{x}}/{{y}}.png"),
             url.clone(),
@@ -1014,7 +1104,7 @@ mod tests {
             ),
         ]);
         let folder = dir("none");
-        let tiles = MapTiles::with_sources(
+        let tiles = tiles_at(
             folder.clone(),
             format!("{url}/{{z}}/{{x}}/{{y}}.png"),
             url.clone(),
@@ -1035,7 +1125,7 @@ mod tests {
     #[tokio::test]
     async fn an_unreachable_source_with_nothing_kept_says_so() {
         let folder = dir("unreachable");
-        let tiles = MapTiles::with_sources(
+        let tiles = tiles_at(
             folder.clone(),
             "http://127.0.0.1:9/{z}/{x}/{y}.png".into(),
             "http://127.0.0.1:9".into(),

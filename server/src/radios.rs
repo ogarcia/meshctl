@@ -137,6 +137,10 @@ pub enum Change {
     Retention(meshctl_api::Retention),
     /// Whether the maps' sources can be reached changed.
     MapsReachable(bool),
+    /// A zone of downloaded maps begun, going on or ended.
+    MapZone(meshctl_api::MapZone),
+    /// A zone of downloaded maps removed.
+    MapZoneGone(u32),
     /// A line of a Meshtastic radio's own log, as it came by syslog.
     RadioLog(RadioId, meshctl_api::LogLine),
     /// Events of a radio were lost on their way here.
@@ -1655,12 +1659,18 @@ impl Radios {
     /// Where the maps' tiles are fetched and kept: given once, as it
     /// starts, with the room they may take as was set.
     pub async fn use_map_tiles(&self, tiles: crate::map_tiles::MapTiles) -> Result<()> {
+        use crate::map_tiles::MapEvent;
         let cache = self.store.map_cache().await?;
         tiles.set_limit(cache.limit_bytes).await;
-        // Every client hears as the maps' sources start or stop being reached.
+        // Every client hears as the maps' sources start or stop being
+        // reached, and of the zones.
         let changes = self.changes.clone();
-        tiles.on_reachable(move |reachable| {
-            let _ = changes.send(Change::MapsReachable(reachable));
+        tiles.on_event(move |event| {
+            let _ = changes.send(match event {
+                MapEvent::Reachable(reachable) => Change::MapsReachable(reachable),
+                MapEvent::Zone(zone) => Change::MapZone(zone),
+                MapEvent::ZoneGone(id) => Change::MapZoneGone(id),
+            });
         });
         let _ = self.map_tiles.set(tiles);
         Ok(())

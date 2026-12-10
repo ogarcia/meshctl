@@ -164,7 +164,10 @@ pub async fn run_until(
     let radios = Radios::start(store.clone()).await?;
     radios.use_terrain(terrain::Terrain::new(config.data.join("terrain")));
     radios
-        .use_map_tiles(map_tiles::MapTiles::new(config.data.join("map-tiles")))
+        .use_map_tiles(map_tiles::MapTiles::new(
+            config.data.join("map-tiles"),
+            config.data.join("maps"),
+        ))
         .await?;
     if let Some(host) = config.host {
         radios.set_host(host).await;
