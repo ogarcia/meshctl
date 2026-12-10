@@ -492,6 +492,8 @@
       input, select, textarea { background: var(--mc-page); }
       a { color: var(--mc-primary); text-decoration: none; }
       a:hover { text-decoration: underline; }
+      /* A link that looks like a button reads as one: not underlined. */
+      a.button:hover { text-decoration: none; }
       svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
       /* The frame: the radios, the radio's pages, and the page. */

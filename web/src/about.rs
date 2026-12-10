@@ -158,10 +158,10 @@ fn UpdateCheck() -> impl IntoView {
         }
         .into_any(),
         Some(Update::Newer { version, url }) => view! {
-            <span class="about-said">{t!(i18n, about_newer, version = version)}</span>
+            // The way to it tells of it: one button, not words beside it.
             <a class="button primary" href=url target="_blank" rel="noopener">
                 <span class="icon" inner_html=DOWNLOAD></span>
-                {t!(i18n, about_download)}
+                {t!(i18n, about_download_newer, version = version)}
             </a>
         }
         .into_any(),
