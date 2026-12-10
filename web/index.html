@@ -1292,6 +1292,28 @@
        * unseen until it is, and sliding only once it has been placed.
        */
       .segmented.fitted { grid-template-columns: repeat(var(--n), auto); }
+      /* Wider than there is room for, it slides sideways under a finger,
+         the pill with it, and no bar shown. */
+      .segmented.fitted {
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+      }
+      .segmented.fitted::-webkit-scrollbar { display: none; }
+      /* Faded at an end that hides more of it, its options and the pill
+         and not its frame: what is within it fades, the ring of its
+         border is kept whole. */
+      .segmented.fitted[data-hides~="start"] { --fade-start: 28px; }
+      .segmented.fitted[data-hides~="end"] { --fade-end: 28px; }
+      .segmented.fitted:is([data-hides~="start"], [data-hides~="end"]) {
+        mask-image:
+          linear-gradient(to right, transparent, #000 var(--fade-start, 0px), #000 calc(100% - var(--fade-end, 0px)), transparent),
+          linear-gradient(#000 0 0),
+          linear-gradient(#000 0 0);
+        mask-clip: padding-box, padding-box, border-box;
+        mask-origin: padding-box, padding-box, border-box;
+        mask-composite: add, exclude, add;
+      }
       .settings-tabs { align-self: center; width: 100%; max-width: 640px; }
       .segmented.fitted::before {
         left: 0;
@@ -6714,7 +6736,6 @@
         .pref-row:has(> .switch-control) > .pref-what { min-width: 0; }
         .pref-row > .pref-control.switch-control { width: auto; }
         .pref-row { padding: 14px 4px; }
-        .settings-tabs button { padding: 0 4px; }
         /* The sections in a row of chips that slides sideways, over the
            panel, and not half the screen above it. */
         .sections-tab { gap: 12px; }

@@ -191,6 +191,22 @@ pub fn language_options() -> impl IntoView {
     }
 }
 
+/// Which ends of a strip that slides hide more of it, for it to fade
+/// there (`data-hides`: `start`, `end`, both or none).
+fn hidden_ends(strip: &web_sys::Element) {
+    let seen = strip.scroll_left();
+    let room = strip.scroll_width() - strip.client_width();
+    let ends = match (seen > 1, seen < room - 1) {
+        (true, true) => "start end",
+        (true, false) => "start",
+        (false, true) => "end",
+        (false, false) => "",
+    };
+    if strip.get_attribute("data-hides").as_deref() != Some(ends) {
+        let _ = strip.set_attribute("data-hides", ends);
+    }
+}
+
 /// Where the pill of a strip of options goes and how wide, as the one at
 /// `at` is laid out (`--x` and `--w`, for its style). It slides as another
 /// is chosen, or the language changes; as the strip changes size (the
@@ -198,6 +214,9 @@ pub fn language_options() -> impl IntoView {
 /// it is placed at once, before the screen is drawn, and does not stretch
 /// to it.
 pub fn slide(strip: NodeRef<leptos::html::Div>, at: Memo<usize>) -> RwSignal<String> {
+    /// How much of what is beside the one chosen shows, when the strip
+    /// slides to it: the hint there is more.
+    const EDGE: i32 = 32;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     let i18n = use_i18n();
@@ -224,6 +243,28 @@ pub fn slide(strip: NodeRef<leptos::html::Div>, at: Memo<usize>) -> RwSignal<Str
             option.offset_width(),
             if slides { "; --slide: 0.2s" } else { "" }
         ));
+        // A strip wider than the screen slides sideways: the one chosen
+        // brought into sight whole, with a little of the next beside it.
+        let (left, width) = (option.offset_left(), option.offset_width());
+        let (seen, shown) = (strip.scroll_left(), strip.client_width());
+        let to = if left - EDGE < seen {
+            Some(left - EDGE)
+        } else if left + width + EDGE > seen + shown {
+            Some(left + width + EDGE - shown)
+        } else {
+            None
+        };
+        if let Some(to) = to {
+            let options = web_sys::ScrollToOptions::new();
+            options.set_left(f64::from(to.max(0)));
+            options.set_behavior(if slides {
+                web_sys::ScrollBehavior::Smooth
+            } else {
+                web_sys::ScrollBehavior::Instant
+            });
+            strip.scroll_to_with_scroll_to_options(&options);
+        }
+        hidden_ends(&strip);
         // Sliding again, or for the first time, from the next frame on:
         // from where it is now.
         if !slides {
@@ -255,22 +296,40 @@ pub fn slide(strip: NodeRef<leptos::html::Div>, at: Memo<usize>) -> RwSignal<Str
     // Its size changed: placed at once, as its size is known and before
     // the screen is drawn. What watches it, and what it calls, kept to be
     // let go with it.
-    let watch = StoredValue::new_local(None::<(web_sys::ResizeObserver, Closure<dyn FnMut()>)>);
+    type Watch = (
+        web_sys::ResizeObserver,
+        Closure<dyn FnMut()>,
+        Closure<dyn FnMut()>,
+    );
+    let watch = StoredValue::new_local(None::<Watch>);
     Effect::new(move |_| {
         let Some(element) = strip.get() else { return };
         if watch.with_value(Option::is_some) {
             return;
         }
         let call = Closure::<dyn FnMut()>::new(move || place(at.get_untracked(), false));
+        // Slid by a finger: which of its ends hide more.
+        let slid = Closure::<dyn FnMut()>::new(move || {
+            if let Some(strip) = strip.get_untracked() {
+                hidden_ends(&strip);
+            }
+        });
+        let _ = element.add_event_listener_with_callback("scroll", slid.as_ref().unchecked_ref());
         if let Ok(observer) = web_sys::ResizeObserver::new(call.as_ref().unchecked_ref()) {
             observer.observe(&element);
-            watch.set_value(Some((observer, call)));
+            watch.set_value(Some((observer, call, slid)));
         }
     });
     on_cleanup(move || {
         watch.update_value(|w| {
-            if let Some((observer, _)) = w.take() {
+            if let Some((observer, _, slid)) = w.take() {
                 observer.disconnect();
+                if let Some(strip) = strip.get_untracked() {
+                    let _ = strip.remove_event_listener_with_callback(
+                        "scroll",
+                        slid.as_ref().unchecked_ref(),
+                    );
+                }
             }
         });
     });
