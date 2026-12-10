@@ -13,8 +13,6 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use meshctl_api::RadioId;
 
-const CLOSE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/x.svg");
-
 /// The radio's duty cycle for the hour spent: it sends nothing to the mesh.
 const DUTY_CYCLE: &str = "DUTY_CYCLE_LIMIT_EXCEEDED";
 const TRACEROUTE_SOON: &str = "TRACEROUTE_RATE_LIMITED";
@@ -124,16 +122,17 @@ pub fn RadioNotices() -> impl IntoView {
                 view! {
                     <div class="notice" class:warning=notice.kind == DUTY_CYCLE>
                         <span class="notice-text">{said}</span>
-                        <button
-                            type="button"
-                            class="close"
-                            title=close_label
-                            aria-label=close_label
-                            on:click=move |_| {
-                                live.radio_notices.update(|n| n.retain(|n| n.key != key));
-                            }
-                            inner_html=CLOSE
-                        ></button>
+                        <div class="notice-acts">
+                            <button
+                                type="button"
+                                class="dismiss"
+                                on:click=move |_| {
+                                    live.radio_notices.update(|n| n.retain(|n| n.key != key));
+                                }
+                            >
+                                {close_label}
+                            </button>
+                        </div>
                     </div>
                 }
             }

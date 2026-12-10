@@ -1884,7 +1884,7 @@
   "notice_entered": "went into",
   "notice_left": "left",
   "notice_see": "See",
-  "notice_close": "Put away",
+  "notice_close": "Dismiss",
   "notice_vector_failed": "This browser can't draw vector maps, so OpenStreetMap's PNG ones show here instead. The saved setting stays as it is.",
   "notice_vector_keep": "Make it permanent",
   "notice_contacts_full": "{{ radio }}'s list of contacts is full: the new nodes it hears are not kept.",

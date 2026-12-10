@@ -1884,7 +1884,7 @@
   "notice_entered": "entró en",
   "notice_left": "salió de",
   "notice_see": "Ver",
-  "notice_close": "Quitar",
+  "notice_close": "Cerrar",
   "notice_vector_failed": "Este navegador no puede mostrar mapas vectoriales, así que aquí se ven los PNG de OpenStreetMap. El ajuste guardado no cambia.",
   "notice_vector_keep": "Hacer permanente",
   "notice_contacts_full": "La lista de contactos de {{ radio }} está llena: los nodos nuevos que oye no se guardan.",

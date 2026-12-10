@@ -440,32 +440,32 @@ pub fn Notices() -> impl IntoView {
         })
     };
     // Vector maps that cannot be drawn here: the tiles instead, here only,
-    // or for good.
+    // or for good. Said over the map alone, which it is of.
     let vector = move || {
+        if live.page.get() != crate::app::Page::Map {
+            return None;
+        }
         let wanted = live.preferences.with(|p| p.map_engine == MapEngine::Vector);
         (wanted && live.vector_failed.get() && !live.vector_told.get()).then(|| {
             let close_label = move || t_string!(i18n, notice_close);
             view! {
                 <div class="notice">
                     <span class="notice-text">{t!(i18n, notice_vector_failed)}</span>
-                    <button
-                        type="button"
-                        on:click=move |_| {
-                            let mut preferences = live.preferences.get_untracked();
-                            preferences.map_engine = MapEngine::Png;
-                            live.prefer(preferences);
-                        }
-                    >
-                        {t!(i18n, notice_vector_keep)}
-                    </button>
-                    <button
-                        type="button"
-                        class="close"
-                        title=close_label
-                        aria-label=close_label
-                        on:click=move |_| live.vector_told.set(true)
-                        inner_html=CLOSE
-                    ></button>
+                    <div class="notice-acts">
+                        <button type="button" class="dismiss" on:click=move |_| live.vector_told.set(true)>
+                            {close_label}
+                        </button>
+                        <button
+                            type="button"
+                            on:click=move |_| {
+                                let mut preferences = live.preferences.get_untracked();
+                                preferences.map_engine = MapEngine::Png;
+                                live.prefer(preferences);
+                            }
+                        >
+                            {t!(i18n, notice_vector_keep)}
+                        </button>
+                    </div>
                 </div>
             }
         })
@@ -484,20 +484,14 @@ pub fn Notices() -> impl IntoView {
                         <span class="notice-text">
                             {t!(i18n, notice_contacts_full, radio = name.clone())}
                         </span>
-                        <button
-                            type="button"
-                            on:click=move |_| open_full(live, radio)
-                        >
-                            {t!(i18n, notice_contacts_full_settings)}
-                        </button>
-                        <button
-                            type="button"
-                            class="close"
-                            title=close_label
-                            aria-label=close_label
-                            on:click=move |_| put_away_full(live, radio)
-                            inner_html=CLOSE
-                        ></button>
+                        <div class="notice-acts">
+                            <button type="button" class="dismiss" on:click=move |_| put_away_full(live, radio)>
+                                {close_label}
+                            </button>
+                            <button type="button" on:click=move |_| open_full(live, radio)>
+                                {t!(i18n, notice_contacts_full_settings)}
+                            </button>
+                        </div>
                     </div>
                 }
             })
@@ -527,14 +521,11 @@ pub fn Notices() -> impl IntoView {
                 view! {
                     <div class="notice">
                         <span class="notice-text">{t!(i18n, map_missing)}</span>
-                        <button
-                            type="button"
-                            class="close"
-                            title=close_label
-                            aria-label=close_label
-                            on:click=move |_| live.map_missing_told.set(true)
-                            inner_html=CLOSE
-                        ></button>
+                        <div class="notice-acts">
+                            <button type="button" class="dismiss" on:click=move |_| live.map_missing_told.set(true)>
+                                {close_label}
+                            </button>
+                        </div>
                     </div>
                 }
                 .into_any(),
@@ -544,14 +535,11 @@ pub fn Notices() -> impl IntoView {
             view! {
                 <div class="notice">
                     <span class="notice-text">{t!(i18n, map_shallow)}</span>
-                    <button
-                        type="button"
-                        class="close"
-                        title=close_label
-                        aria-label=close_label
-                        on:click=move |_| live.map_shallow_told.set(true)
-                        inner_html=CLOSE
-                    ></button>
+                    <div class="notice-acts">
+                        <button type="button" class="dismiss" on:click=move |_| live.map_shallow_told.set(true)>
+                            {close_label}
+                        </button>
+                    </div>
                 </div>
             }
             .into_any()
@@ -596,26 +584,27 @@ pub fn Notices() -> impl IntoView {
                                         })
                                 }}
                             </span>
-                            <button
-                                type="button"
-                                on:click=move |_| {
-                                    if live.selected.get_untracked() != Some(radio) {
-                                        live.select(radio);
+                            <div class="notice-acts">
+                                <button
+                                    type="button"
+                                    class="dismiss"
+                                    on:click=move |_| live.notices.update(|n| n.retain(|n| n.key != key))
+                                >
+                                    {close_label}
+                                </button>
+                                <button
+                                    type="button"
+                                    on:click=move |_| {
+                                        if live.selected.get_untracked() != Some(radio) {
+                                            live.select(radio);
+                                        }
+                                        live.show_waypoint(waypoint);
+                                        live.notices.update(|n| n.retain(|n| n.key != key));
                                     }
-                                    live.show_waypoint(waypoint);
-                                    live.notices.update(|n| n.retain(|n| n.key != key));
-                                }
-                            >
-                                {t!(i18n, notice_see)}
-                            </button>
-                            <button
-                                type="button"
-                                class="close"
-                                title=close_label
-                                aria-label=close_label
-                                on:click=move |_| live.notices.update(|n| n.retain(|n| n.key != key))
-                                inner_html=CLOSE
-                            ></button>
+                                >
+                                    {t!(i18n, notice_see)}
+                                </button>
+                            </div>
                         </div>
                     }
                 }
