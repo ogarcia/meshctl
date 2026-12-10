@@ -265,6 +265,15 @@ fn went(live: Live, message: &meshctl_api::Message) -> Went {
     )
 }
 
+/// Carried by so many repeaters, in words.
+fn repeaters_words(i18n: I18nContext<Locale>, n: u32) -> String {
+    if n == 1 {
+        t_string!(i18n, chat_repeaters_one).to_owned()
+    } else {
+        t_string!(i18n, chat_repeaters).replace("{n}", &n.to_string())
+    }
+}
+
 /// What became of a message, if it is ours on a MeshCore channel: counted
 /// from when it was sent, or sent again.
 fn carried(live: Live, thread: Thread, id: i64) -> Option<Carried> {
@@ -1256,7 +1265,7 @@ fn Bubble(message: Message, peer: Peer, first: bool) -> impl IntoView {
         if let Some(carried) = carried {
             return (move || match carried.get() {
                 Some(Carried::By(n)) => {
-                    let words = t_string!(i18n, chat_repeaters).replace("{n}", &n.to_string());
+                    let words = repeaters_words(i18n, n);
                     view! {
                         <span class="repeated" title=words.clone() aria-label=words>
                             <span class="mark delivered" inner_html=CHECKS></span>
@@ -1825,6 +1834,15 @@ fn MessageDetails(peer: Peer) -> impl IntoView {
             let words = match &message.error {
                 Some(error) if went == Went::Failed => format!("{words}: {error}"),
                 _ => words.to_owned(),
+            };
+            // Ours on a MeshCore channel: as its mark in the conversation
+            // says, carried by so many repeaters, by none, or waited on.
+            let id = message.id;
+            let words = move || match carried(live, thread, id) {
+                Some(Carried::By(n)) => repeaters_words(i18n, n),
+                Some(Carried::Nowhere) => t_string!(i18n, chat_unheard).to_owned(),
+                Some(Carried::Waiting) => t_string!(i18n, chat_waiting_repeaters).to_owned(),
+                None => words.clone(),
             };
             fact(t!(i18n, chat_status).into_any(), words.into_any())
         });

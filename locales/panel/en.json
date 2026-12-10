@@ -1586,6 +1586,7 @@
   "route_unplaced": "Not enough of this route's nodes have a known position to show it on the map.",
   "route_found": "{there} hops there · {back} back",
   "chat_repeaters": "{n} repeaters carried it",
+  "chat_repeaters_one": "One repeater carried it",
   "chat_unheard": "No repeater heard it: it can be sent again",
   "chat_waiting_repeaters": "Sent: waiting to hear a repeater pass it on",
   "chat_reaction_orphan": "reacted to a message not here",

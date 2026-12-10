@@ -1586,6 +1586,7 @@
   "route_unplaced": "Não há nós suficientes desta rota com posição conhecida para a mostrar no mapa.",
   "route_found": "ida {there} saltos · volta {back}",
   "chat_repeaters": "Levaram-na {n} repetidores",
+  "chat_repeaters_one": "Levou-a um repetidor",
   "chat_unheard": "Nenhum repetidor a ouviu: pode voltar a ser enviada",
   "chat_waiting_repeaters": "Enviada: à espera de ouvir algum repetidor passá-la",
   "chat_reaction_orphan": "reagiu a uma mensagem que não está aqui",
