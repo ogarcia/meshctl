@@ -3,6 +3,21 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.22.2 (2026-12-10)
+
+- "Trace again", on a node's card on the map, goes as a first trace
+  does: the route before is no longer shown while the new one is traced,
+  the button says "Tracing…" and the notice above tells of it until the
+  answer comes, or that it did not.
+- While the radio keeps from tracing another route, the map's buttons to
+  trace wait, filling up, as on the node's page; one the radio would not
+  send is said why in the map's notice.
+- Picking a node on the route shown, one of its hops or the radio's own,
+  opens its popup and leaves the route there; one off it takes it away as
+  before.
+- About tells of a newer release with one button, centred: "Download the
+  new version", with its number.
+
 ## 0.22.1 (2026-12-09)
 
 - "Trace again", on a node's card on the map, shows the new route as its
