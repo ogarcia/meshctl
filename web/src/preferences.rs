@@ -8,7 +8,7 @@
 use crate::app::Live;
 use crate::i18n::{t, t_string, use_i18n};
 use leptos::prelude::*;
-use meshctl_api::{Accent, Language, MapColors, MapEngine, MapTheme, Preferences, Theme};
+use meshctl_api::{Accent, Language, Preferences, Theme};
 
 /// The accents, each as its swatch shows it: as it looks on the dark theme,
 /// the brightest; gray, between its light and its dark, to be seen on both.
@@ -48,81 +48,6 @@ pub fn PreferencesView() -> impl IntoView {
             Signal::derive(label),
         )
     });
-    let maps = [MapTheme::Page, MapTheme::Light, MapTheme::Dark].map(|map| {
-        let label = move || match map {
-            MapTheme::Page => t_string!(i18n, map_page).to_string(),
-            MapTheme::Light => t_string!(i18n, map_light).to_string(),
-            MapTheme::Dark => t_string!(i18n, map_dark).to_string(),
-        };
-        let pick = choose(Box::new(move |p| p.map_theme = map));
-        (
-            Signal::derive(move || current().map_theme == map),
-            Box::new(pick) as Box<dyn Fn() + Send + Sync>,
-            Signal::derive(label),
-        )
-    });
-    // The maps' type as this browser shows them: OpenStreetMap's tiles where
-    // it cannot draw vector maps, whatever is kept.
-    let failed = move || live.vector_failed.get();
-    let engine_shown = move || {
-        if failed() {
-            MapEngine::Png
-        } else {
-            current().map_engine
-        }
-    };
-    let map_engines = [MapEngine::Png, MapEngine::Vector].map(|engine| {
-        let label = move || match engine {
-            MapEngine::Png => t_string!(i18n, map_engine_png).to_string(),
-            MapEngine::Vector => t_string!(i18n, map_engine_vector).to_string(),
-        };
-        let keep = choose(Box::new(move |p| p.map_engine = engine));
-        // Vector maps tried here first: not kept where they cannot be drawn.
-        let pick = move || {
-            if engine == MapEngine::Png || crate::map::vector_works() {
-                keep();
-            }
-        };
-        (
-            Signal::derive(move || engine_shown() == engine),
-            Box::new(pick) as Box<dyn Fn() + Send + Sync>,
-            Signal::derive(label),
-        )
-    });
-    // The map's colours, as its type offers them: OpenStreetMap's tiles in
-    // colour or greys; vector maps detailed, vivid or plain. Vivid is in
-    // colour on the tiles, which have none of their own.
-    let map_colors = move || {
-        let vector = engine_shown() == MapEngine::Vector;
-        let offered: &[MapColors] = if vector {
-            &[MapColors::Full, MapColors::Vivid, MapColors::Gray]
-        } else {
-            &[MapColors::Full, MapColors::Gray]
-        };
-        offered
-            .iter()
-            .map(|&colors| {
-                let label = move || match (colors, vector) {
-                    (MapColors::Full, false) => t_string!(i18n, map_colors_full).to_string(),
-                    (MapColors::Gray, false) => t_string!(i18n, map_colors_gray).to_string(),
-                    (MapColors::Full, true) => t_string!(i18n, map_colors_detailed).to_string(),
-                    (MapColors::Vivid, _) => t_string!(i18n, map_colors_vivid).to_string(),
-                    (MapColors::Gray, true) => t_string!(i18n, map_colors_plain).to_string(),
-                };
-                let on = move || {
-                    let now = current().map_colors;
-                    now == colors
-                        || (!vector && colors == MapColors::Full && now == MapColors::Vivid)
-                };
-                let pick = choose(Box::new(move |p| p.map_colors = colors));
-                (
-                    Signal::derive(on),
-                    Box::new(pick) as Box<dyn Fn() + Send + Sync>,
-                    Signal::derive(label),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
     let accents = ACCENTS.map(|(accent, color)| {
         let on = move || current().accent == accent;
         let name = move || match accent {
@@ -159,38 +84,6 @@ pub fn PreferencesView() -> impl IntoView {
             <Row title=t!(i18n, prefs_theme).into_any() hint=t!(i18n, prefs_theme_hint).into_any()>
                 {pills(Vec::from(themes))}
             </Row>
-            <Row title=t!(i18n, prefs_map).into_any() hint=t!(i18n, prefs_map_hint).into_any()>
-                {pills(Vec::from(maps))}
-            </Row>
-            <Row
-                title=t!(i18n, prefs_map_engine).into_any()
-                hint=(move || {
-                    if failed() {
-                        t!(i18n, prefs_map_engine_unsupported).into_any()
-                    } else {
-                        t!(i18n, prefs_map_engine_hint).into_any()
-                    }
-                })
-                .into_any()
-            >
-                // Not to be changed where vector maps cannot be drawn.
-                <div class="pref-wrap" class:pref-off=failed inert=failed>
-                    {pills(Vec::from(map_engines))}
-                </div>
-            </Row>
-            <Row
-                title=t!(i18n, prefs_map_colors).into_any()
-                hint=(move || {
-                    if engine_shown() == MapEngine::Vector {
-                        t!(i18n, prefs_map_colors_vector_hint).into_any()
-                    } else {
-                        t!(i18n, prefs_map_colors_hint).into_any()
-                    }
-                })
-                .into_any()
-            >
-                {move || pills(map_colors())}
-            </Row>
             <Row title=t!(i18n, prefs_accent).into_any() hint=t!(i18n, prefs_accent_hint).into_any()>
                 <div class="pref-control accents" role="radiogroup">
                     {accents.into_iter().collect_view()}
@@ -221,7 +114,7 @@ pub fn PreferencesView() -> impl IntoView {
 
 /// One preference: what it is, on the left, and its control on the right.
 #[component]
-fn Row(title: AnyView, hint: AnyView, children: Children) -> impl IntoView {
+pub fn Row(title: AnyView, hint: AnyView, children: Children) -> impl IntoView {
     view! {
         <div class="pref-row">
             <div class="pref-what">

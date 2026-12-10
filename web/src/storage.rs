@@ -278,6 +278,8 @@ pub fn DataView() -> impl IntoView {
                 gone=Signal::derive(move || storage.with(|s| s.as_ref().map(|s| s.gone_directs)))
                 channels=false
             />
+            <h2>{t!(i18n, data_maps)}</h2>
+            <MapCache storage />
             <h2>{t!(i18n, data_terrain)}</h2>
             <Terrain storage />
         </section>
@@ -329,6 +331,153 @@ fn Terrain(storage: RwSignal<Option<Storage>>) -> impl IntoView {
                 </button>
             </div>
         </div>
+    }
+}
+
+/// The room the maps' tiles may take, a slider's steps: none at all first,
+/// for no cache, then from a little to a lot.
+const MAP_CACHE_STEPS: [u64; 11] = [
+    0,
+    100_000_000,
+    250_000_000,
+    500_000_000,
+    1_000_000_000,
+    2_000_000_000,
+    5_000_000_000,
+    10_000_000_000,
+    20_000_000_000,
+    50_000_000_000,
+    100_000_000_000,
+];
+
+/// A room the maps may take, as the slider says it: in thousands, as such
+/// rooms are counted; none, no cache.
+fn room(i18n: I18nContext<Locale>, bytes: u64) -> String {
+    match bytes {
+        0 => t_string!(i18n, data_map_cache_off).to_owned(),
+        1..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
+        _ => format!("{} GB", bytes / 1_000_000_000),
+    }
+}
+
+/// The step nearest a room: the one set from elsewhere may be none of them.
+fn map_cache_step(bytes: u64) -> usize {
+    MAP_CACHE_STEPS
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, step)| step.abs_diff(bytes))
+        .map_or(0, |(at, _)| at)
+}
+
+/// The maps' tiles kept, so that what was seen is seen again with no
+/// connection: the room they may take, a slider whose first step keeps
+/// none; how much they take; forgetting them. And where the maps are
+/// chosen.
+#[component]
+fn MapCache(storage: RwSignal<Option<Storage>>) -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    // The step shown, as it is dragged; kept as it is let go.
+    let step = RwSignal::new(None::<usize>);
+    let busy = RwSignal::new(false);
+    let failed = RwSignal::new(false);
+    Effect::new(move |_| {
+        spawn_local(async move {
+            if let Ok(cache) = daemon::map_cache().await {
+                let _ = step.try_set(Some(map_cache_step(cache.limit_bytes)));
+            }
+        });
+    });
+    let bytes = move || storage.with(|s| s.as_ref().map_or(0, |s| s.map_cache_bytes));
+    let reread = move || async move {
+        if let Ok(read) = daemon::kept().await {
+            let _ = storage.try_set(Some(read));
+        }
+    };
+    let keep = move |at: usize| {
+        failed.set(false);
+        let cache = meshctl_api::MapCache {
+            limit_bytes: MAP_CACHE_STEPS[at],
+        };
+        spawn_local(async move {
+            let done = daemon::set_map_cache(&cache).await;
+            // Less room: what did not fit went.
+            reread().await;
+            let _ = failed.try_set(done.is_err());
+        });
+    };
+    let forget = move |_| {
+        busy.set(true);
+        failed.set(false);
+        spawn_local(async move {
+            let done = daemon::forget_map_cache().await;
+            reread().await;
+            let _ = failed.try_set(done.is_err());
+            let _ = busy.try_set(false);
+        });
+    };
+    let at = move || step.get().unwrap_or(0);
+    let hint = move || {
+        if bytes() == 0 {
+            t_string!(i18n, data_map_cache_none).to_owned()
+        } else {
+            t_string!(i18n, data_map_cache_kept)
+                .replace("{size}", &size(i18n.get_locale(), bytes()))
+        }
+    };
+    let last = MAP_CACHE_STEPS.len() - 1;
+    view! {
+        <div class="pref-row">
+            <div class="pref-what">
+                <span class="pref-title">{t!(i18n, data_map_cache_title)}</span>
+                <span class="dim">{t!(i18n, data_map_cache_hint)}</span>
+            </div>
+            <label class="pref-control precision-field">
+                <b>{move || room(i18n, MAP_CACHE_STEPS[at()])}</b>
+                <input
+                    type="range"
+                    min="0"
+                    max=last.to_string()
+                    step="1"
+                    aria-label=move || t_string!(i18n, data_map_cache_title)
+                    disabled=move || step.get().is_none()
+                    prop:value=move || at().to_string()
+                    on:input=move |ev| {
+                        if let Ok(at) = event_target_value(&ev).parse::<usize>() {
+                            step.set(Some(at.min(last)));
+                        }
+                    }
+                    on:change=move |_| keep(at())
+                />
+                <span class="ends dim">
+                    <span>{move || room(i18n, MAP_CACHE_STEPS[0])}</span>
+                    <span>{move || room(i18n, MAP_CACHE_STEPS[last])}</span>
+                </span>
+            </label>
+        </div>
+        <div class="pref-row">
+            <div class="pref-what">
+                <span class="pref-title">{t!(i18n, data_map_cache_kept_title)}</span>
+                <span class="dim">{hint}</span>
+                {move || failed.get().then(|| view! { <span class="error">{t!(i18n, error_failed)}</span> })}
+            </div>
+            <div class="data-forget">
+                <button
+                    type="button"
+                    class="danger-outline"
+                    disabled=move || busy.get() || bytes() == 0
+                    on:click=forget
+                >
+                    {t!(i18n, data_forget)}
+                </button>
+            </div>
+        </div>
+        <p class="pref-elsewhere dim">
+            {t!(i18n, data_map_elsewhere)} " "
+            <button type="button" class="link" on:click=move |_| live.go(crate::app::Page::MapSettings)>
+                {t!(i18n, data_map_elsewhere_go)}
+            </button>
+        </p>
     }
 }
 

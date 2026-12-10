@@ -23,6 +23,7 @@ mod link;
 mod link_preview;
 mod links;
 mod map;
+mod map_settings;
 mod mesh;
 mod meshcore_channels;
 mod meshcore_regions;

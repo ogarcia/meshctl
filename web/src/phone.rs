@@ -35,6 +35,7 @@ fn tab_of(page: Page) -> Page {
         | Page::Radios
         | Page::AutoReplies
         | Page::Notifications
+        | Page::MapSettings
         | Page::Data => Page::More,
     }
 }
@@ -69,6 +70,7 @@ pub fn back_of(page: Page) -> Option<Page> {
         | Page::Radios
         | Page::AutoReplies
         | Page::Notifications
+        | Page::MapSettings
         | Page::Data => Some(Page::More),
         _ => None,
     }
@@ -307,6 +309,7 @@ pub fn MoreView() -> impl IntoView {
             Page::Radios => t!(i18n, radios_title).into_any(),
             Page::AutoReplies => t!(i18n, replies_title).into_any(),
             Page::Notifications => t!(i18n, notifications_title).into_any(),
+            Page::MapSettings => t!(i18n, map_settings_title).into_any(),
             Page::Data => t!(i18n, data_title).into_any(),
             _ => t!(i18n, prefs_title).into_any(),
         };
@@ -340,6 +343,7 @@ pub fn MoreView() -> impl IntoView {
             {item(Page::Radios)}
             {item(Page::AutoReplies)}
             {item(Page::Notifications)}
+            {item(Page::MapSettings)}
             {item(Page::Data)}
             {item(Page::Preferences)}
             <crate::about::AboutFoot />

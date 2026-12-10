@@ -136,6 +136,8 @@ pub enum Page {
     AutoReplies,
     /// meshctl's: what it notifies of.
     Notifications,
+    /// meshctl's: how the maps are.
+    MapSettings,
     /// meshctl's: what it keeps, and for how long.
     Data,
     /// On a phone: the selected radio's channels and direct conversations,
@@ -154,7 +156,12 @@ impl Page {
     fn is_meshctl(self) -> bool {
         matches!(
             self,
-            Self::Preferences | Self::Radios | Self::AutoReplies | Self::Notifications | Self::Data
+            Self::Preferences
+                | Self::Radios
+                | Self::AutoReplies
+                | Self::Notifications
+                | Self::MapSettings
+                | Self::Data
         )
     }
 }
@@ -2412,6 +2419,7 @@ fn Content() -> impl IntoView {
             (_, _, Page::Radios) => Shown::Page(Page::Radios),
             (_, _, Page::AutoReplies) => Shown::Page(Page::AutoReplies),
             (_, _, Page::Notifications) => Shown::Page(Page::Notifications),
+            (_, _, Page::MapSettings) => Shown::Page(Page::MapSettings),
             (_, _, Page::Data) => Shown::Page(Page::Data),
             // The welcome, over the whole screen, instead.
             (_, Some(0), _) => Shown::Nothing,
@@ -2435,6 +2443,9 @@ fn Content() -> impl IntoView {
         }
         Shown::Page(Page::Notifications) => {
             view! { <crate::notifications::NotificationsView /> }.into_any()
+        }
+        Shown::Page(Page::MapSettings) => {
+            view! { <crate::map_settings::MapSettingsView /> }.into_any()
         }
         Shown::Page(Page::Data) => view! { <crate::storage::DataView /> }.into_any(),
         Shown::Page(Page::Map) => view! { <MapView /> }.into_any(),
@@ -2605,6 +2616,7 @@ fn MeshctlSidebar() -> impl IntoView {
         };
         let label = move || match page {
             Page::Preferences => t!(i18n, prefs_title).into_any(),
+            Page::MapSettings => t!(i18n, map_settings_title).into_any(),
             Page::Data => t!(i18n, data_title).into_any(),
             Page::AutoReplies => t!(i18n, replies_title).into_any(),
             Page::Notifications => t!(i18n, notifications_title).into_any(),
@@ -2631,7 +2643,7 @@ fn MeshctlSidebar() -> impl IntoView {
         </header>
         <div class="sidebar-body">
             {item(Page::Radios)} {item(Page::AutoReplies)} {item(Page::Notifications)}
-            {item(Page::Data)} {item(Page::Preferences)}
+            {item(Page::MapSettings)} {item(Page::Data)} {item(Page::Preferences)}
         </div>
         <crate::about::AboutFoot />
     }
@@ -3400,6 +3412,13 @@ fn Topbar() -> impl IntoView {
             <div class="heading">
                 <h1>{t!(i18n, notifications_title)}</h1>
                 <span class="dim">{t!(i18n, notifications_text)}</span>
+            </div>
+        }
+        .into_any(),
+        Page::MapSettings => view! {
+            <div class="heading">
+                <h1>{t!(i18n, map_settings_title)}</h1>
+                <span class="dim">{t!(i18n, map_settings_text)}</span>
             </div>
         }
         .into_any(),

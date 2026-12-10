@@ -1222,6 +1222,28 @@ pub async fn forget_terrain() -> Result<(), Failure> {
     answer(request.send().await).await.map(|_| ())
 }
 
+/// The room the maps' tiles may take.
+pub async fn map_cache() -> Result<meshctl_api::MapCache, Failure> {
+    get("/storage/map-cache").await
+}
+
+/// Changes the room the maps' tiles may take; 0 keeps none.
+pub async fn set_map_cache(
+    cache: &meshctl_api::MapCache,
+) -> Result<meshctl_api::MapCache, Failure> {
+    let request = with_token(Request::put(&url("/storage/map-cache")))
+        .json(cache)
+        .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+/// Forgets the maps' tiles kept: fetched again as they are seen.
+pub async fn forget_map_cache() -> Result<(), Failure> {
+    let request = with_token(Request::delete(&url("/storage/map-cache")));
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// What lies between two ends of a radio link, and what likely gets across.
 pub async fn link_profile(
     ask: &meshctl_api::link::LinkAsk,
