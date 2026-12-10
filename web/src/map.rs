@@ -76,10 +76,12 @@ extern "C" {
     fn map_vector_failed() -> bool;
 }
 
-/// Follows whether this browser can draw vector maps, as the maps find out
-/// the first time one is wanted.
+/// Follows whether this browser can draw vector maps: tried as the panel
+/// starts, here, with no daemon in it, as each browser or device is told
+/// apart; and as the maps find out later, one failing as it is drawn.
 pub fn watch_vector(live: Live) {
-    live.vector_failed.set(map_vector_failed());
+    live.vector_failed
+        .set(!map_vector_works() || map_vector_failed());
     // For as long as the page lives.
     std::mem::forget(window_event_listener_untyped(
         "meshctl-vector-failed",

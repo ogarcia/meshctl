@@ -103,22 +103,16 @@ pub fn MapSettingsView() -> impl IntoView {
 
     view! {
         <section class="preferences">
-            <Row
-                title=t!(i18n, prefs_map_engine).into_any()
-                hint=(move || {
-                    if failed() {
-                        t!(i18n, prefs_map_engine_unsupported).into_any()
-                    } else {
-                        t!(i18n, prefs_map_engine_hint).into_any()
-                    }
-                })
-                .into_any()
-            >
-                // Not to be changed where vector maps cannot be drawn.
-                <div class="pref-wrap" class:pref-off=failed inert=failed>
+            // Not offered where vector maps cannot be drawn: only the tiles
+            // are left.
+            <div style:display=move || if failed() { "none" } else { "contents" }>
+                <Row
+                    title=t!(i18n, prefs_map_engine).into_any()
+                    hint=t!(i18n, prefs_map_engine_hint).into_any()
+                >
                     {pills(Vec::from(map_engines))}
-                </div>
-            </Row>
+                </Row>
+            </div>
             <Row title=t!(i18n, prefs_map).into_any() hint=t!(i18n, prefs_map_hint).into_any()>
                 {pills(Vec::from(maps))}
             </Row>

@@ -78,7 +78,6 @@ pub fn ZonesSection() -> impl IntoView {
             }
         });
     });
-    let works = crate::map::vector_works();
     let downloading = move || {
         live.map_zones.with(|z| {
             z.as_ref()
@@ -97,10 +96,12 @@ pub fn ZonesSection() -> impl IntoView {
         live.map_zones
             .with(|z| z.as_ref().is_some_and(Vec::is_empty))
     };
+    // None where vector maps cannot be drawn, the zones' maps: they would
+    // never be seen there.
     view! {
+        <Show when=move || !live.vector_failed.get()>
         <h2 class="zones-title">{t!(i18n, zones_title)}</h2>
         <p class="dim zones-hint">{t!(i18n, zones_hint)}</p>
-        {(!works).then(|| view! { <p class="error">{t!(i18n, zones_no_vector)}</p> })}
         {rows}
         <Show when=none>
             <p class="dim zones-none">{t!(i18n, zones_none)}</p>
@@ -110,13 +111,14 @@ pub fn ZonesSection() -> impl IntoView {
             <button
                 type="button"
                 class="primary"
-                disabled=move || !works || downloading()
+                disabled=downloading
                 on:click=move |_| adding.set(true)
             >
                 {t!(i18n, zones_add)}
             </button>
         </div>
         <ZoneDialog open=adding />
+        </Show>
     }
 }
 
