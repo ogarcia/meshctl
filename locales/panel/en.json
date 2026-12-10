@@ -498,6 +498,7 @@
   "map_route_to": "Route to {{ name }}, {{ ago }} ago",
   "map_route_tracing_to": "Tracing the route to {{ name }}…",
   "map_route_none": "{{ name }} did not answer the traceroute",
+  "map_missing": "No connection: what was not seen before cannot be shown.",
   "map_router": "Router or repeater",
   "map_base": "Base station",
   "map_one_hop": "1 hop",

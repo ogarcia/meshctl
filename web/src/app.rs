@@ -344,6 +344,12 @@ pub struct Live {
     pub vector_failed: RwSignal<bool>,
     /// Whether that was told and put away.
     pub vector_told: RwSignal<bool>,
+    /// Whether part of a map could not be shown: no connection, and not
+    /// seen before. Until the daemon reaches the maps' sources again.
+    pub map_missing: RwSignal<bool>,
+    /// Whether that was told and put away: not told again until the
+    /// connection comes back and goes again.
+    pub map_missing_told: RwSignal<bool>,
     /// Whether the drawer that removes many nodes at once is open.
     pub sweeping: RwSignal<bool>,
     /// MeshCore radios whose list of contacts is full, told over the panel.
@@ -491,6 +497,8 @@ impl Live {
             notices: RwSignal::new(Vec::new()),
             vector_failed: RwSignal::new(false),
             vector_told: RwSignal::new(false),
+            map_missing: RwSignal::new(false),
+            map_missing_told: RwSignal::new(false),
             sweeping: RwSignal::new(false),
             full: RwSignal::new(Vec::new()),
             radio_notices: RwSignal::new(Vec::new()),
@@ -1662,6 +1670,14 @@ impl Live {
                     self.storage_turn.update(|n| *n += 1);
                     Ok(())
                 }
+                // The connection back: what was missing is not, and the
+                // next cut is told again, even if this one was put away.
+                ServerMessage::MapsReachable { reachable: true } => {
+                    self.map_missing.set(false);
+                    self.map_missing_told.set(false);
+                    Ok(())
+                }
+                ServerMessage::MapsReachable { .. } => Ok(()),
                 ServerMessage::MessagesForgotten { radio, ids } if self.is_selected(radio) => {
                     self.thread.update(|t| t.retain(|m| !ids.contains(&m.id)));
                     Ok(())

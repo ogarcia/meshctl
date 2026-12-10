@@ -14,7 +14,27 @@
 window.meshctlMapLibre = (() => {
   const LIBRARY = "/maplibre-gl-6.18.0/dist/maplibre-gl.mjs";
   const OPENFREEMAP = "https://tiles.openfreemap.org/styles/";
+  // All of OpenFreeMap's is asked for through the daemon, which keeps it
+  // for when the Internet is not there: its addresses, in the styles as
+  // they come, turned into the daemon's as each is asked for.
+  const UPSTREAM = "https://tiles.openfreemap.org/";
+  const THROUGH = "/api/v1/maps/openfreemap/";
   let ml = null;
+
+  // What the daemon asks of every request: its token, if one was given.
+  function authorized() {
+    const token = localStorage.getItem("meshctl.token");
+    return token ? { "x-meshctl-token": token } : {};
+  }
+
+  // A request of the map's, through the daemon if it is OpenFreeMap's.
+  function through(url) {
+    if (!url.startsWith(UPSTREAM)) return { url };
+    return {
+      url: location.origin + THROUGH + url.slice(UPSTREAM.length),
+      headers: authorized(),
+    };
+  }
   let loading = null;
 
   // MapLibre, loaded once, as it is first wanted.
@@ -209,6 +229,7 @@ window.meshctlMapLibre = (() => {
         container: element,
         center: [0, 20],
         zoom: 1,
+        transformRequest: through,
         attributionControl: false,
         dragRotate: false,
         pitchWithRotate: false,
@@ -229,6 +250,12 @@ window.meshctlMapLibre = (() => {
     if (map.keyboard) map.keyboard.disableRotation();
     map.setMissingStyleImageResolver((id) => {
       if (!map.hasImage(id)) map.addImage(id, NOTHING);
+    });
+    // No connection, and not kept from before: the panel says so.
+    map.on("error", (event) => {
+      if (event.error && event.error.status === 504) {
+        window.dispatchEvent(new Event("meshctl-map-missing"));
+      }
     });
     map.addControl(new ml.AttributionControl({ compact: false }), "bottom-right");
     if (!still && options.zoomControl !== false) map.addControl(zoomControl(map), "top-left");

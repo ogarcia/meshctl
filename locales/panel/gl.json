@@ -498,6 +498,7 @@
   "map_route_to": "Ruta a {{ name }}, hai {{ ago }}",
   "map_route_tracing_to": "Trazando a ruta a {{ name }}…",
   "map_route_none": "{{ name }} non respondeu á traza",
+  "map_missing": "Sen conexión: o que non se viu antes non se pode amosar.",
   "map_router": "Router ou repetidor",
   "map_base": "Estación base",
   "map_one_hop": "1 salto",

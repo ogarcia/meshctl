@@ -26,9 +26,57 @@
 // Points are [lat, lon]; pixels {x, y} from the map's top left corner.
 window.meshctlLeaflet = (() => {
   // OpenStreetMap's tiles, as their usage policy asks to be credited.
-  const TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+  // Asked for through the daemon, which fetches them from OpenStreetMap
+  // and keeps them as its answers say, for when the Internet is not there.
+  const TILES = "/api/v1/maps/osm/{z}/{x}/{y}.png";
   const ATTRIBUTION =
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
+  // What the daemon asks of every request: its token, if one was given.
+  function authorized() {
+    const token = localStorage.getItem("meshctl.token");
+    return token ? { "x-meshctl-token": token } : {};
+  }
+
+  // Tiles fetched with the daemon's token, which an image's address alone
+  // cannot carry; one let go before it comes is no longer waited for.
+  const Tiles = L.TileLayer.extend({
+    createTile(coords, done) {
+      const tile = document.createElement("img");
+      tile.alt = "";
+      tile.setAttribute("role", "presentation");
+      const asking = new AbortController();
+      tile.meshctlAsking = asking;
+      fetch(this.getTileUrl(coords), { headers: authorized(), signal: asking.signal })
+        .then((answer) => {
+          // No connection, and not kept from before: the panel says so.
+          if (answer.status === 504) window.dispatchEvent(new Event("meshctl-map-missing"));
+          if (!answer.ok) throw new Error(`tile ${answer.status}`);
+          return answer.blob();
+        })
+        .then((blob) => {
+          const url = URL.createObjectURL(blob);
+          tile.onload = () => {
+            URL.revokeObjectURL(url);
+            done(null, tile);
+          };
+          tile.onerror = () => {
+            URL.revokeObjectURL(url);
+            done(new Error("tile unreadable"), tile);
+          };
+          tile.src = url;
+        })
+        .catch((error) => {
+          if (error.name !== "AbortError") done(error, tile);
+        });
+      return tile;
+    },
+    _removeTile(key) {
+      const kept = this._tiles[key];
+      if (kept && kept.el.meshctlAsking) kept.el.meshctlAsking.abort();
+      L.TileLayer.prototype._removeTile.call(this, key);
+    },
+  });
 
   // A map on an element: one to move about, or a still one (still), as the
   // small maps of the nodes' pages, which nothing moves but the page.
@@ -57,7 +105,7 @@ window.meshctlLeaflet = (() => {
     const images = map.createPane("mcImages");
     images.style.zIndex = 350;
     images.style.pointerEvents = "none";
-    L.tileLayer(TILES, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
+    new Tiles(TILES, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
     return wrap(map);
   }
 

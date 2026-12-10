@@ -503,9 +503,35 @@ pub fn Notices() -> impl IntoView {
             })
             .collect_view()
     };
+    // Part of a map not shown, with no connection and not seen before: said
+    // until put away, and not again until the connection comes back and
+    // goes again.
+    let listening = window_event_listener_untyped("meshctl-map-missing", move |_| {
+        live.map_missing.set(true);
+    });
+    on_cleanup(move || listening.remove());
+    let missing = move || {
+        (live.map_missing.get() && !live.map_missing_told.get()).then(|| {
+            let close_label = move || t_string!(i18n, notice_close);
+            view! {
+                <div class="notice">
+                    <span class="notice-text">{t!(i18n, map_missing)}</span>
+                    <button
+                        type="button"
+                        class="close"
+                        title=close_label
+                        aria-label=close_label
+                        on:click=move |_| live.map_missing_told.set(true)
+                        inner_html=CLOSE
+                    ></button>
+                </div>
+            }
+        })
+    };
     view! {
         <div class="notices" role="status" aria-live="polite">
             {vector}
+            {missing}
             {full}
             <crate::radio_notices::RadioNotices />
             <For
