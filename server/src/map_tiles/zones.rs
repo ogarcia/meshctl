@@ -180,6 +180,24 @@ impl Zones {
             })
     }
 
+    /// Whether a zone has a vector tile's place with less detail: its
+    /// tile there at the most detailed zoom it took in full.
+    fn shallow(&self, z: u32, x: u32, y: u32) -> bool {
+        self.read().iter().any(|zone| {
+            let Some(reached) = zone.reached_zoom.map(u32::from) else {
+                return false;
+            };
+            z > reached
+                && tile_path(
+                    &self.zone_dir(zone.id),
+                    reached,
+                    x >> (z - reached),
+                    y >> (z - reached),
+                )
+                .exists()
+        })
+    }
+
     /// What every map needs, if it was downloaded with the zones.
     fn common(&self, relative: &Path) -> Option<Piece> {
         let dir = self.common_dir();
@@ -446,6 +464,14 @@ impl MapTiles {
             .await
             .ok()
             .flatten()
+    }
+
+    /// Whether a zone has a vector tile's place with less detail.
+    pub(super) async fn zone_shallow(&self, z: u32, x: u32, y: u32) -> bool {
+        let tiles = self.clone();
+        tokio::task::spawn_blocking(move || tiles.inner.zones.shallow(z, x, y))
+            .await
+            .unwrap_or(false)
     }
 
     pub(super) async fn zone_common(&self, relative: &Path) -> Option<Piece> {
@@ -1241,6 +1267,46 @@ mod tests {
         };
         assert_eq!(ended.state, MapZoneState::Failed);
         assert_eq!(ended.name, "1");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_place_more_detailed_than_a_zone_is_told_apart() {
+        let dir = folder("shallow");
+        let zones = Zones::new(dir.clone(), String::new());
+        let area = MapArea {
+            west: -8.42,
+            south: 43.36,
+            east: -8.40,
+            north: 43.37,
+        };
+        let zone = MapZone {
+            id: 1,
+            name: "A Coruña".to_owned(),
+            area,
+            shape: None,
+            max_zoom: 14,
+            reached_zoom: Some(12),
+            state: MapZoneState::Incomplete,
+            done: 0,
+            tiles: 0,
+            bytes: 0,
+            created_at: 0,
+            updated_at: 0,
+        };
+        zones.keep(&zone).unwrap();
+        let (x, _, y, _) = tiles_of(&area, 12);
+        let tile = tile_path(&zones.zone_dir(1), 12, x, y);
+        std::fs::create_dir_all(tile.parent().unwrap()).unwrap();
+        std::fs::write(&tile, b"tile").unwrap();
+        // Its place, more detailed than it took in full: told apart.
+        assert!(zones.shallow(13, x * 2, y * 2 + 1));
+        assert!(zones.shallow(14, x * 4 + 3, y * 4));
+        // As detailed as it took, or less: not.
+        assert!(!zones.shallow(12, x, y));
+        assert!(!zones.shallow(11, x / 2, y / 2));
+        // Elsewhere: not.
+        assert!(!zones.shallow(14, (x + 1) * 4, y * 4));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

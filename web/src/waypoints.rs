@@ -510,22 +510,51 @@ pub fn Notices() -> impl IntoView {
         live.map_missing.set(true);
     });
     on_cleanup(move || listening.remove());
+    // A zone downloaded seen with more detail than it has, shown with its
+    // own: said so, as the above. Not with it, which says more.
+    let shallow_listening = window_event_listener_untyped("meshctl-map-shallow", move |_| {
+        live.map_shallow.set(true);
+    });
+    on_cleanup(move || shallow_listening.remove());
+    // Said over the map alone: of what it shows, not of the other pages.
     let missing = move || {
-        (live.map_missing.get() && !live.map_missing_told.get()).then(|| {
-            let close_label = move || t_string!(i18n, notice_close);
+        if live.page.get() != crate::app::Page::Map {
+            return None;
+        }
+        let close_label = move || t_string!(i18n, notice_close);
+        if live.map_missing.get() && !live.map_missing_told.get() {
+            return Some(
+                view! {
+                    <div class="notice">
+                        <span class="notice-text">{t!(i18n, map_missing)}</span>
+                        <button
+                            type="button"
+                            class="close"
+                            title=close_label
+                            aria-label=close_label
+                            on:click=move |_| live.map_missing_told.set(true)
+                            inner_html=CLOSE
+                        ></button>
+                    </div>
+                }
+                .into_any(),
+            );
+        }
+        (live.map_shallow.get() && !live.map_shallow_told.get()).then(|| {
             view! {
                 <div class="notice">
-                    <span class="notice-text">{t!(i18n, map_missing)}</span>
+                    <span class="notice-text">{t!(i18n, map_shallow)}</span>
                     <button
                         type="button"
                         class="close"
                         title=close_label
                         aria-label=close_label
-                        on:click=move |_| live.map_missing_told.set(true)
+                        on:click=move |_| live.map_shallow_told.set(true)
                         inner_html=CLOSE
                     ></button>
                 </div>
             }
+            .into_any()
         })
     };
     view! {

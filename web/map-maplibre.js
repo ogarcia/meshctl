@@ -253,11 +253,37 @@ window.meshctlMapLibre = (() => {
     map.setMissingStyleImageResolver((id) => {
       if (!map.hasImage(id)) map.addImage(id, NOTHING);
     });
-    // No connection, and not kept from before: the panel says so.
+    // No connection, and not kept from before: the panel says so. Or a
+    // zone downloaded with less detail than shown, which the map shows
+    // instead, as the daemon says: the panel says that.
     map.on("error", (event) => {
-      if (event.error && event.error.status === 504) {
-        window.dispatchEvent(new Event("meshctl-map-missing"));
+      const error = event.error;
+      if (!error || error.status !== 504) return;
+      // The tile asked for, for the map to go where the zone has it.
+      const tile = /\/(\d+)\/(\d+)\/(\d+)\.pbf/.exec(error.url || "");
+      const detail = tile ? { z: Number(tile[1]), x: Number(tile[2]), y: Number(tile[3]) } : null;
+      const tell = (code) =>
+        window.dispatchEvent(
+          code === "map_zone_shallow"
+            ? new CustomEvent("meshctl-map-shallow", { detail })
+            : new Event("meshctl-map-missing"),
+        );
+      if (!error.body || typeof error.body.text !== "function") {
+        tell(null);
+        return;
       }
+      error.body.text().then(
+        (text) => {
+          let code = null;
+          try {
+            code = JSON.parse(text).error;
+          } catch {
+            // Not the daemon's.
+          }
+          tell(code);
+        },
+        () => tell(null),
+      );
     });
     map.addControl(new ml.AttributionControl({ compact: false }), "bottom-right");
     if (!still && options.zoomControl !== false) map.addControl(zoomControl(map), "top-left");
@@ -711,5 +737,5 @@ window.meshctlMapLibre = (() => {
 
   // offsets: a line's style may say how many pixels to the right of its
   // way it goes, which holds at any zoom, as it changes too.
-  return { ready, supported, create, offsets: true };
+  return { ready, supported, create, authorized, offsets: true };
 })();

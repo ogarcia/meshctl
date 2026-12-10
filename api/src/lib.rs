@@ -173,6 +173,10 @@ pub enum ErrorCode {
     /// be reached, as with no connection to the internet, and it is not
     /// kept.
     MapUnreachable,
+    /// A vector tile that cannot be reached, nor is it kept, where a zone
+    /// of maps downloaded has the same place with less detail: the map can
+    /// show that, its detail as far as the zone was downloaded.
+    MapZoneShallow,
     /// A zone of maps too large to download even at the least detail, or
     /// not a part of the world: west of east, south of north, not across
     /// the antimeridian.

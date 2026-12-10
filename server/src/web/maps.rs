@@ -79,7 +79,7 @@ async fn osm_tile(
         (status = 400, description = "Not something its maps ask for: `bad_request`", body = Error),
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "OpenFreeMap has no such thing: `not_found`", body = Error),
-        (status = 504, description = "OpenFreeMap cannot be reached and it is not kept: `map_unreachable`", body = Error),
+        (status = 504, description = "OpenFreeMap cannot be reached and it is not kept: `map_unreachable`; or, for a vector tile, a zone downloaded has its place with less detail: `map_zone_shallow`", body = Error),
     )
 )]
 async fn openfreemap(State(state): State<AppState>, Path(path): Path<String>) -> Response {
@@ -103,6 +103,7 @@ async fn piece(state: &AppState, source: Source, path: &str) -> Response {
         Err(Missing::BadPath) => error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest),
         Err(Missing::NotFound) => error(StatusCode::NOT_FOUND, ErrorCode::NotFound),
         Err(Missing::Unreachable) => error(StatusCode::GATEWAY_TIMEOUT, ErrorCode::MapUnreachable),
+        Err(Missing::Shallow) => error(StatusCode::GATEWAY_TIMEOUT, ErrorCode::MapZoneShallow),
     }
 }
 

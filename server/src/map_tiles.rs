@@ -105,6 +105,9 @@ pub enum Missing {
     /// Its source could not be reached, and it is not kept, or no longer
     /// to be given as kept.
     Unreachable,
+    /// A vector tile, as `Unreachable`, where a zone downloaded has the
+    /// same place with less detail.
+    Shallow,
 }
 
 /// What is known of one kept, beside it.
@@ -317,6 +320,13 @@ impl MapTiles {
             return Ok(piece);
         }
         match self.kept_else_fetched(source, &relative, url).await {
+            // A zone's place, more detailed than it was downloaded: said so.
+            Err(Missing::Unreachable)
+                if let Some((z, x, y)) = planet_tile(&relative)
+                    && self.zone_shallow(z, x, y).await =>
+            {
+                Err(Missing::Shallow)
+            }
             // What every map needs, as a style or a font, downloaded with
             // the zones: when there is no other.
             Err(Missing::Unreachable) if source == Source::OpenFreeMap => self

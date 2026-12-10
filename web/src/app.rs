@@ -357,6 +357,11 @@ pub struct Live {
     /// Whether that was told and put away: not told again until the
     /// connection comes back and goes again.
     pub map_missing_told: RwSignal<bool>,
+    /// Whether a zone downloaded was seen with more detail than it has, as
+    /// `map_missing`: shown with its own.
+    pub map_shallow: RwSignal<bool>,
+    /// Whether that was told and put away, as `map_missing_told`.
+    pub map_shallow_told: RwSignal<bool>,
     /// The zones of maps downloaded, or being: none until read, as the map
     /// settings' page is opened, and then as the daemon tells of them.
     pub map_zones: RwSignal<Option<Vec<meshctl_api::MapZone>>>,
@@ -512,6 +517,8 @@ impl Live {
             vector_told: RwSignal::new(false),
             map_missing: RwSignal::new(false),
             map_missing_told: RwSignal::new(false),
+            map_shallow: RwSignal::new(false),
+            map_shallow_told: RwSignal::new(false),
             map_zones: RwSignal::new(None),
             zone_switch: RwSignal::new(None),
             sweeping: RwSignal::new(false),
@@ -1690,6 +1697,8 @@ impl Live {
                 ServerMessage::MapsReachable { reachable: true } => {
                     self.map_missing.set(false);
                     self.map_missing_told.set(false);
+                    self.map_shallow.set(false);
+                    self.map_shallow_told.set(false);
                     Ok(())
                 }
                 ServerMessage::MapsReachable { .. } => Ok(()),

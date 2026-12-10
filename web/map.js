@@ -1782,6 +1782,42 @@ window.meshctlMap = (() => {
     }
   }
 
+  // With no connection, a zone's place asked for with more detail than it
+  // was downloaded with, as the map opens: it goes back to the zone's most
+  // detailed zoom, which it has, rather than show nothing. Not once the
+  // person has moved it, and not kept as where it was left: it is not
+  // theirs.
+  let lowering = false;
+  window.addEventListener("meshctl-map-shallow", (event) => {
+    const at = event.detail;
+    if (!map || touched || lowering || !at) return;
+    lowering = true;
+    fetch("/api/v1/maps/zones", { headers: engines.vector.authorized() })
+      .then((answer) => (answer.ok ? answer.json() : []))
+      .then(
+        (zones) => {
+          lowering = false;
+          if (!map || touched) return;
+          // The tile's middle, and the zones with less detail there.
+          const n = 2 ** at.z;
+          const lon = ((at.x + 0.5) / n) * 360 - 180;
+          const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (at.y + 0.5)) / n))) * 180) / Math.PI;
+          const reached = zones
+            .filter((z) => z.reached_zoom != null && z.reached_zoom < at.z)
+            .filter(({ area: a }) => lat >= a.south && lat <= a.north && lon >= a.west && lon <= a.east)
+            .map((z) => z.reached_zoom);
+          if (!reached.length) return;
+          // In the zoom map.js speaks, one more than the vector map's,
+          // whose tiles are as large as two of the others'.
+          const zoom = Math.max(...reached) + 1;
+          if (map.zoom() <= zoom) return;
+          const c = map.centre();
+          map.setView(c.lat, c.lon, zoom, false);
+        },
+        () => (lowering = false),
+      );
+  });
+
   // Maps to draw a zone of maps on, to download, by the element each is
   // drawn on: nothing else on them, but for their zoom.
   const zoneMaps = new Map();

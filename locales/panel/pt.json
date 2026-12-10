@@ -550,6 +550,7 @@
   "map_route_tracing_to": "A traçar a rota para {{ name }}…",
   "map_route_none": "{{ name }} não respondeu ao traceroute",
   "map_missing": "Sem ligação: o que não foi visto antes não pode ser mostrado.",
+  "map_shallow": "Sem ligação: este nível de zoom não foi transferido; o mapa vê-se com o detalhe da zona.",
   "map_router": "Router ou repetidor",
   "map_base": "Estação base",
   "map_one_hop": "1 salto",
