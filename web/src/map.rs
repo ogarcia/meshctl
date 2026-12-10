@@ -539,6 +539,24 @@ struct Marker {
     unmessagable: bool,
 }
 
+/// Whether a node is on the route shown to another, as the map draws it:
+/// one of its hops, there or back, or the radio's own, where it starts.
+fn on_route(live: Live, target: u32, node: u32) -> bool {
+    let local = live
+        .status
+        .with(|s| s.as_ref()?.local.as_ref().map(|l| l.num));
+    let Some(traceroute) = picked_trace(live, target).or_else(|| shown_traces(live, target).1)
+    else {
+        return false;
+    };
+    local == Some(node)
+        || traceroute
+            .towards
+            .iter()
+            .chain(&traceroute.back)
+            .any(|hop| hop.node == Some(node))
+}
+
 /// How long the radio still keeps from tracing another route.
 #[derive(Debug, Clone, Serialize)]
 struct Paced {
@@ -1184,14 +1202,17 @@ pub fn MapView() -> impl IntoView {
         }
     });
 
-    // A route shown stays until its notice is closed or another node is
+    // A route shown stays until its notice is closed or a node off it is
     // picked: letting the node go, with a click anywhere on the map, as when
-    // dragging it, leaves it.
+    // dragging it, leaves it, and so does one on it, to be looked at.
     Effect::new(move |previous: Option<Option<u32>>| {
         let picked = live.map_pick.get();
         if previous.is_some_and(|previous| previous != picked) {
             let shown = live.map_route.get_untracked();
-            if shown.is_some() && picked.is_some() && shown != picked {
+            if let (Some(shown), Some(picked)) = (shown, picked)
+                && shown != picked
+                && !untrack(|| on_route(live, shown, picked))
+            {
                 // Not closed but left for another node: the map stays put.
                 map_stay();
                 live.map_route.set(None);
