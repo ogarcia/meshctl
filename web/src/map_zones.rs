@@ -150,12 +150,18 @@ fn ZoneRow(zone: MapZone, failed: RwSignal<bool>, busy: Signal<bool>) -> impl In
                         u32::try_from(zone.updated_at).unwrap_or_default(),
                     ),
                 ),
-            MapZoneState::Incomplete => match zone.reached_zoom {
-                Some(zoom) => t_string!(i18n, zones_incomplete)
-                    .replace("{zoom}", &zoom.to_string())
-                    .replace("{size}", &size(locale, zone.bytes)),
-                None => t_string!(i18n, zones_incomplete_none).to_owned(),
-            },
+            // Cut short, as one download fetches 50 MB at most: how much is
+            // left, and that Continue fetches the next part.
+            MapZoneState::Incomplete => {
+                let left = zone.tiles.saturating_sub(zone.done).to_string();
+                match zone.reached_zoom {
+                    Some(zoom) => t_string!(i18n, zones_incomplete)
+                        .replace("{zoom}", &zoom.to_string())
+                        .replace("{size}", &size(locale, zone.bytes))
+                        .replace("{left}", &left),
+                    None => t_string!(i18n, zones_incomplete_none).replace("{left}", &left),
+                }
+            }
             MapZoneState::Failed => t_string!(i18n, zones_failed)
                 .replace("{done}", &zone.done.to_string())
                 .replace("{tiles}", &zone.tiles.to_string()),
@@ -224,8 +230,10 @@ fn ZoneRow(zone: MapZone, failed: RwSignal<bool>, busy: Signal<bool>) -> impl In
                         >
                             {t!(i18n, zones_see)}
                         </button>
+                        // Continuing what was cut short, the way on: marked.
                         <button
                             type="button"
+                            class:primary=state == MapZoneState::Incomplete
                             disabled=move || busy.get()
                             on:click=again
                         >
