@@ -135,6 +135,7 @@ pub fn MapSettingsView() -> impl IntoView {
             >
                 {move || pills(map_colors())}
             </Row>
+            <crate::map_zones::ZonesSection />
             <p class="pref-elsewhere dim">
                 {t!(i18n, map_settings_elsewhere)} " "
                 <button type="button" class="link" on:click=move |_| live.go(Page::Data)>

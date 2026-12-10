@@ -248,6 +248,8 @@ window.meshctlMapLibre = (() => {
     styled(map, styleUrl());
     if (map.touchZoomRotate) map.touchZoomRotate.disableRotation();
     if (map.keyboard) map.keyboard.disableRotation();
+    // Off where a click does something of its own, each of two.
+    if (options.doubleClickZoom === false && map.doubleClickZoom) map.doubleClickZoom.disable();
     map.setMissingStyleImageResolver((id) => {
       if (!map.hasImage(id)) map.addImage(id, NOTHING);
     });
@@ -523,6 +525,7 @@ window.meshctlMapLibre = (() => {
         data: { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] } },
         layers,
       });
+      return shapes[shapes.length - 1];
     };
 
     return {
@@ -569,6 +572,13 @@ window.meshctlMapLibre = (() => {
           holder.addEventListener("mouseleave", () => {
             if (tip) tip.remove();
             tip = null;
+          });
+        }
+        // Where it is as it is dragged, to follow it.
+        if (o.dragging) {
+          marker.on("drag", () => {
+            const at = marker.getLngLat();
+            o.dragging(at.lat, at.lng);
           });
         }
         if (o.moved) {
@@ -636,6 +646,19 @@ window.meshctlMapLibre = (() => {
         });
       },
       circle: (lat, lon, metres, style) => area(circlePolygon(lat, lon, metres), style),
+      // Its points changed in place, as one is dragged: neither taken away
+      // nor drawn anew, which would show the map without it for a moment.
+      polygon: (points, style) => {
+        const ringOf = (all) => [...all, all[0]].map(([lat, lon]) => [lon, lat]);
+        const shape = area(ringOf(points), style);
+        return {
+          reshape: (moved) => {
+            shape.data = { type: "Feature", geometry: { type: "Polygon", coordinates: [ringOf(moved)] } };
+            const source = map.getSource(shape.id);
+            if (source) source.setData(shape.data);
+          },
+        };
+      },
       rect: ([[south, west], [north, east]], style) =>
         area(
           [

@@ -1228,7 +1228,8 @@
        * What meshctl keeps: how much, each time after which it is cleaned,
        * and what was left behind.
        */
-      .data h2 {
+      .data h2,
+      .zones-title {
         margin: 28px 4px 0;
         color: var(--mc-muted);
         font-size: 11px;
@@ -3801,6 +3802,164 @@
         font-size: 13px;
       }
       .map-route-notice span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      /* Downloading a zone of maps: a place found by its name, or a zone
+         drawn on a map of its own, over everything. As the panel's other
+         dialogs, its heading and buttons theirs. */
+      .zone-dialog { width: 520px; }
+      .zone-dialog p { margin: 0; }
+      .zone-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        position: relative;
+      }
+      .zone-search input { flex: 1; min-width: 0; padding-left: 36px; }
+      .zone-search-icon {
+        position: absolute;
+        left: 11px;
+        display: flex;
+        color: var(--mc-muted);
+        pointer-events: none;
+      }
+      .zone-search-icon svg { width: 18px; height: 18px; }
+      .zone-results {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 4px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      .zone-results button, .zone-draw-go, .zone-summary {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid var(--mc-border);
+        border-radius: 12px;
+        background: var(--mc-surface);
+        color: var(--mc-text);
+        text-align: left;
+        font: inherit;
+        font-weight: 400;
+      }
+      .zone-results button, .zone-draw-go { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+      .zone-results button:hover, .zone-draw-go:hover { border-color: var(--mc-primary); background: var(--mc-soft); }
+      .zone-result-icon, .zone-draw-icon {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: var(--mc-soft);
+        color: var(--mc-primary);
+      }
+      .zone-result-icon svg, .zone-draw-icon svg { width: 20px; height: 20px; }
+      .zone-result-what { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+      .zone-result-what > .dim { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      /* What drawing is, in full: two lines if it takes them. */
+      .zone-draw-go .zone-result-what > .dim { white-space: normal; }
+      .zone-result-name { font-weight: 600; }
+      .zone-kind {
+        flex: none;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--mc-raised);
+        color: var(--mc-muted);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .zone-nothing { font-size: 13px; }
+      .zone-or {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        color: var(--mc-muted);
+        font-size: 12px;
+      }
+      .zone-or::before, .zone-or::after { content: ""; flex: 1; border-top: 1px solid var(--mc-border); }
+      .zone-draw-go .zone-draw-icon { background: var(--mc-primary); color: var(--mc-on-primary, #fff); }
+      .zone-summary { background: var(--mc-soft); border-color: transparent; }
+      .zone-summary .zone-result-icon { background: var(--mc-surface); }
+      .zone-summary .zone-plan { font-size: 13px; color: var(--mc-muted); }
+      .zone-summary .zone-plan.error { color: var(--mc-danger); }
+      .zone-dialog .hint { margin: 0; }
+      /* The map to draw on: all of the window, and a card over it with what
+         to do and its buttons; a sheet at its foot, on a phone. */
+      .zone-draw { position: fixed; inset: 0; z-index: 3000; background: var(--mc-surface); }
+      .zone-draw-map { position: absolute; inset: 0; }
+      .zone-draw-card {
+        position: absolute;
+        top: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 1000;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        width: min(520px, calc(100% - 140px));
+        padding: 14px 16px;
+        background: var(--mc-surface);
+        border: 1px solid var(--mc-border);
+        border-radius: 16px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+      }
+      .zone-draw-text { display: flex; flex-direction: column; gap: 4px; }
+      .zone-draw-title { font-weight: 600; font-size: 15px; }
+      .zone-draw-title.error { color: var(--mc-danger); }
+      .zone-draw-text .dim { font-size: 13px; }
+      .zone-draw-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+      .zone-draw-buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+      .zone-draw-buttons button:first-child { margin-right: auto; }
+      .zone-draw-buttons .icon { display: flex; }
+      .zone-draw-buttons .icon svg { width: 16px; height: 16px; }
+      /* A zone's points: the first, once it closes it, larger and full. */
+      .mc-zone-point {
+        display: block;
+        box-sizing: border-box;
+        width: 22px;
+        height: 22px;
+        border: 3px solid var(--mc-primary);
+        border-radius: 50%;
+        background: var(--mc-surface);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+        transform: scale(0.75);
+        transition: transform 0.15s;
+      }
+      .mc-zone-point.closer { transform: scale(1.1); background: var(--mc-primary); cursor: pointer; }
+      .mc-zone-point.movable { transform: scale(1); cursor: grab; }
+      @media (max-width: 835px) {
+        .zone-draw-card {
+          top: auto;
+          bottom: 0;
+          left: 0;
+          right: 0;
+          width: auto;
+          transform: none;
+          padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+          border-width: 1px 0 0;
+          border-radius: 20px 20px 0 0;
+        }
+        .zone-draw-buttons button { flex: 1; min-height: 44px; }
+        .zone-draw-buttons button:first-child { margin-right: 0; }
+        /* The map over it, not under: its credits in sight. */
+        .zone-draw { display: flex; flex-direction: column; }
+        .zone-draw-map { position: relative; inset: auto; flex: 1; min-height: 0; }
+        .zone-draw-card { position: relative; box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.15); }
+        .zone-row { flex-direction: column; align-items: stretch; }
+        .zone-row .data-forget { width: 100%; flex-wrap: nowrap; }
+        .zone-row .data-forget button { flex: 1; }
+        .zones-add button { width: 100%; }
+      }
+      /* The zones on the map settings' page. */
+      .zones-hint, .zones-none { margin: 8px 4px; font-size: 13px; }
+      .zones-add { display: flex; justify-content: flex-end; margin-top: 10px; }
+      .zone-row .data-forget { flex-wrap: wrap; justify-content: flex-end; }
+      .zone-progress { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--mc-border); overflow: hidden; }
+      .zone-progress i { display: block; height: 100%; background: var(--mc-primary); transition: width 0.3s; }
       /* How the way there and the way back are drawn, as the map draws them. */
       .map-route-notice .route-key {
         display: flex;

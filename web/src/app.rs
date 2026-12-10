@@ -357,6 +357,12 @@ pub struct Live {
     /// Whether that was told and put away: not told again until the
     /// connection comes back and goes again.
     pub map_missing_told: RwSignal<bool>,
+    /// The zones of maps downloaded, or being: none until read, as the map
+    /// settings' page is opened, and then as the daemon tells of them.
+    pub map_zones: RwSignal<Option<Vec<meshctl_api::MapZone>>>,
+    /// The zone downloaded from here, whose end turns the maps vector, as
+    /// they are the only ones that show it.
+    pub zone_switch: RwSignal<Option<u32>>,
     /// Whether the drawer that removes many nodes at once is open.
     pub sweeping: RwSignal<bool>,
     /// MeshCore radios whose list of contacts is full, told over the panel.
@@ -506,6 +512,8 @@ impl Live {
             vector_told: RwSignal::new(false),
             map_missing: RwSignal::new(false),
             map_missing_told: RwSignal::new(false),
+            map_zones: RwSignal::new(None),
+            zone_switch: RwSignal::new(None),
             sweeping: RwSignal::new(false),
             full: RwSignal::new(Vec::new()),
             radio_notices: RwSignal::new(Vec::new()),
@@ -1685,6 +1693,39 @@ impl Live {
                     Ok(())
                 }
                 ServerMessage::MapsReachable { .. } => Ok(()),
+                ServerMessage::MapZone { zone } => {
+                    // Downloaded from here: its maps are vector ones, which
+                    // are then shown.
+                    if zone.state != meshctl_api::MapZoneState::Downloading
+                        && self.zone_switch.get_untracked() == Some(zone.id)
+                    {
+                        self.zone_switch.set(None);
+                        let mut preferences = self.preferences.get_untracked();
+                        if preferences.map_engine != meshctl_api::MapEngine::Vector
+                            && crate::map::vector_works()
+                        {
+                            preferences.map_engine = meshctl_api::MapEngine::Vector;
+                            self.prefer(preferences);
+                        }
+                    }
+                    self.map_zones.update(|zones| {
+                        if let Some(zones) = zones {
+                            match zones.iter_mut().find(|z| z.id == zone.id) {
+                                Some(kept) => *kept = zone,
+                                None => zones.push(zone),
+                            }
+                        }
+                    });
+                    Ok(())
+                }
+                ServerMessage::MapZoneGone { id } => {
+                    self.map_zones.update(|zones| {
+                        if let Some(zones) = zones {
+                            zones.retain(|z| z.id != id);
+                        }
+                    });
+                    Ok(())
+                }
                 ServerMessage::MessagesForgotten { radio, ids } if self.is_selected(radio) => {
                     self.thread.update(|t| t.retain(|m| !ids.contains(&m.id)));
                     Ok(())

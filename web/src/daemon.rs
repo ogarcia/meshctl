@@ -1244,6 +1244,57 @@ pub async fn forget_map_cache() -> Result<(), Failure> {
     answer(request.send().await).await.map(|_| ())
 }
 
+/// Places by their name, to download their maps, named in a language.
+pub async fn search_places(
+    name: &str,
+    language: &str,
+) -> Result<Vec<meshctl_api::MapPlace>, Failure> {
+    get(&format!(
+        "/maps/search?q={}&lang={}",
+        String::from(js_sys::encode_uri_component(name)),
+        String::from(js_sys::encode_uri_component(language)),
+    ))
+    .await
+}
+
+/// What downloading a part of the world would be.
+pub async fn plan_zone(
+    draft: &meshctl_api::MapZoneDraft,
+) -> Result<meshctl_api::MapZonePlan, Failure> {
+    let request = with_token(Request::post(&url("/maps/zones/plan")))
+        .json(draft)
+        .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+/// The zones of maps downloaded, or being.
+pub async fn map_zones() -> Result<Vec<meshctl_api::MapZone>, Failure> {
+    get("/maps/zones").await
+}
+
+/// Begins downloading a zone of maps.
+pub async fn add_zone(ask: &meshctl_api::MapZoneAsk) -> Result<meshctl_api::MapZone, Failure> {
+    let request = with_token(Request::post(&url("/maps/zones")))
+        .json(ask)
+        .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+/// Downloads a zone of maps again, or what it lacks.
+pub async fn update_zone(id: u32) -> Result<meshctl_api::MapZone, Failure> {
+    let request = with_token(Request::post(&url(&format!("/maps/zones/{id}/update"))));
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
+/// Removes a zone of maps.
+pub async fn remove_zone(id: u32) -> Result<(), Failure> {
+    let request = with_token(Request::delete(&url(&format!("/maps/zones/{id}"))));
+    answer(request.send().await).await.map(|_| ())
+}
+
 /// What lies between two ends of a radio link, and what likely gets across.
 pub async fn link_profile(
     ask: &meshctl_api::link::LinkAsk,

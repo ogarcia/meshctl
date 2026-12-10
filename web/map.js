@@ -1782,9 +1782,153 @@ window.meshctlMap = (() => {
     }
   }
 
+  // Maps to draw a zone of maps on, to download, by the element each is
+  // drawn on: nothing else on them, but for their zoom.
+  const zoneMaps = new Map();
+
+  // A map to draw a zone on, point by point where it is clicked; the first
+  // clicked again, with three at least, closes it, and its points are then
+  // dragged. Where it looks first, as JSON {south, west, north, east}, or
+  // null for the whole world; changed(json) told of its points as they
+  // change, as JSON {points: [[lon, lat]…], closed}. Vector if it can, as
+  // the zones' maps are.
+  function zoneMap(element, json, changed) {
+    const engine = engines[vectorFailed ? "png" : "vector"];
+    const build = (chosen) => {
+      if (!element.isConnected) return;
+      const drawing = chosen.create(element, { zoomSnap: 0.5, doubleClickZoom: false });
+      // As tall as what is under it leaves it, on a phone.
+      const sized = new ResizeObserver(() => drawing.resize());
+      sized.observe(element);
+      // Its sides under its points.
+      const sides = drawing.layer();
+      const state = { map: drawing, sides, layer: drawing.layer(), points: [], closed: false, changed, sized };
+      zoneMaps.set(element, state);
+      drawing.on("click", (click) => {
+        if (state.closed) return;
+        state.points.push([click.lat, wrapLon(click.lon)]);
+        drawZonePoints(state);
+      });
+      const area = json ? JSON.parse(json) : null;
+      if (area) {
+        drawing.fit([[area.south, area.west], [area.north, area.east]], { animate: false, padding: 24 });
+      } else {
+        drawing.setView(30, 0, 2, false);
+      }
+      // Laid out by then, in what has just opened.
+      requestAnimationFrame(() => drawing.resize());
+    };
+    const fail = (error) => {
+      console.warn("meshctl: no vector maps here", error);
+      vectorFails();
+      build(engines.png);
+    };
+    if (engine.ready) {
+      engine.ready().then(() => {
+        try {
+          build(engine);
+        } catch (error) {
+          fail(error);
+        }
+      }, fail);
+    } else {
+      build(engine);
+    }
+  }
+
+  // A zone's sides, drawn again as a point is dragged.
+  function drawZoneSides(state) {
+    const { sides, points, closed } = state;
+    state.shape = null;
+    sides.clear();
+    const primary = color("--mc-primary");
+    if (closed) {
+      state.shape = sides.polygon(points, {
+        color: primary,
+        weight: 3,
+        opacity: 0.9,
+        fill: primary,
+        fillOpacity: 0.15,
+      });
+    } else if (points.length > 1) {
+      sides.line(points, { color: primary, weight: 3, opacity: 0.9, dash: "6 6" });
+    }
+  }
+
+  function drawZonePoints(state) {
+    const { layer, points, closed } = state;
+    layer.clear();
+    drawZoneSides(state);
+    points.forEach(([lat, lon], i) => {
+      // The first, once it can close the zone, says so.
+      const closer = i === 0 && !closed && points.length >= 3;
+      layer.marker(lat, lon, {
+        html: `<span class="mc-zone-point${closer ? " closer" : ""}${closed ? " movable" : ""}"></span>`,
+        size: [22, 22],
+        anchor: [11, 11],
+        z: 100,
+        draggable: closed,
+        dragging: closed
+          ? (draggedLat, draggedLon) => {
+              points[i] = [draggedLat, draggedLon];
+              if (state.shape) state.shape.reshape(points);
+            }
+          : undefined,
+        // Let go, where it is already: the zone only told of it.
+        moved: closed
+          ? (movedLat, movedLon) => {
+              points[i] = [movedLat, movedLon];
+              if (state.shape) state.shape.reshape(points);
+              tellZone(state);
+            }
+          : undefined,
+        // A click on a point is its own, never a point more there.
+        click: () => {
+          if (!closer) return;
+          state.closed = true;
+          drawZonePoints(state);
+        },
+      });
+    });
+    tellZone(state);
+  }
+
+  // Who drew a zone told of its points.
+  function tellZone(state) {
+    const { points, closed } = state;
+    state.changed(JSON.stringify({ points: points.map(([lat, lon]) => [lon, lat]), closed }));
+  }
+
+  // The last point put taken away, while the zone is open.
+  function zoneMapUndo(element) {
+    const state = zoneMaps.get(element);
+    if (!state || state.closed || !state.points.length) return;
+    state.points.pop();
+    drawZonePoints(state);
+  }
+
+  // The zone drawn again from the start.
+  function zoneMapClear(element) {
+    const state = zoneMaps.get(element);
+    if (!state) return;
+    state.points = [];
+    state.closed = false;
+    drawZonePoints(state);
+  }
+
+  function zoneMapClose(element) {
+    const state = zoneMaps.get(element);
+    if (state) {
+      state.sized.disconnect();
+      state.map.remove();
+      zoneMaps.delete(element);
+    }
+  }
+
   return {
     open, close, nodes, tracks, waypoints, focusWaypoint, bounds, focus, route, stay, reset, resize, view, mini, miniRoute,
     miniClose, picker, pickerAt, pickerClose, spot, vectorWorks, link, clicks, coverages, area,
+    zoneMap, zoneMapUndo, zoneMapClear, zoneMapClose,
     vectorFailed: () => vectorFailed,
   };
 })();

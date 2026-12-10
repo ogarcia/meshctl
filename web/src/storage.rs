@@ -62,7 +62,7 @@ fn count(locale: Locale, n: u64) -> String {
 
 /// A size in bytes, in the largest unit that reads well, its decimals as
 /// the language writes them.
-fn size(locale: Locale, bytes: u64) -> String {
+pub(crate) fn size(locale: Locale, bytes: u64) -> String {
     #[allow(clippy::cast_precision_loss)]
     let (value, unit) = match bytes {
         0..1_024 => return format!("{bytes} B"),

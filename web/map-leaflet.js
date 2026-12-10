@@ -88,6 +88,8 @@ window.meshctlLeaflet = (() => {
       zoomSnap: options.zoomSnap ?? 1,
       zoomControl: !still && options.zoomControl !== false,
       worldCopyJump: !still,
+      // Off where a click does something of its own, each of two.
+      doubleClickZoom: options.doubleClickZoom !== false,
       ...(still
         ? {
             dragging: false,
@@ -225,12 +227,15 @@ window.meshctlLeaflet = (() => {
   // rings of a size on the screen and circles of one on the ground.
   //
   //   marker(lat, lon, {html, size: [w, h], anchor: [x, y], tooltip,
-  //          tooltipAnchor, z, interactive, draggable, moved(lat, lon),
+  //          tooltipAnchor, z, interactive, draggable, dragging(lat, lon),
+  //          moved(lat, lon),
   //          click()}): a click on one with click() is its own, and the
   //          map does not take it
   //   line(points, style), ring(lat, lon, pixels, style),
-  //   circle(lat, lon, metres, style), rect([[south, west], [north,
-  //   east]], style), image(url, [[south, west], [north, east]], opacity):
+  //   circle(lat, lon, metres, style), polygon([[lat, lon]…], style)
+  //   (reshape(points) to change them),
+  //   rect([[south, west], [north, east]], style),
+  //   image(url, [[south, west], [north, east]], opacity):
   //   in the map's projection, under every line, clear(), remove()
   //
   // A style is {color, weight, opacity, dash, cap, fill, fillOpacity}: a
@@ -274,6 +279,13 @@ window.meshctlLeaflet = (() => {
         if (o.tooltip) {
           marker.bindTooltip(o.tooltip, { direction: "top", className: "mc-tip" });
         }
+        // Where it is as it is dragged, to follow it.
+        if (o.dragging) {
+          marker.on("drag", () => {
+            const at = marker.getLatLng();
+            o.dragging(at.lat, at.lng);
+          });
+        }
         if (o.moved) {
           marker.on("dragend", () => {
             const at = marker.getLatLng().wrap();
@@ -292,6 +304,10 @@ window.meshctlLeaflet = (() => {
       circle: (lat, lon, metres, style) =>
         L.circle([lat, lon], { ...lineStyle(style), radius: metres }).addTo(layer),
       rect: (bounds, style) => L.rectangle(bounds, lineStyle(style)).addTo(layer),
+      polygon: (points, style) => {
+        const polygon = L.polygon(points, lineStyle(style)).addTo(layer);
+        return { reshape: (moved) => polygon.setLatLngs(moved) };
+      },
       image: (url, bounds, opacity) =>
         L.imageOverlay(url, bounds, { opacity: opacity ?? 1, pane: "mcImages", interactive: false }).addTo(layer),
       clear: () => layer.clearLayers(),
