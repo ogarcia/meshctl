@@ -20,6 +20,17 @@ window.meshctlMap = (() => {
   // is wanted, and from then on its maps are OpenStreetMap's tiles. Told
   // once, as meshctl-vector-failed on the window; the preference stays.
   let vectorFailed = false;
+  // A vector map left opening as meshctl last stopped: it brought the app
+  // down as it drew (the engine notes it). From then on, never here.
+  try {
+    if (localStorage.getItem("meshctl-vector-opening")) {
+      localStorage.removeItem("meshctl-vector-opening");
+      localStorage.setItem("meshctl-vector-broken", "1");
+    }
+    vectorFailed = !!localStorage.getItem("meshctl-vector-broken");
+  } catch (_) {
+    // Nothing kept: tried as ever.
+  }
   function vectorFails() {
     if (vectorFailed) return;
     vectorFailed = true;

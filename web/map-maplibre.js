@@ -220,10 +220,26 @@ window.meshctlMapLibre = (() => {
 
   let next = 0;
 
+  // A vector map being opened, noted on this device until it is drawn
+  // whole, or closed: a graphics driver that brings the whole app down as
+  // it draws, as on some phones, leaves it noted, and the next start, told
+  // so, draws no vector maps here again. Of this device alone, not a
+  // preference: kept by the browser, not the daemon.
+  const OPENING = "meshctl-vector-opening";
+  function opening(on) {
+    try {
+      if (on) localStorage.setItem(OPENING, "1");
+      else localStorage.removeItem(OPENING);
+    } catch (_) {
+      // Nothing kept: nothing told either.
+    }
+  }
+
   function create(element, options = {}) {
     const still = !!options.still;
     const classes = element.className;
     let map;
+    opening(true);
     try {
       map = new ml.Map({
         container: element,
@@ -239,11 +255,13 @@ window.meshctlMapLibre = (() => {
       });
     } catch (error) {
       // No WebGL after all: the element as it was, for the other engine.
+      opening(false);
       element.replaceChildren();
       element.className = classes;
       able = false;
       throw error;
     }
+    map.once("idle", () => opening(false));
     // Given apart, to be made quiet.
     styled(map, styleUrl());
     if (map.touchZoomRotate) map.touchZoomRotate.disableRotation();
@@ -382,7 +400,10 @@ window.meshctlMapLibre = (() => {
         styleReady = false;
         styled(map, now);
       },
-      remove: () => map.remove(),
+      remove: () => {
+        opening(false);
+        map.remove();
+      },
       resize: () => map.resize(),
       setView: (lat, lon, zoom, animate = true) =>
         map[animate ? "easeTo" : "jumpTo"]({ center: lngLat(lat, lon), zoom: zoom - 1 }),
