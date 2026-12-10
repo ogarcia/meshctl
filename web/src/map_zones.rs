@@ -494,8 +494,16 @@ fn ZoneDialog(open: RwSignal<bool>) -> impl IntoView {
                         prop:value=move || query.get()
                         on:input=move |ev| query.set(event_target_value(&ev))
                     />
-                    <button type="submit" disabled=move || searching.get()>
-                        {t!(i18n, zone_pick_find)}
+                    // Its word; on a small screen, a magnifier instead.
+                    <button
+                        type="submit"
+                        class="zone-search-go"
+                        aria-label=move || t_string!(i18n, zone_pick_find)
+                        title=move || t_string!(i18n, zone_pick_find)
+                        disabled=move || searching.get()
+                    >
+                        <span class="zone-search-word">{t!(i18n, zone_pick_find)}</span>
+                        <span class="zone-search-glass" inner_html=SEARCH></span>
                     </button>
                 </form>
                 {results}

@@ -3822,6 +3822,16 @@
         pointer-events: none;
       }
       .zone-search-icon svg { width: 18px; height: 18px; }
+      /* Searching: its word; on a small screen, where it does not fit
+         beside the field, a magnifier. */
+      .zone-search-go { flex: none; }
+      .zone-search-glass { display: none; }
+      .zone-search-glass svg { display: block; width: 18px; height: 18px; }
+      @media (max-width: 420px) {
+        .zone-search-word { display: none; }
+        .zone-search-glass { display: flex; }
+        .zone-search-go { padding-left: 10px; padding-right: 10px; }
+      }
       .zone-results {
         display: flex;
         flex-direction: column;
