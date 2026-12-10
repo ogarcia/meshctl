@@ -370,11 +370,10 @@ fn resend(live: Live, peer: Peer, text: String, reply_id: Option<u32>, scope: Op
 /// Forgets a message, once sure: only here, as what went out on the mesh
 /// cannot be taken back.
 fn forget(live: Live, i18n: I18nContext<Locale>, id: MessageId) {
+    // Asked from a click, not from what is drawn: the language read once.
+    let question = untrack(|| t_string!(i18n, chat_delete_confirm));
     let sure = web_sys::window()
-        .and_then(|w| {
-            w.confirm_with_message(t_string!(i18n, chat_delete_confirm))
-                .ok()
-        })
+        .and_then(|w| w.confirm_with_message(question).ok())
         .unwrap_or(false);
     let Some(radio) = live.selected.get_untracked() else {
         return;
