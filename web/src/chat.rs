@@ -1529,10 +1529,32 @@ fn Bubble(message: Message, peer: Peer, first: bool) -> impl IntoView {
         (thread.reacting.get() == Some(packet))
             .then(|| view! { <ReactionPicker pick=Callback::new(react) /> })
     };
+    // Its actions over its top, clear of its time, hops and status; none
+    // when its top is out of sight, scrolled past, rather than cut. Seen to
+    // as the mouse comes in.
+    let cut = RwSignal::new(false);
+    let placed = move |ev: leptos::ev::MouseEvent| {
+        let Some(row) = ev
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        else {
+            return;
+        };
+        let (Some(bubble), Some(scroll)) = (
+            row.query_selector(".bubble").ok().flatten(),
+            row.closest(".messages").ok().flatten(),
+        ) else {
+            return;
+        };
+        let top = bubble.get_bounding_client_rect().top();
+        cut.set(top - ACTIONS_OVER < scroll.get_bounding_client_rect().top());
+    };
 
     view! {
         <div
             class="bubble-row"
+            class:actions-cut=move || cut.get()
+            on:mouseenter=placed
             data-id=id
             class:mine=mine
             class:with-avatar=group
@@ -2369,10 +2391,14 @@ fn MessageMenu(peer: Peer) -> impl IntoView {
 const ALL_HEIGHT: f64 = 320.0;
 const ALL_WIDTH: f64 = 350.0;
 
-/// How far over or under the message's foot the picker starts, clear of
-/// the buttons that hang from it, as the style sheet places it.
-const CLEAR_ABOVE: f64 = 22.0;
+/// How far over the message's top, past the buttons there, or under its
+/// foot the picker starts, as the style sheet places it.
+const CLEAR_ABOVE: f64 = 38.0;
 const CLEAR_BELOW: f64 = 18.0;
+
+/// How far a message's actions stand over its top, as the style sheet
+/// places them, a margin beside.
+const ACTIONS_OVER: f64 = 36.0;
 
 #[component]
 fn ReactionPicker(pick: Callback<String>) -> impl IntoView {
@@ -2404,8 +2430,9 @@ fn ReactionPicker(pick: Callback<String>) -> impl IntoView {
                 message.get_bounding_client_rect(),
                 scroll.get_bounding_client_rect(),
             );
-            // Clear of the buttons at the message's foot, either way.
-            let above = message.bottom() - CLEAR_ABOVE - scroll.top();
+            // Over the message's top, clear of the buttons there; or under
+            // its foot.
+            let above = message.top() - CLEAR_ABOVE - scroll.top();
             let under = scroll.bottom() - (message.bottom() + CLEAR_BELOW);
             below.set(ALL_HEIGHT > above && under > above);
             let leftwards = message.right() - scroll.left();

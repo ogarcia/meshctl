@@ -4813,7 +4813,8 @@
         border-radius: 14px 4px 14px 14px;
       }
       /* A message, and with a mouse what can be done with it, on hovering:
-         at its foot on the right, half over its edge. */
+         just over its top, flush with its right, as Teams does, clear of its time,
+         hops and status; none when its top is scrolled out of sight. */
       .bubble-row { position: relative; display: flex; align-self: flex-start; max-width: min(70%, 560px); }
       .bubble-row.mine { align-self: flex-end; }
       .bubble-row > .bubble { position: relative; min-width: 0; max-width: none; }
@@ -4831,8 +4832,8 @@
       }
       .bubble .answer {
         position: absolute;
-        right: 10px;
-        bottom: -15px;
+        right: 0;
+        bottom: 100%;
         z-index: 5;
         display: none;
         gap: 2px;
@@ -4847,6 +4848,7 @@
       .bubble .answer .icon-button.on { color: var(--mc-primary); }
       @media (hover: hover) and (pointer: fine) {
         .bubble-row:hover .answer, .bubble-row.reacting .answer { display: flex; }
+        .bubble-row.actions-cut:hover .answer { display: none; }
       }
       /* Touched, its menu open. */
       .bubble.held { outline: 2px solid var(--mc-primary); outline-offset: 1px; }
@@ -4897,9 +4899,10 @@
       /* The emojis to react with, over the message: the most used, then all. */
       .reaction-picker {
         position: absolute;
-        /* Over the buttons at the message's foot, on its right, clear of them. */
-        right: 10px;
-        bottom: 22px;
+        /* Over the message's top and its buttons there, on its right,
+           clear of them. */
+        right: 0;
+        bottom: calc(100% + 38px);
         z-index: 40;
         padding: 4px;
         border: 1px solid var(--mc-border);
