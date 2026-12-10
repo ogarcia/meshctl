@@ -144,6 +144,10 @@ pub enum ServerMessage {
     Cleaned { cleaned: crate::Cleaned },
     /// How long what meshctl keeps is kept changed.
     Retention { retention: crate::Retention },
+    /// Whether the maps' sources can be reached changed: told as it
+    /// changes, as the daemon finds when it asks them for a tile; until it
+    /// is first told, they are taken to be reached.
+    MapsReachable { reachable: bool },
     /// What became of a message sent.
     MessageStatus {
         radio: RadioId,

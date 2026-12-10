@@ -91,6 +91,20 @@ async fn stream(mut socket: WebSocket, state: AppState, let_in: bool) {
     {
         return;
     }
+    // Whether the maps' sources are reached, for a panel that was told
+    // otherwise by a daemon since gone: it is told only as it changes.
+    if let Some(tiles) = state.radios.map_tiles()
+        && send(
+            &mut socket,
+            &ServerMessage::MapsReachable {
+                reachable: tiles.reachable(),
+            },
+        )
+        .await
+        .is_err()
+    {
+        return;
+    }
 
     // Its number, for the conversation it says it shows; forgotten as it
     // goes, however it goes.

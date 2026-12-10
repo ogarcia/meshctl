@@ -169,6 +169,10 @@ pub enum ErrorCode {
     /// The heights of the ground could not be had: their tiles cannot be
     /// fetched, as with no connection to the internet.
     NoTerrain,
+    /// Something of a map, from where it comes, could not be had: it cannot
+    /// be reached, as with no connection to the internet, and it is not
+    /// kept.
+    MapUnreachable,
 }
 
 /// The body of every error the API answers with.
@@ -1678,6 +1682,35 @@ pub struct Storage {
     /// The room the terrain tiles kept for radio links take, in bytes.
     #[serde(default)]
     pub terrain_bytes: u64,
+    /// The room the maps' tiles kept as they are seen take, in bytes.
+    #[serde(default)]
+    pub map_cache_bytes: u64,
+}
+
+/// How much room the maps' tiles kept as they are seen may take: those
+/// least lately used go first to make room for others. None at all keeps
+/// none: each is fetched when shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MapCache {
+    /// In bytes; 0 for none kept.
+    #[cfg_attr(feature = "openapi", schema(example = 500_000_000))]
+    pub limit_bytes: u64,
+}
+
+impl MapCache {
+    /// The room until another is set.
+    pub const DEFAULT: u64 = 500_000_000;
+    /// The most there may be: 100 GB.
+    pub const MOST: u64 = 100_000_000_000;
+}
+
+impl Default for MapCache {
+    fn default() -> Self {
+        Self {
+            limit_bytes: Self::DEFAULT,
+        }
+    }
 }
 
 /// Conversations left behind, and their messages.

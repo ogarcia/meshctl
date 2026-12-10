@@ -22,6 +22,7 @@ mod events;
 mod link;
 mod link_previews;
 mod links;
+mod maps;
 mod meshcore;
 mod messages;
 mod node_settings;
@@ -180,6 +181,7 @@ const SCALAR_HTML: &str = r##"<!doctype html>
         (name = "auto-replies", description = "What meshctl answers on its own, and where"),
         (name = "storage", description = "What meshctl keeps, and for how long"),
         (name = "waypoints", description = "Points on the map shared with the mesh"),
+        (name = "maps", description = "The maps' tiles, fetched and kept for when the internet is not there"),
         (name = "link", description = "What lies between two antennas, and what gets across"),
         (name = "events", description = "What changes, as it changes"),
     ),
@@ -224,6 +226,7 @@ pub fn router(state: AppState) -> Router {
         .merge(requests::router())
         .merge(waypoints::router())
         .merge(targets::router())
+        .merge(maps::router())
         .layer(axum::middleware::from_fn_with_state(
             state.auth.clone(),
             auth::check,

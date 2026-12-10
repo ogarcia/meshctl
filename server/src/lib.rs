@@ -15,6 +15,7 @@ mod link;
 mod link_previews;
 mod links;
 mod lora;
+mod map_tiles;
 mod meshcore;
 mod meshcore_regions;
 mod meshcore_remote;
@@ -162,6 +163,9 @@ pub async fn run_until(
     let store = Store::open(&config.data).await?;
     let radios = Radios::start(store.clone()).await?;
     radios.use_terrain(terrain::Terrain::new(config.data.join("terrain")));
+    radios
+        .use_map_tiles(map_tiles::MapTiles::new(config.data.join("map-tiles")))
+        .await?;
     if let Some(host) = config.host {
         radios.set_host(host).await;
     }

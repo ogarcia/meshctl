@@ -7,7 +7,7 @@
 
 use super::Store;
 use anyhow::Result;
-use meshctl_api::{BROADCAST, Gone, Retention, Storage};
+use meshctl_api::{BROADCAST, Gone, MapCache, Retention, Storage};
 use meshctl_proto::meshtastic::{PortNum, Telemetry};
 use prost::Message as _;
 
@@ -67,6 +67,33 @@ impl Store {
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         )
         .bind(serde_json::to_string(retention)?)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// How much room the maps' tiles may take, or the default when it was
+    /// never said. A row that does not read counts as none.
+    pub async fn map_cache(&self) -> Result<MapCache> {
+        let row: Option<(String,)> =
+            sqlx::query_as("SELECT value FROM preference WHERE key = 'map_cache'")
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row
+            .and_then(|(value,)| {
+                serde_json::from_str(&value)
+                    .inspect_err(|err| tracing::warn!(%err, "ignoring the stored map cache"))
+                    .ok()
+            })
+            .unwrap_or_default())
+    }
+
+    pub async fn set_map_cache(&self, cache: &MapCache) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO preference (key, value) VALUES ('map_cache', ?) \
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(serde_json::to_string(cache)?)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -204,6 +231,7 @@ impl Store {
             gone_directs: gone(gone_direct_chats, gone_direct_messages),
             // Not the database's: told by whoever keeps them.
             terrain_bytes: 0,
+            map_cache_bytes: 0,
         })
     }
 

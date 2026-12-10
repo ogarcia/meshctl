@@ -135,6 +135,8 @@ pub enum Change {
     Cleaned(meshctl_api::Cleaned),
     /// How long what meshctl keeps is kept changed.
     Retention(meshctl_api::Retention),
+    /// Whether the maps' sources can be reached changed.
+    MapsReachable(bool),
     /// A line of a Meshtastic radio's own log, as it came by syslog.
     RadioLog(RadioId, meshctl_api::LogLine),
     /// Events of a radio were lost on their way here.
@@ -1375,6 +1377,7 @@ pub struct Radios {
     host: Arc<std::sync::OnceLock<Arc<dyn crate::Host>>>,
     /// The heights of the ground, for radio links, if given.
     terrain: Arc<std::sync::OnceLock<crate::terrain::Terrain>>,
+    map_tiles: Arc<std::sync::OnceLock<crate::map_tiles::MapTiles>>,
     /// The conversation each client of the event stream shows, and is seen,
     /// by the number it was given.
     viewing: Arc<Mutex<HashMap<u64, meshctl_api::events::Viewing>>>,
@@ -1413,6 +1416,7 @@ impl Radios {
             statusless: Arc::default(),
             host: Arc::default(),
             terrain: Arc::default(),
+            map_tiles: Arc::default(),
             viewing: Arc::default(),
             waypoint_sent: Arc::default(),
             device_position: Arc::default(),
@@ -1642,7 +1646,43 @@ impl Radios {
         if let Some(terrain) = self.terrain() {
             storage.terrain_bytes = terrain.bytes().await;
         }
+        if let Some(tiles) = self.map_tiles() {
+            storage.map_cache_bytes = tiles.bytes().await;
+        }
         Ok(storage)
+    }
+
+    /// Where the maps' tiles are fetched and kept: given once, as it
+    /// starts, with the room they may take as was set.
+    pub async fn use_map_tiles(&self, tiles: crate::map_tiles::MapTiles) -> Result<()> {
+        let cache = self.store.map_cache().await?;
+        tiles.set_limit(cache.limit_bytes).await;
+        // Every client hears as the maps' sources start or stop being reached.
+        let changes = self.changes.clone();
+        tiles.on_reachable(move |reachable| {
+            let _ = changes.send(Change::MapsReachable(reachable));
+        });
+        let _ = self.map_tiles.set(tiles);
+        Ok(())
+    }
+
+    pub fn map_tiles(&self) -> Option<&crate::map_tiles::MapTiles> {
+        self.map_tiles.get()
+    }
+
+    /// How much room the maps' tiles may take.
+    pub async fn map_cache(&self) -> Result<meshctl_api::MapCache> {
+        self.store.map_cache().await
+    }
+
+    /// Changes how much room the maps' tiles may take: those over it go at
+    /// once; with none, all.
+    pub async fn set_map_cache(&self, cache: meshctl_api::MapCache) -> Result<()> {
+        self.store.set_map_cache(&cache).await?;
+        if let Some(tiles) = self.map_tiles() {
+            tiles.set_limit(cache.limit_bytes).await;
+        }
+        Ok(())
     }
 
     /// Where the heights of the ground are read from, for radio links, and

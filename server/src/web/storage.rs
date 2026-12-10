@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use meshctl_api::{Cleaned, Error, ErrorCode, Retention, Storage};
+use meshctl_api::{Cleaned, Error, ErrorCode, MapCache, Retention, Storage};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -16,6 +16,7 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(storage))
         .routes(routes!(retention, change_retention))
+        .routes(routes!(map_cache, change_map_cache, forget_map_cache))
         .routes(routes!(clean))
         .routes(routes!(forget_gone_channels))
         .routes(routes!(forget_gone_directs))
@@ -98,6 +99,80 @@ async fn change_retention(
     }
     match state.radios.set_retention(retention).await {
         Ok(()) => Json(retention).into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Map cache
+///
+/// How much room the maps' tiles kept as they are seen may take, the
+/// default until something is set.
+#[utoipa::path(
+    get,
+    path = "/storage/map-cache",
+    tag = "storage",
+    responses(
+        (status = 200, description = "The room they may take", body = MapCache),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+    )
+)]
+async fn map_cache(State(state): State<AppState>) -> Response {
+    match state.radios.map_cache().await {
+        Ok(cache) => Json(cache).into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Change the map cache
+///
+/// Sets how much room the maps' tiles may take: those least lately used go
+/// at once to fit; with 0, all of them, and none is kept from then on.
+#[utoipa::path(
+    put,
+    path = "/storage/map-cache",
+    tag = "storage",
+    request_body = MapCache,
+    responses(
+        (status = 200, description = "The room they may take, as kept", body = MapCache),
+        (status = 400, description = "More than 100 GB", body = Error),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+    )
+)]
+async fn change_map_cache(State(state): State<AppState>, Json(cache): Json<MapCache>) -> Response {
+    if cache.limit_bytes > MapCache::MOST {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(Error {
+                error: ErrorCode::BadRequest,
+            }),
+        )
+            .into_response();
+    }
+    match state.radios.set_map_cache(cache).await {
+        Ok(()) => Json(cache).into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Forget the map cache
+///
+/// Forgets the maps' tiles kept as they were seen: they are fetched again
+/// as they are next shown.
+#[utoipa::path(
+    delete,
+    path = "/storage/map-cache",
+    tag = "storage",
+    responses(
+        (status = 204, description = "Forgotten"),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+    )
+)]
+async fn forget_map_cache(State(state): State<AppState>) -> Response {
+    let Some(tiles) = state.radios.map_tiles() else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
+    match tiles.clear().await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }
 }
