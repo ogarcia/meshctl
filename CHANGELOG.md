@@ -3,6 +3,72 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.23.0 (2026-12-10)
+
+Maps to see with no connection: what was seen is kept, and whole zones
+can be downloaded for a hike with no coverage.
+
+### Offline maps
+
+- The daemon fetches the maps' tiles, OpenStreetMap's and OpenFreeMap's,
+  and keeps them on disk, so what was seen can still be shown with no
+  connection: 500 MB by default, the least lately used going first. When
+  part of a map cannot be shown, never seen before, a notice says so.
+- Zones of OpenFreeMap's vector maps are downloaded from the new Map page,
+  a place found by its name, its outline the zone, or one drawn on a map
+  point by point. Each with its detail, size and age, to be seen, updated
+  or removed.
+- As OpenFreeMap allows: up to 3,000 tiles a zone, a large one with less
+  detail; up to 50 MB a download, a heavier zone left incomplete, saying
+  how many tiles are left, and "Continue" fetching the next part; one at a
+  time, each started by whoever wants it.
+- Zones are seen on vector maps: the map turns vector as a download ends.
+  With no connection, closer in than a zone was downloaded, the map shows
+  the zone's detail and says so.
+- On Android a download goes on with the app in the background, with a
+  notification of its progress.
+- Where vector maps cannot be drawn, with no WebGL 2, or where one once
+  brought the app down, as some phones' graphics drivers do, neither the
+  map type nor offline maps are offered, and OpenStreetMap's tiles are
+  shown, as is said over the map.
+
+### Settings
+
+- A Map page, between Notifications and Data: the map's type, theme and
+  colours, moved there from Appearance, and its offline zones. Data has
+  the room the maps may take, how much they take, and forgetting them.
+
+### Interface
+
+- Notices are snackbars: their words, then "Dismiss" and what they offer,
+  in words, on one line while they fit. The map's are said over the map
+  alone.
+- Strips of tabs that do not fit, as a radio's settings' on a phone,
+  slide sideways under a finger, faded at an end that hides more, rather
+  than squeeze their words.
+- With a mouse, a message's buttons stand just over its top right, clear
+  of its time, hops and status, and are not shown when its top is out of
+  sight.
+- The details of one of ours on a MeshCore channel say what its mark
+  says: carried by so many repeaters, by none, or waited on.
+- A MeshCore contact of a type meshctl does not know is "Unknown", not a
+  number.
+- The guide has a section on offline maps, and tells the fixed limits
+  automatic replies keep to.
+
+### API
+
+- `/maps/osm/{z}/{x}/{y}` and `/maps/openfreemap/{*path}`, the maps'
+  tiles through the daemon, `504 map_unreachable` when not kept and not
+  reached, `map_zone_shallow` past a zone's detail; `MapsReachable` over
+  the events.
+- `/maps/search`, `/maps/zones`, `/maps/zones/plan`,
+  `/maps/zones/{id}` and `/maps/zones/{id}/update`; the zones' changes
+  over the events.
+- `/storage/map-cache`, the room the maps may take, and forgetting them.
+- `MESHCTL_OSM_URL` and `MESHCTL_OPENFREEMAP_URL` change the maps'
+  sources.
+
 ## 0.22.2 (2026-12-10)
 
 - "Trace again", on a node's card on the map, goes as a first trace
