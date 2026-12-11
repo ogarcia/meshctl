@@ -210,6 +210,16 @@ const ADDRESSES: &[&str] = &[
     "config.network.ipv4_config.dns",
 ];
 
+/// The settings taken without spaces at their ends: what a radio reaches its
+/// MQTT broker by, where a space pasted along with it, which no one sees,
+/// has the broker turn it away.
+const TRIMMED: &[&str] = &[
+    "module.mqtt.address",
+    "module.mqtt.username",
+    "module.mqtt.password",
+    "module.mqtt.root",
+];
+
 /// The settings that are flags kept as bits of a number, and the enum that
 /// names each bit.
 const FLAGS: &[(&str, &str)] = &[
@@ -277,11 +287,14 @@ fn bits(value: &Value) -> u64 {
 }
 
 /// A value given for a field as the field takes it: an address as its
-/// number, flags as their bits; any other as it is.
+/// number, flags as their bits, some texts trimmed; any other as it is.
 fn prepared(id: &str, path: &str, json: &Json, part: &DynamicMessage) -> Result<Json, Invalid> {
     let field_id = format!("{id}.{path}");
     if ADDRESSES.contains(&field_id.as_str()) {
         address_number(json, path)
+    } else if TRIMMED.contains(&field_id.as_str()) {
+        let text = json.as_str().ok_or_else(|| invalid(path))?;
+        Ok(Json::from(text.trim()))
     } else if let Some(flags) = flags_of(&field_id) {
         let before = part
             .get_field_by_name(path)
@@ -953,6 +966,34 @@ mod tests {
 
         let json = serde_json::to_string(&sections).unwrap();
         assert!(!json.contains("s3cret") && !json.contains("large4cats"));
+    }
+
+    #[test]
+    fn what_reaches_the_mqtt_broker_is_taken_trimmed() {
+        let values = BTreeMap::from([
+            ("username".to_owned(), Json::from(" meshzulo ")),
+            ("password".to_owned(), Json::from("zulo4ever\u{a0}")),
+            ("address".to_owned(), Json::from("mqtt.lan\t")),
+            ("root".to_owned(), Json::from(" msh/EU_868")),
+        ]);
+        let mqtt_change = change(&settings(), "module.mqtt", &values).unwrap();
+        let Some(module_config::PayloadVariant::Mqtt(mqtt)) =
+            &mqtt_change.module_configs[0].payload_variant
+        else {
+            panic!("an MQTT config");
+        };
+        assert_eq!(mqtt.username, "meshzulo");
+        assert_eq!(mqtt.password, "zulo4ever");
+        assert_eq!(mqtt.address, "mqtt.lan");
+        assert_eq!(mqtt.root, "msh/EU_868");
+        // Other texts as they come.
+        let values = BTreeMap::from([("wifi_ssid".to_owned(), Json::from(" Casa "))]);
+        let change = change(&settings(), "config.network", &values).unwrap();
+        let Some(pb::config::PayloadVariant::Network(network)) = &change.configs[0].payload_variant
+        else {
+            panic!("a network config");
+        };
+        assert_eq!(network.wifi_ssid, " Casa ");
     }
 
     #[test]
