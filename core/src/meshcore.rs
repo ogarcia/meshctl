@@ -39,7 +39,7 @@ use protocol::{
     Access, ChannelMessage, Contact, ContactMessage, DeviceInfo, LoggedIn, Response, SelfInfo,
     Stats, command,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher};
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -1237,7 +1237,24 @@ pub(crate) struct Session {
     /// Those that answered a discovery, by node number: their whole key and
     /// their kind, to be added though never heard advertising.
     found: Arc<Mutex<HashMap<u32, Found>>>,
+    /// The paths back to the radio heard lately, as a node answers what
+    /// was flooded to it: a login among them.
+    path_returns: Arc<Mutex<VecDeque<PathReturn>>>,
 }
+
+/// A path back to the radio, heard: from whom, by the first byte of its
+/// key; which packet, its copies alike; the way it came; and when.
+#[derive(Debug, Clone)]
+struct PathReturn {
+    from: u8,
+    key: u64,
+    path_len: u8,
+    path: Vec<u8>,
+    heard: Instant,
+}
+
+/// How long a path back heard is kept: longer than a login is waited for.
+const PATH_RETURN_KEPT: Duration = Duration::from_secs(120);
 
 /// A node that answered a discovery: its whole key and its kind.
 type Found = ([u8; 32], u8);
@@ -1446,6 +1463,26 @@ fn heard_raw(mesh: &Mesh, session: &Session, snr: f32, rssi: i8, bytes: &[u8]) {
         advert_heard(mesh, session, num_of(&advert.key), advert.timestamp, hops);
     }
     let key = copy.packet.key();
+    // A path back to the radio, flooded: the way a node's answer came.
+    if copy.packet.payload_type == raw::PAYLOAD_PATH && copy.packet.flooded() {
+        let own = mesh.read(|state| state.local.as_ref().map(|l| l.num.to_be_bytes()[0]));
+        if let ([to, from, ..], Some(own)) = (copy.packet.payload.as_slice(), own)
+            && *to == own
+        {
+            let mut returns = session
+                .path_returns
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            returns.retain(|r| now.duration_since(r.heard) < PATH_RETURN_KEPT);
+            returns.push_back(PathReturn {
+                from: *from,
+                key,
+                path_len: copy.packet.path_len,
+                path: copy.packet.path.clone(),
+                heard: now,
+            });
+        }
+    }
     let mut heard = session.heard.lock().unwrap_or_else(|e| e.into_inner());
     heard
         .known
@@ -2612,6 +2649,59 @@ impl Mesh {
         .await
     }
 
+    /// The way to a node and back, as a login flooded to it found them, if
+    /// it did: its answer comes as a path back, with the way there in it,
+    /// which the radio keeps for the node, and the way it came along, heard;
+    /// as a route search would have found, which is no more than a request
+    /// flooded so. None if no path back came from it since then, or more
+    /// than one did of nodes its key starts alike with; nor if the radio
+    /// keeps no way to it.
+    pub async fn meshcore_login_route(
+        &self,
+        num: u32,
+        since: std::time::Instant,
+    ) -> Result<Option<(Vec<Vec<u8>>, Vec<Vec<u8>>)>, AdminError> {
+        let session = self.meshcore_session()?;
+        let key = self.meshcore_key(&session, num)?;
+        let since = Instant::from_std(since);
+        let back = {
+            let returns = session
+                .path_returns
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let mut its = returns
+                .iter()
+                .filter(|r| r.from == key[0] && r.heard >= since);
+            // Its first copy, as the radio took it; another packet, not
+            // told apart from it.
+            let Some(first) = its.next().cloned() else {
+                return Ok(None);
+            };
+            if its.any(|r| r.key != first.key) {
+                return Ok(None);
+            }
+            first
+        };
+        let Some(contact) = contact_now(&session, &key).await? else {
+            return Ok(None);
+        };
+        remember_keys(&session, std::slice::from_ref(&contact));
+        let path_len = contact.path_len.cast_unsigned();
+        if path_len == NO_PATH {
+            return Ok(None);
+        }
+        let hops = |len: u8, hashes: &[u8]| {
+            hashes
+                .chunks(usize::from(len >> 6) + 1)
+                .map(<[u8]>::to_vec)
+                .collect::<Vec<_>>()
+        };
+        Ok(Some((
+            hops(path_len, &contact.path),
+            hops(back.path_len, &back.path),
+        )))
+    }
+
     /// Asks a node something with no login, as an anonymous request: it goes
     /// direct, on the path the radio knows, with the way back in it, as a
     /// node answers only those. The id it goes by, which its answer comes
@@ -3633,6 +3723,7 @@ async fn session(
         remote_tag: Arc::default(),
         discoveries: Arc::default(),
         found: Arc::default(),
+        path_returns: Arc::default(),
     };
     let me_node = Node {
         last_heard: Some(now()),

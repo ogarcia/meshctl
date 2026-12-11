@@ -2851,9 +2851,19 @@ impl Radios {
             let login = logged.is_some() && (serves || new.kind != RequestKind::Telemetry)
                 || new.kind == RequestKind::Route && serves;
             if login && !held && anonymous_owner.is_none() {
+                let logging = std::time::Instant::now();
                 self.log_in_once(id, new.node, arrived)
                     .await
                     .map_err(AskFailure::Login)?;
+                // A route asked of a node whose login went flooded: found
+                // by its answer, as a route search finds one, and not asked
+                // again, flooding the mesh once more for what is known.
+                if new.kind == RequestKind::Route
+                    && let Ok(Some((there, back))) =
+                        mesh.meshcore_login_route(new.node, logging).await
+                {
+                    return self.route_found(id, &mesh, new.node, there, back).await;
+                }
             }
             let asked = match (anonymous_owner, new.kind, logged) {
                 (Some(asked), _, _) => asked,
@@ -2930,6 +2940,38 @@ impl Radios {
             .store
             .add_request(id, new.node, new.kind, new.channel, packet_id, now())
             .await?;
+        let _ = self.changes.send(Change::Request(id, request.clone()));
+        Ok(request)
+    }
+
+    /// A route to a node found with no search of its own: kept as a request
+    /// asked and answered at once, under an id none other has, as a search
+    /// answered would be.
+    async fn route_found(
+        &self,
+        id: RadioId,
+        mesh: &Mesh,
+        node: u32,
+        there: Vec<Vec<u8>>,
+        back: Vec<Vec<u8>>,
+    ) -> Result<Request, AskFailure> {
+        use std::hash::BuildHasher;
+        let answer = mesh::Answer::Route { there, back };
+        let Some(reply) = reply_of(mesh, &answer) else {
+            return Err(AskFailure::Unsupported);
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let tag = std::collections::hash_map::RandomState::new().hash_one(now()) as u32;
+        let at = now();
+        let asked = self
+            .store
+            .add_request_until(id, node, RequestKind::Route, 0, tag, at, at + 60)
+            .await?;
+        let request = self
+            .store
+            .reply_request(id, tag, node, &reply, at)
+            .await?
+            .unwrap_or(asked);
         let _ = self.changes.send(Change::Request(id, request.clone()));
         Ok(request)
     }

@@ -218,6 +218,9 @@ pub const PAYLOAD_ANON_REQ: u8 = 0x07;
 /// A trace along a path: its tag, auth code and flags, then the hashes of
 /// the path; the SNR each hop heard it at goes in its path as it goes.
 pub const PAYLOAD_TRACE: u8 = 0x09;
+/// A path back: whom it is to and whom from, by their hashes, then sealed:
+/// the way the flood it answers came, and what that asked, answered.
+pub const PAYLOAD_PATH: u8 = 0x08;
 
 /// The bytes of a signature, as an advert carries one.
 const SIGNATURE_SIZE: usize = 64;
