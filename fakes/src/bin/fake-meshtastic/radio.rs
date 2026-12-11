@@ -1059,11 +1059,25 @@ impl Radio {
                 self.favorites.insert(num);
                 None
             }
+            // Kept as a favourite, so it is not the first to go, as the
+            // firmware does, but on a Client Base, whose favourites mean
+            // more.
             A::AddContact(contact) => {
+                use config::device_config::Role;
                 meshctl_fakes::say!("contact: !{:08x}", contact.node_num);
                 if let Some(user) = contact.user {
                     self.removed.remove(&contact.node_num);
                     self.contacts.insert(contact.node_num, user);
+                    let base = matches!(
+                        self.configs
+                            .get("device")
+                            .and_then(|c| c.payload_variant.as_ref()),
+                        Some(config::PayloadVariant::Device(device))
+                            if device.role() == Role::ClientBase
+                    );
+                    if !base {
+                        self.favorites.insert(contact.node_num);
+                    }
                 }
                 None
             }
@@ -1637,6 +1651,34 @@ mod learning {
         assert!(!told(&mut radio, A::SetConfig(position)));
         assert!(told(&mut radio, A::CommitEditSettings(true)));
         assert!(!radio.editing);
+    }
+
+    #[test]
+    fn a_contact_is_kept_as_a_favourite_but_on_a_client_base() {
+        use admin_message::PayloadVariant as A;
+        let contact = |num: u32| {
+            A::AddContact(pb::SharedContact {
+                node_num: num,
+                user: Some(pb::User {
+                    long_name: "Ana".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+        };
+        let mut radio = with_neighbour();
+        told(&mut radio, contact(9));
+        assert!(radio.contacts.contains_key(&9) && radio.favorites.contains(&9));
+        let mut base = device(&radio);
+        base.role = config::device_config::Role::ClientBase as i32;
+        radio.configs.insert(
+            "device".into(),
+            pb::Config {
+                payload_variant: Some(config::PayloadVariant::Device(base)),
+            },
+        );
+        told(&mut radio, contact(10));
+        assert!(radio.contacts.contains_key(&10) && !radio.favorites.contains(&10));
     }
 
     #[test]
