@@ -254,7 +254,7 @@
   "guide.replies.when_it_is_answered": "Cuándo se responde, en la zona horaria de meshctl",
   "guide.replies.a_message_is_answered": "A un mensaje le responde la primera respuesta que encaja, en el orden de la lista. Cada una va firmada con 🤖, salvo que digas lo contrario, para que otros bots no le contesten. Y ninguna responde en una radio que oye su canal ocupado más tiempo del que fijes: en una malla cargada, mejor callar.",
   "guide.replies.fixed_limits": "Además, para no saturar la malla, tienen unos límites fijos:",
-  "guide.replies.limit_same_node": "Una misma respuesta contesta al mismo nodo como mucho una vez cada 5 minutos.",
+  "guide.replies.limit_same_node": "Una misma respuesta contesta al mismo nodo como mucho una vez cada 5 minutos en un canal, y una vez por minuto en un mensaje directo.",
   "guide.replies.limit_a_minute": "Una radio envía como mucho 6 respuestas por minuto; las que pasen de ahí no se envían.",
   "guide.replies.limit_fresh": "Solo se contesta a mensajes oídos hace menos de 2 minutos, no a los que la radio tenía guardados al conectar.",
   "guide.replies.limit_never": "Nunca a mensajes de la propia radio, llegados por MQTT, reacciones, publicaciones de salas de MeshCore ni a otras respuestas automáticas (las que empiezan por 🤖).",

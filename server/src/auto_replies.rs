@@ -10,7 +10,8 @@
 //! own, one come through MQTT, a reaction, a room's post, or one that looks
 //! like another's automatic reply (it starts with 🤖); never one heard as the
 //! radio catches up on what it kept while away, nor one from long ago; the
-//! same node answered by the same reply once in a while; a radio's replies
+//! same node answered by the same reply once in a while, sooner in a direct
+//! message, which reaches only the one who asked; a radio's replies
 //! few a minute; and none on a channel busier than the user lets be.
 
 use crate::radios::{Change, Radios};
@@ -33,8 +34,13 @@ const CATCHING_UP: Duration = Duration::from_secs(20);
 /// The oldest a message is answered: by when it was heard.
 const FRESH_SECS: i64 = 120;
 
-/// How long before the same reply answers the same node again.
+/// How long before the same reply answers the same node again on a
+/// channel, which every node hears and passes on.
 const AGAIN_AFTER: Duration = Duration::from_secs(5 * 60);
+
+/// How long before the same reply answers the same node again in a direct
+/// message, which reaches only the one who asked.
+const AGAIN_AFTER_DIRECT: Duration = Duration::from_secs(60);
 
 /// The most replies a radio sends in a minute.
 const MOST_A_MINUTE: usize = 6;
@@ -133,8 +139,9 @@ fn busy_percent((before, then): (u32, Instant), (now, at): (u32, Instant)) -> Op
 struct Answering {
     /// When each radio was last ready.
     ready: HashMap<RadioId, Instant>,
-    /// When each reply last answered each sender on each radio.
-    answered: HashMap<(i64, RadioId, Sender), Instant>,
+    /// When each reply last answered each sender on each radio, on a
+    /// channel or in a direct message.
+    answered: HashMap<Answered, Instant>,
     /// When each radio sent its latest replies.
     sent: HashMap<RadioId, VecDeque<Instant>>,
 }
@@ -142,6 +149,19 @@ struct Answering {
 /// Who sent a message: its node, or, on a MeshCore channel, where none is
 /// known, the name it came under.
 type Sender = (u32, Option<String>);
+
+/// A reply that answered a sender on a radio, and whether in a direct
+/// message.
+type Answered = (i64, RadioId, Sender, bool);
+
+/// How long before what was answered is answered again.
+fn again_after((.., direct): &Answered) -> Duration {
+    if *direct {
+        AGAIN_AFTER_DIRECT
+    } else {
+        AGAIN_AFTER
+    }
+}
 
 impl Answering {
     async fn heard(&mut self, radios: &Radios, radio: RadioId, message: Message) {
@@ -182,12 +202,8 @@ impl Answering {
             return;
         }
         let sender = (message.from, message.sender_name.clone());
-        let key = (reply.id, radio, sender);
-        if self
-            .answered
-            .get(&key)
-            .is_some_and(|last| at.duration_since(*last) < AGAIN_AFTER)
-        {
+        let key = (reply.id, radio, sender, message.to != BROADCAST);
+        if self.lately(&key, at) {
             tracing::info!(
                 radio,
                 reply = reply.id,
@@ -211,13 +227,25 @@ impl Answering {
             return;
         }
         sent.push_back(at);
-        self.answered
-            .retain(|_, last| at.duration_since(*last) < AGAIN_AFTER);
-        self.answered.insert(key, at);
+        self.mark(key, at);
         // On its own: the radio's events are read on meanwhile, as its text
         // waits for its reaction to go.
         let radios = radios.clone();
         tokio::spawn(async move { answer(&radios, radio, &reply, &message).await });
+    }
+
+    /// Whether it was answered too lately to be answered again.
+    fn lately(&self, key: &Answered, at: Instant) -> bool {
+        self.answered
+            .get(key)
+            .is_some_and(|last| at.duration_since(*last) < again_after(key))
+    }
+
+    /// Keeps that it was answered, and forgets what may be answered again.
+    fn mark(&mut self, key: Answered, at: Instant) {
+        self.answered
+            .retain(|key, last| at.duration_since(*last) < again_after(key));
+        self.answered.insert(key, at);
     }
 }
 
@@ -500,6 +528,28 @@ mod tests {
         assert_eq!(busy_percent((100, then), (5, later)), None);
         assert_eq!(busy_percent((100, then), (115, then)), None);
         assert_eq!(busy_percent((0, then), (600, later)), Some(100.0));
+    }
+
+    #[test]
+    fn a_node_is_answered_again_sooner_in_a_direct() {
+        let mut answering = Answering::default();
+        let then = Instant::now();
+        let on_channel = (1, 1, (0x1234_5678, None), false);
+        let direct = (1, 1, (0x1234_5678, None), true);
+        answering.mark(on_channel.clone(), then);
+        answering.mark(direct.clone(), then);
+        // One does not hold the other back.
+        assert!(!answering.lately(&(2, 1, (0x1234_5678, None), true), then));
+        let minute = then + AGAIN_AFTER_DIRECT;
+        assert!(answering.lately(&direct, minute - Duration::from_secs(1)));
+        assert!(!answering.lately(&direct, minute));
+        assert!(answering.lately(&on_channel, minute));
+        assert!(answering.lately(&on_channel, then + AGAIN_AFTER - Duration::from_secs(1)));
+        assert!(!answering.lately(&on_channel, then + AGAIN_AFTER));
+        // What may be answered again is forgotten; the rest is kept.
+        answering.mark((3, 1, (1, None), true), minute);
+        assert!(!answering.answered.contains_key(&direct));
+        assert!(answering.answered.contains_key(&on_channel));
     }
 
     #[test]

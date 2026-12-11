@@ -254,7 +254,7 @@
   "guide.replies.when_it_is_answered": "When it is answered, in meshctl's time zone",
   "guide.replies.a_message_is_answered": "A message is answered by the first reply that fits, in the order of the list. Each is signed with 🤖, unless you say not to, so other bots do not answer it. And none answers on a radio that hears its channel busy more of the time than you set: on a busy mesh, quiet is better.",
   "guide.replies.fixed_limits": "Besides, so as not to flood the mesh, they have some fixed limits:",
-  "guide.replies.limit_same_node": "The same reply answers the same node at most once every 5 minutes.",
+  "guide.replies.limit_same_node": "The same reply answers the same node at most once every 5 minutes on a channel, and once a minute in a direct message.",
   "guide.replies.limit_a_minute": "A radio sends at most 6 replies a minute; any more are not sent.",
   "guide.replies.limit_fresh": "Only messages heard less than 2 minutes ago are answered, not those the radio had kept as it connects.",
   "guide.replies.limit_never": "Never the radio's own messages, those come through MQTT, reactions, posts in MeshCore rooms, or other automatic replies (those starting with 🤖).",
