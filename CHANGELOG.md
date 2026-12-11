@@ -3,6 +3,12 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.23.2 (2026-12-11)
+
+- The MQTT module's address, user, password and root are taken without
+  spaces at their ends: a space pasted along, which does not show, had
+  the broker turn the radio away, "not authorized".
+
 ## 0.23.1 (2026-12-11)
 
 - An automatic reply answers the same node again after a minute in a
