@@ -816,6 +816,104 @@ pub fn ChatView() -> impl IntoView {
     // Older or newer messages read in as it is scrolled, which stay where
     // they are: none of them new.
     let paging = StoredValue::new(false);
+    // What grows over what is read, a page's preview come or its image,
+    // would push what is read down by as much: it is put back, as browsers
+    // that anchor the scroll would, alike in every one. Each row watched,
+    // and how tall it was.
+    type Watch = (
+        web_sys::ResizeObserver,
+        wasm_bindgen::closure::Closure<dyn FnMut(js_sys::Array)>,
+    );
+    let watch = StoredValue::new_local(None::<Watch>);
+    let heights = StoredValue::new_local(js_sys::WeakMap::new());
+    Effect::new(move |_| {
+        let Some(element) = list.get() else { return };
+        watch.update_value(|w| {
+            if let Some((observer, _)) = w.take() {
+                observer.disconnect();
+            }
+        });
+        let watched = element.clone();
+        let call = wasm_bindgen::closure::Closure::<dyn FnMut(js_sys::Array)>::new(
+            move |entries: js_sys::Array| {
+                let top = watched.get_bounding_client_rect().top();
+                let grown = heights.try_with_value(|heights| {
+                    // From the top down: each where it was, before what
+                    // grew over it pushed it.
+                    let mut rows: Vec<(web_sys::DomRect, Option<f64>)> = entries
+                        .iter()
+                        .filter_map(|entry| {
+                            let row = entry
+                                .dyn_into::<web_sys::ResizeObserverEntry>()
+                                .ok()?
+                                .target();
+                            let rect = row.get_bounding_client_rect();
+                            let was = heights.get(&row).as_f64();
+                            heights.set(&row, &rect.height().into());
+                            Some((rect, was))
+                        })
+                        .collect();
+                    rows.sort_by(|a, b| a.0.top().total_cmp(&b.0.top()));
+                    let (mut over, mut grown) = (0.0, 0.0);
+                    for (rect, was) in rows {
+                        let Some(by) = was.map(|was| rect.height() - was) else {
+                            continue;
+                        };
+                        // Only what was all over the top: what is seen of
+                        // one, and what is under it, may well move.
+                        if rect.bottom() - over - by <= top {
+                            grown += by;
+                        }
+                        over += by;
+                    }
+                    grown
+                });
+                // Down at the end, the browser itself takes up what shrinks
+                // over it: not taken twice.
+                let at_end =
+                    watched.scroll_height() - watched.scroll_top() - watched.client_height() <= 1;
+                if let Some(grown) = grown.filter(|grown| *grown > 0.0 || (*grown < 0.0 && !at_end))
+                {
+                    #[allow(clippy::cast_possible_truncation)]
+                    watched.set_scroll_top(watched.scroll_top() + grown.round() as i32);
+                }
+            },
+        );
+        if let Ok(observer) = web_sys::ResizeObserver::new(call.as_ref().unchecked_ref()) {
+            watch.set_value(Some((observer, call)));
+        }
+    });
+    // Every row watched as it comes: once, however many times it is told.
+    // At once, before it is placed and anything grows in it; and a frame
+    // later, in case it was not there yet.
+    let watch_rows = move |element: &web_sys::HtmlDivElement| {
+        let Ok(rows) = element.query_selector_all(":scope > *") else {
+            return;
+        };
+        watch.try_with_value(|w| {
+            if let Some((observer, _)) = w {
+                for at in 0..rows.length() {
+                    if let Some(row) = rows.item(at).and_then(|r| r.dyn_into().ok()) {
+                        observer.observe(&row);
+                    }
+                }
+            }
+        });
+    };
+    Effect::new(move |_| {
+        live.thread.track();
+        band.track();
+        let Some(element) = list.get() else { return };
+        watch_rows(&element);
+        request_animation_frame(move || watch_rows(&element));
+    });
+    on_cleanup(move || {
+        watch.try_update_value(|w| {
+            if let Some((observer, _)) = w.take() {
+                observer.disconnect();
+            }
+        });
+    });
     let to_latest = move |smooth: bool| {
         // Read away from the newest: they, read again, and gone down to.
         if live.thread_cut.get_untracked() {
