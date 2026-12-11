@@ -3,6 +3,18 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.23.3 (2026-12-11)
+
+- A node the radio no longer has, which meshctl alone keeps, offers only
+  what the radio does with it. Its page marks it beside its name, as the
+  list does. On Meshtastic too it is added back to the radio from its
+  page, its chat or its row, with its name and key, kept as a favourite
+  as the firmware does. Until then, what the radio would not do is not
+  offered: on MeshCore anything sent to it; on Meshtastic a message, a
+  favourite, silencing it, telemetry and admin, which went nowhere or
+  marked it here alone. Traceroutes, positions and node info still go,
+  and its answer brings it back.
+
 ## 0.23.2 (2026-12-11)
 
 - The MQTT module's address, user, password and root are taken without
