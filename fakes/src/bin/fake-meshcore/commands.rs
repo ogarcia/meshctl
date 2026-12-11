@@ -209,8 +209,35 @@ pub fn answer(
             let clock = radio.clock();
             let events = events.clone();
             // Its answer heard, raw, as it comes: a response, and the posts
-            // a room sends after it.
-            let heard = heard_from(&to, PAYLOAD_RESPONSE, &tag, 12);
+            // a room sends after it. To a login flooded, as the radio knew
+            // no way to it, a room or a repeater answers with a path back:
+            // the way there in it, which the radio keeps for it and tells
+            // its client of, and the way back as it comes.
+            let mut heard = heard_from(&to, PAYLOAD_RESPONSE, &tag, 12);
+            let mut path_back = None;
+            if to.flood() && (room || repeater) && acl.is_some() {
+                let there: Vec<[u8; 32]> = to
+                    .ways
+                    .route
+                    .clone()
+                    .unwrap_or_else(|| vec![self::key(0x52), self::key(0x55)]);
+                let back: Vec<[u8; 32]> = there.iter().rev().copied().collect();
+                let mut payload = vec![me()[0], to.key[0]];
+                // Its MAC and what is sealed, made up.
+                payload.extend(tag.iter().cycle().take(2 + 32));
+                heard = rx_log(3, -101, &flooded(PAYLOAD_PATH, &back, None, &payload));
+                if let Some(kept) = radio.keyed(&key) {
+                    kept.out_path_len = 0x40 | u8::try_from(there.len()).unwrap_or(0);
+                    kept.out_path = [0; 64];
+                    for (at, hop) in there.iter().enumerate().take(32) {
+                        kept.out_path[at * 2..at * 2 + 2].copy_from_slice(&hop[..2]);
+                    }
+                    kept.last_modified = clock;
+                }
+                let mut updated = vec![0x81];
+                updated.extend(key);
+                path_back = Some(updated);
+            }
             match acl {
                 // Not a room: refused.
                 Some(0xff) => {
@@ -236,6 +263,9 @@ pub fn answer(
                     tokio::spawn(async move {
                         tokio::time::sleep(Duration::from_millis(900)).await;
                         let _ = events.send(Event::Push(heard));
+                        if let Some(updated) = path_back {
+                            let _ = events.send(Event::Push(updated));
+                        }
                         let mut taken = vec![0x85, u8::from(acl == 3)];
                         taken.extend(&key[..6]);
                         taken.extend(clock.to_le_bytes());
@@ -1335,6 +1365,43 @@ mod as_the_firmware {
         let sent = answer(&ask, &radio, &events);
         assert_eq!(sent[0][0], 0x06);
         assert_eq!(sent[0].len(), 10);
+    }
+
+    #[tokio::test]
+    async fn a_login_flooded_to_a_repeater_comes_back_as_a_path_kept() {
+        let (radio, events) = radio();
+        let mut heard = events.subscribe();
+        let key = [0x54; 32];
+        answer(&add_contact(key), &radio, &events);
+        {
+            let mut radio = radio.lock().unwrap();
+            let repeater = radio.keyed(&key).unwrap();
+            repeater.kind = 2;
+            repeater.ways = Ways::of_kind(2);
+            repeater.out_path_len = crate::radio::NO_PATH;
+        }
+        let login = [&[0x1a][..], &key].concat();
+        assert_eq!(answer(&login, &radio, &events)[0][..2], [0x06, 1]);
+        // The way there kept at once: through two hops, two bytes each.
+        let kept = radio.lock().unwrap().keyed(&key).unwrap().clone();
+        assert_eq!(kept.out_path_len, 0x42);
+        // Heard: the path back, flooded the other way round, to the radio
+        // from it; the path told of; and the login taken.
+        let mut next = async || match heard.recv().await.unwrap() {
+            Event::Push(frame) => frame,
+            _ => Vec::new(),
+        };
+        let back = next().await;
+        assert_eq!(back[0], 0x88);
+        let packet = raw::RawPacket::parse(&back[3..]).unwrap();
+        assert_eq!(packet.payload_type, PAYLOAD_PATH);
+        assert!(packet.flooded());
+        assert_eq!(packet.path_len, 0x42);
+        assert_eq!(packet.path[..2], kept.out_path[2..4]);
+        assert_eq!(packet.path[2..4], kept.out_path[..2]);
+        assert_eq!(packet.payload[..2], [me()[0], key[0]]);
+        assert_eq!(next().await, [&[0x81][..], &key].concat());
+        assert_eq!(next().await[0], 0x85);
     }
 
     #[tokio::test]
