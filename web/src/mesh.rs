@@ -532,7 +532,7 @@ pub const RADIO_MUTED: &str =
 pub const MESSAGE_OFF: &str =
     include_str!("../vendor/tabler-icons-3.51.0/icons/outline/message-off.svg");
 pub const PIN: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/map-pin.svg");
-const DATABASE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/database.svg");
+pub const DATABASE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/database.svg");
 pub const PLUG: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/plug.svg");
 pub const BATTERY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/battery-2.svg");
 
@@ -681,8 +681,9 @@ fn NodeLine(node: Node, now: RwSignal<u32>) -> impl IntoView {
     // Not in the radio's list, as it said when last read in full: meshctl
     // alone keeps it.
     let kept = node.on_radio == Some(false);
-    // On MeshCore, such a node is added to the radio from its row too.
-    let keepable = kept && untrack(|| !is_meshtastic(live));
+    // Such a node is added to the radio from its row too, on Meshtastic as
+    // long as who it is is known.
+    let keepable = kept && (node.long_name.is_some() || untrack(|| !is_meshtastic(live)));
     let keeping = RwSignal::new(false);
     let keep = move |ev: leptos::ev::MouseEvent| {
         ev.stop_propagation();
@@ -763,9 +764,10 @@ fn NodeLine(node: Node, now: RwSignal<u32>) -> impl IntoView {
                             ></button>
                         }
                     })}
-                // Written to only once the radio keeps it, as MeshCore sends
-                // only to its contacts; and never a MeshCore repeater or sensor.
-                {(!keepable && untrack(|| live.talks(num)))
+                // Written to only once the radio has it, as MeshCore sends only
+                // to its contacts and Meshtastic seals it to the key it keeps;
+                // and never a MeshCore repeater or sensor.
+                {(!kept && untrack(|| live.talks(num)))
                     .then(|| {
                         view! {
                             <button

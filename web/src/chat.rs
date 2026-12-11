@@ -2563,15 +2563,11 @@ fn Composer(peer: Peer) -> impl IntoView {
         live.status
             .with(|s| s.as_ref().is_some_and(|s| s.link == LinkState::Ready))
     };
-    // A MeshCore node the radio does not keep: not written to until added,
-    // as MeshCore sends only to its contacts.
+    // A node the radio does not have: not written to until added, as
+    // MeshCore sends only to its contacts, and Meshtastic seals a direct
+    // message to the key it keeps with the node.
     let unkept = move || match peer {
-        Peer::Node { node } => {
-            live.selected_kind() == Some(RadioKind::Meshcore)
-                && live
-                    .nodes
-                    .with(|nodes| nodes.get(&node).is_some_and(|n| n.on_radio == Some(false)))
-        }
+        Peer::Node { node } => crate::node::unkept(live, node),
         Peer::Channel { .. } => false,
     };
     let writable = move || connected() && !unkept();
@@ -2885,7 +2881,15 @@ fn Composer(peer: Peer) -> impl IntoView {
                     view! {
                         <p class="unmessagable unkept">
                             <span class="icon" inner_html=crate::mesh::MESSAGE_OFF></span>
-                            <span>{t!(i18n, chat_unkept)}</span>
+                            <span>
+                                {move || {
+                                    if live.selected_kind() == Some(RadioKind::Meshcore) {
+                                        t!(i18n, chat_unkept).into_any()
+                                    } else {
+                                        t!(i18n, chat_unkept_meshtastic).into_any()
+                                    }
+                                }}
+                            </span>
                             <button
                                 type="button"
                                 class="primary"

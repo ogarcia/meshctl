@@ -4486,10 +4486,29 @@ impl Radios {
         self.telemetry_access(id, num).await
     }
 
-    /// Has a MeshCore radio keep a node it does not, which it was heard of.
+    /// Has a radio keep a node it does not, which meshctl keeps: a MeshCore
+    /// one as one of its contacts; a Meshtastic one from the contact the
+    /// apps send it too, who it is and its key, as known here. Its firmware
+    /// makes such a node a favourite, so that it is not the first to go, but
+    /// on a Client Base: its list is read again a while after, to show it as
+    /// the radio has it.
     pub async fn keep_contact(&self, id: RadioId, num: u32) -> Result<(), SettingsFailure> {
-        let mesh = self.meshcore(id)?;
-        mesh.meshcore_keep(num).await.map_err(meshcore_failure)
+        if self.protocol(id) == Some(Protocol::Meshcore) {
+            let mesh = self.meshcore(id)?;
+            return mesh.meshcore_keep(num).await.map_err(meshcore_failure);
+        }
+        let mesh = self.configurable(id)?;
+        let user = mesh
+            .read(|state| state.nodes.get(&num).and_then(|n| n.user.clone()))
+            .ok_or(SettingsFailure::UnknownNode)?;
+        let contact = meshctl_proto::meshtastic::SharedContact {
+            node_num: num,
+            user: Some(meshtastic_user(num, &user)),
+            should_ignore: false,
+            manually_verified: false,
+        };
+        mesh.add_contact(contact).await.map_err(admin_failure)?;
+        mesh.reread_node(num).await.map_err(admin_failure)
     }
 
     /// Has a MeshCore radio say who it is.

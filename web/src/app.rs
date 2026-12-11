@@ -17,8 +17,8 @@ use crate::empty::EmptyState;
 use crate::i18n::{I18nContextProvider, Locale, t, t_string, td_string, use_i18n};
 use crate::map::MapView;
 use crate::mesh::{
-    IGNORED, MESSAGE_OFF, MeshView, RADIO_MUTED, STAR, ago, avatar_style, ignored_words, model,
-    reach_words,
+    DATABASE, IGNORED, MESSAGE_OFF, MeshView, RADIO_MUTED, STAR, ago, avatar_style, ignored_words,
+    model, reach_words,
 };
 use crate::node::NodeView;
 use crate::packets::{KEPT, PacketsView};
@@ -3650,13 +3650,17 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
             let avatar_style = move || avatar_style(live, node, &node_name(live, node));
             let favorite = move || known().is_some_and(|n| n.favorite);
             let unmessagable = move || known().is_some_and(|n| n.unmessagable);
+            // Not in the radio's list: meshctl alone keeps it, and the radio
+            // does nothing asked of it but take it back.
+            let gone = move || known().is_some_and(|n| n.on_radio == Some(false));
             // A favourite of the radio's, or not: chosen on its page, for any
             // node but its own; on a MeshCore radio, a contact it has, as the
-            // mark is kept with the contact.
+            // mark is kept with the contact. On a Meshtastic one, of a node
+            // it does not have, only taken off: the firmware takes none.
             let can_favor = move || {
                 !local()
                     && match live.selected_kind() {
-                        Some(RadioKind::Meshtastic) => known().is_some(),
+                        Some(RadioKind::Meshtastic) => known().is_some() && (!gone() || favorite()),
                         Some(RadioKind::Meshcore) => {
                             known().is_some_and(|n| n.on_radio == Some(true))
                         }
@@ -3687,6 +3691,19 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                             title=move || t_string!(i18n, node_unmessagable)
                             aria-label=move || t_string!(i18n, node_unmessagable)
                             inner_html=MESSAGE_OFF
+                        ></span>
+                    }
+                })
+            };
+            // Kept by meshctl alone, the last, as the list has it.
+            let kept = move || {
+                gone().then(|| {
+                    view! {
+                        <span
+                            class="mark kept"
+                            title=move || t_string!(i18n, node_kept)
+                            aria-label=move || t_string!(i18n, node_kept)
+                            inner_html=DATABASE
                         ></span>
                     }
                 })
@@ -3728,9 +3745,14 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
             // is all the while, and would close its menu under the finger.
             let shape = Memo::new(move |_| {
                 let kind = live.selected_kind();
-                // Written to only once a MeshCore radio keeps it.
-                let unkept = kind == Some(RadioKind::Meshcore)
-                    && known().is_some_and(|n| n.on_radio == Some(false));
+                // Written to only once the radio has it again: a MeshCore
+                // radio finds no contact to write to, a Meshtastic one no
+                // key to seal it with.
+                let unkept = gone();
+                // Silenced, on a Meshtastic radio, only one it has: the
+                // firmware does nothing of one it does not. Let go of
+                // still, here.
+                let mutable = !gone() || known().is_some_and(|n| n.muted);
                 // A MeshCore repeater, room or sensor, administered by its
                 // console; a Meshtastic node by its admin keys.
                 let administered = match kind {
@@ -3748,11 +3770,21 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                     kind,
                     administered,
                     can_favor(),
+                    mutable,
                 )
             });
             let action = move || {
-                let (page, local, unkept, unmessagable, talks, kind, administered, favorable) =
-                    shape.get();
+                let (
+                    page,
+                    local,
+                    unkept,
+                    unmessagable,
+                    talks,
+                    kind,
+                    administered,
+                    favorable,
+                    mutable,
+                ) = shape.get();
                 // Its own node takes no messages from it: its settings instead.
                 let settings = (page == Page::Node && local).then(|| {
                     view! {
@@ -3856,12 +3888,18 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                 let can_admin = page == Page::Node && !local && administered;
                 // A MeshCore one only once logged in to as its admin: its
                 // screens take nothing less.
+                // Neither one the radio does not have: no key to seal it
+                // with, no contact to log in to.
                 let may_admin = move || {
-                    kind != Some(RadioKind::Meshcore)
-                        || live.node_admin.get() == live.selected.get().map(|radio| (radio, node))
+                    !unkept
+                        && (kind != Some(RadioKind::Meshcore)
+                            || live.node_admin.get()
+                                == live.selected.get().map(|radio| (radio, node)))
                 };
                 let admin_words = move || {
-                    if may_admin() {
+                    if unkept {
+                        t_string!(i18n, node_needs_radio)
+                    } else if may_admin() {
                         t_string!(i18n, admin_title)
                     } else {
                         t_string!(i18n, admin_needs_login)
@@ -3885,7 +3923,7 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                 let can_favor = page == Page::Node && favorable;
                 let star = can_favor.then(|| view! { <MarkButton node mark=Mark::Favorite /> });
                 let ignore = can_ignore.then(|| view! { <MarkButton node mark=Mark::Ignored /> });
-                let can_mute_node = can_ignore && kind == Some(RadioKind::Meshtastic);
+                let can_mute_node = can_ignore && kind == Some(RadioKind::Meshtastic) && mutable;
                 let mute_node =
                     can_mute_node.then(|| view! { <MarkButton node mark=Mark::Muted /> });
                 // Silencing its conversation, from it; and forgetting it.
@@ -3992,6 +4030,7 @@ fn PeerHeading(peer: Peer) -> impl IntoView {
                         {star}
                         {marks}
                         {muted}
+                        {kept}
                         {move || (live.page.get() == Page::Chat).then(|| view! { <SilencedMark peer /> })}
                     </h1>
                     <span class="dim">{detail}</span>

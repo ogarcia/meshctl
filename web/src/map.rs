@@ -532,9 +532,10 @@ struct Marker {
     /// While the radio keeps from tracing another route, how long still, for
     /// a route to trace: its buttons wait, filling up.
     paced: Option<Paced>,
-    /// Whether it can be written to: not a MeshCore node the radio does not
-    /// keep, as MeshCore sends only to its contacts, nor a MeshCore repeater
-    /// or sensor, which reads nothing written to it.
+    /// Whether it can be written to: not a node the radio does not have, as
+    /// MeshCore sends only to its contacts and Meshtastic seals it to the key
+    /// it keeps with the node, nor a MeshCore repeater or sensor, which reads
+    /// nothing written to it.
     writable: bool,
     /// Whether it tells that nobody reads what is sent to it: its chat is
     /// offered, as on its page, but not as the thing to do.
@@ -1114,7 +1115,7 @@ pub fn MapView() -> impl IntoView {
                         route: route_button(n.num),
                         retrace: matches!(route_button(n.num), Some("show" | "hide")),
                         paced: paced.clone().filter(|_| picked == Some(n.num)),
-                        writable: (traceable || n.on_radio != Some(false))
+                        writable: n.on_radio != Some(false)
                             && (traceable
                                 || !matches!(n.role.as_deref(), Some("REPEATER" | "SENSOR"))),
                         unmessagable: n.unmessagable,

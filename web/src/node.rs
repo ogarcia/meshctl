@@ -359,6 +359,20 @@ fn connected(live: Live) -> bool {
         .with(|s| s.as_ref().is_some_and(|s| s.link == LinkState::Ready))
 }
 
+/// Whether the radio no longer has the node in its list, which meshctl alone
+/// keeps: a MeshCore radio finds no contact to send anything to; a
+/// Meshtastic one no key to seal what goes to it alone, though node info,
+/// positions and traceroutes go, and an answer brings it back.
+pub(crate) fn unkept(live: Live, num: u32) -> bool {
+    live.nodes
+        .with(|nodes| nodes.get(&num).is_some_and(|n| n.on_radio == Some(false)))
+}
+
+/// Whether something sent to the node waits for the radio to have it again.
+fn needs_radio(live: Live, num: u32, private: bool) -> bool {
+    unkept(live, num) && (private || live.selected_kind() == Some(RadioKind::Meshcore))
+}
+
 /// Whether a node is the selected radio's own: it is asked for nothing, as
 /// what it tells comes straight from the radio.
 fn own(live: Live, num: u32) -> bool {
@@ -597,20 +611,26 @@ fn Checks() -> impl IntoView {
                     .and_then(|n| n.role.as_deref())
                     .is_some_and(|role| matches!(role, "REPEATER" | "ROOM" | "SENSOR"))
             });
-        // Not among the radio's contacts: on MeshCore, heard advertising
-        // and not added, or had forget, and added from here; Meshtastic's
-        // come back on their own.
-        let kept = connected(live)
-            && live.nodes.with(|nodes| {
-                nodes
-                    .get(&asking.num)
-                    .is_some_and(|n| n.on_radio == Some(false))
-            });
+        // Not in the radio's list: on MeshCore, heard advertising and not
+        // added, or had forget; on Meshtastic, gone from it or removed. Added
+        // from here, as long as who it is is known; or back on its own as it
+        // is heard again.
+        let kept = connected(live) && unkept(live, asking.num);
         let meshcore = live.selected_kind() == Some(RadioKind::Meshcore);
-        let keep = (kept && meshcore).then(|| {
+        let named = live.nodes.with(|nodes| {
+            nodes
+                .get(&asking.num)
+                .is_some_and(|n| n.long_name.is_some())
+        });
+        let keep = (kept && (meshcore || named)).then(|| {
+            let text = if meshcore {
+                t!(i18n, node_kept_meshcore).into_any()
+            } else {
+                t!(i18n, node_kept_meshtastic).into_any()
+            };
             view! {
                 <li class="info ask-row">
-                    <span>{t!(i18n, node_kept_meshcore)}</span>
+                    <span>{text}</span>
                     <KeepButton />
                 </li>
             }
@@ -620,7 +640,7 @@ fn Checks() -> impl IntoView {
         } else if !connected(live) {
             // Said over the page, as on every other.
             None
-        } else if kept && !meshcore {
+        } else if kept && keep.is_none() {
             Some(t!(i18n, node_kept_hint).into_any())
         } else if live
             .nodes
@@ -1112,6 +1132,8 @@ fn AskButton(asked: Asked, #[prop(optional)] place: &'static str) -> impl IntoVi
     };
     // Not to be sent without its key: the radio refuses to.
     let keyless = move || asked.private() && needs_key(live, asking.num);
+    // Not to be sent until the radio has it again.
+    let away = move || needs_radio(live, asking.num, asked.private());
     // Logging in to the node first, as asked for something: nothing else
     // goes meanwhile, as it would wait for that login too.
     let logging_in = move || live.logging_in_to(asking.num);
@@ -1120,6 +1142,7 @@ fn AskButton(asked: Asked, #[prop(optional)] place: &'static str) -> impl IntoVi
             || pending()
             || wait() > 0
             || keyless()
+            || away()
             || logging_in()
             || meshcore_busy(live, asking.num)
     };
@@ -1199,7 +1222,9 @@ fn AskButton(asked: Asked, #[prop(optional)] place: &'static str) -> impl IntoVi
                         class:split=has_menu
                         disabled=off
                         title=move || {
-                            if keyless() {
+                            if away() {
+                                Some(t_string!(i18n, node_needs_radio).to_owned())
+                            } else if keyless() {
                                 Some(t_string!(i18n, node_needs_key).to_owned())
                             } else {
                                 paced().map(|(text, _)| text)
@@ -1697,7 +1722,7 @@ fn MeshcorePath() -> impl IntoView {
                                 <div class="path-actions">
                                     <button
                                         type="button"
-                                        disabled=move || using.get() || !connected(live)
+                                        disabled=move || using.get() || !contact || !connected(live)
                                         on:click=move |_| use_route(route.clone())
                                     >
                                         {t!(i18n, mc_route_use)}
@@ -4268,7 +4293,7 @@ fn TelemetryFollow() -> impl IntoView {
                     on=Signal::derive(on)
                     label=Signal::derive(move || t_string!(i18n, follow_title).to_owned())
                     flip
-                    disabled=Signal::derive(move || busy.get())
+                    disabled=Signal::derive(move || busy.get() || (!on() && unkept(live, asking.num)))
                 />
             </div>
             <Show when=on>
@@ -4303,7 +4328,9 @@ fn RemoteSeries() -> impl IntoView {
             })
         })
     };
-    let busy = move || pending() || meshcore_busy(live, asking.num) || !connected(live);
+    let busy = move || {
+        pending() || meshcore_busy(live, asking.num) || !connected(live) || unkept(live, asking.num)
+    };
     // Pressed last on this page, which says the login that goes first.
     let me = ButtonId {
         asked: Asked::Request(RequestKind::Series),
@@ -4802,7 +4829,7 @@ fn NodeAccessSection() -> impl IntoView {
                 <button
                     type="submit"
                     class="filling"
-                    disabled=move || busy.get() || meshcore_busy(live, asking.num)
+                    disabled=move || busy.get() || meshcore_busy(live, asking.num) || unkept(live, asking.num)
                 >
                     {move || {
                         if busy.get() || live.logging_in_to(asking.num) {
@@ -5040,7 +5067,7 @@ fn Console(num: u32, kind: ConsoleKind) -> impl IntoView {
                 prop:value=move || command.get()
                 on:input=move |ev| command.set(event_target_value(&ev))
             />
-            <button type="submit" disabled=move || busy.get()>
+            <button type="submit" disabled=move || busy.get() || (!own && unkept(live, num))>
                 {t!(i18n, console_send)}
             </button>
         </form>

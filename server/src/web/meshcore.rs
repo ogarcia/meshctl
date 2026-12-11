@@ -727,6 +727,11 @@ async fn set_route(
 /// Or one that answered a discovery and was never heard advertising: its
 /// key and kind as it answered, straight, its id for a name until it
 /// advertises, as its advert then names it and says where it is.
+///
+/// A Meshtastic radio is given the node as a shared contact, as its apps
+/// send it before a direct message: who it is and its key, as meshctl keeps
+/// them. Its firmware makes it a favourite, so it is not the first to go,
+/// but on a Client Base; its node list is read again a while after.
 #[utoipa::path(
     post,
     path = "/radios/{radio}/nodes/{node}/keep",
@@ -741,7 +746,7 @@ async fn set_route(
         (status = 401, description = "The access token is missing or wrong", body = Error),
         (status = 404, description = "There is no such radio", body = Error),
         (status = 409, description = "The radio is not connected: `radio_not_connected`", body = Error),
-        (status = 422, description = "Not a MeshCore radio: `unsupported_kind`; no such node, or not one heard with its key: `invalid_settings`", body = Error),
+        (status = 422, description = "No such node, or not one heard with its key: `invalid_settings`", body = Error),
         (status = 504, description = "The radio did not answer: `radio_did_not_answer`", body = Error),
     )
 )]
