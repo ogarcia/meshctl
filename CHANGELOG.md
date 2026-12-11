@@ -3,6 +3,19 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.23.4 (2026-12-11)
+
+- A chat opened with many unread messages shows the line where they start
+  near the top again: the previews of the links over it, and their
+  images, came after it was placed and pushed it out of sight. What grows
+  over what is being read now leaves it where it is.
+- Coming back to a chat no longer reads it all at once: a link preview
+  already known took it to its end as it was drawn, past the unread line.
+- A route asked of a MeshCore repeater, room or sensor the radio knew no
+  way to is found by the login it needs, which comes back with it: no
+  search goes after it, flooding the mesh again, which, unanswered, said
+  the request had no answer with the route in sight.
+
 ## 0.23.3 (2026-12-11)
 
 - A node the radio no longer has, which meshctl alone keeps, offers only
