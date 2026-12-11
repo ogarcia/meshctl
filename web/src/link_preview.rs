@@ -11,7 +11,7 @@ use crate::daemon::{self, Failure};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use meshctl_api::LinkPreview;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -59,9 +59,11 @@ fn thread_at_newest() -> Option<web_sys::Element> {
 }
 
 /// What a page says of itself, shown; the thread, if it was at its newest,
-/// kept there.
-fn tell(preview: RwSignal<Option<LinkPreview>>, told: LinkPreview) {
-    let newest = thread_at_newest();
+/// kept there. Not if it is shown as its message is drawn, with the thread
+/// perhaps not placed yet: the list still empty would seem at its newest,
+/// and be taken there, past the line where what was not read starts.
+fn tell(preview: RwSignal<Option<LinkPreview>>, told: LinkPreview, drawing: bool) {
+    let newest = if drawing { None } else { thread_at_newest() };
     preview.try_set(Some(told));
     if let Some(list) = newest {
         request_animation_frame(move || list.set_scroll_top(list.scroll_height()));
@@ -114,16 +116,21 @@ fn look(url: &str, then: Then) {
 
 /// Looks at the addresses from the one given on, in order, until a page
 /// tells something of itself, and shows it.
-fn first_told(urls: Rc<Vec<String>>, at: usize, preview: RwSignal<Option<LinkPreview>>) {
+fn first_told(
+    urls: Rc<Vec<String>>,
+    at: usize,
+    preview: RwSignal<Option<LinkPreview>>,
+    drawing: Rc<Cell<bool>>,
+) {
     let Some(url) = urls.get(at).cloned() else {
         return;
     };
     look(
         &url,
         Box::new(move |told| match told {
-            Some(told) => tell(preview, told),
+            Some(told) => tell(preview, told, drawing.get()),
             // Gone from the page, no more is asked.
-            None if !preview.is_disposed() => first_told(urls, at + 1, preview),
+            None if !preview.is_disposed() => first_told(urls, at + 1, preview, drawing),
             None => {}
         }),
     );
@@ -134,7 +141,10 @@ fn first_told(urls: Rc<Vec<String>>, at: usize, preview: RwSignal<Option<LinkPre
 #[component]
 pub fn LinkCard(urls: Vec<String>) -> impl IntoView {
     let preview = RwSignal::new(None::<LinkPreview>);
-    first_told(Rc::new(urls), 0, preview);
+    // Told already, it is drawn with its message.
+    let drawing = Rc::new(Cell::new(true));
+    first_told(Rc::new(urls), 0, preview, Rc::clone(&drawing));
+    drawing.set(false);
     // A square image, or nearly, small at the side; a wider one over all.
     let side = RwSignal::new(false);
     let loaded = move |ev: leptos::ev::Event| {
