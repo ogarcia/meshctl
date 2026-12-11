@@ -3,6 +3,18 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.23.1 (2026-12-11)
+
+- An automatic reply answers the same node again after a minute in a
+  direct message, which reaches only them, and still after five minutes
+  on a channel, each counted apart: answering one no longer holds the
+  other back. The guide says so.
+- MeshCore reactions name their message as MeshCore One does: on a
+  channel by what follows the first colon, every kind of space trimmed;
+  in a direct message by the text as it came. A reaction to a sender
+  named with a colon, to a text ending in a no-break space, or to a
+  direct message with a space at an end, now links, both ways.
+
 ## 0.23.0 (2026-12-10)
 
 Maps to see with no connection: what was seen is kept, and whole zones
