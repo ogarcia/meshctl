@@ -2724,14 +2724,9 @@ fn RadioSidebar() -> impl IntoView {
             ),
             Page::Nodes => (
                 t!(i18n, nodes_title).into_any(),
-                // As many as the list has: those heard, not the radio's own.
-                Some(Signal::derive(move || {
-                    let local = live
-                        .status
-                        .with(|s| s.as_ref()?.local.as_ref().map(|l| l.num));
-                    live.nodes
-                        .with(|nodes| nodes.keys().filter(|&&num| Some(num) != local).count())
-                })),
+                // As many as the list has: those heard, not the radio's own,
+                // and those its filters let through.
+                Some(Signal::derive(move || crate::mesh::listed(live))),
             ),
             _ => (t!(i18n, page_packets).into_any(), None),
         };

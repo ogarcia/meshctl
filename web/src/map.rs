@@ -828,11 +828,15 @@ pub fn shown(live: Live) -> usize {
     let max_age = max_age_of(live);
     let meshcore = live.selected_kind() == Some(RadioKind::Meshcore);
     let off = legend_off(live);
+    let filters = crate::mesh::filters(live);
     live.nodes.with(|nodes| {
         nodes
             .values()
             .filter(|n| heard_lately(n, now, local, None, max_age))
-            .filter(|n| local == Some(n.num) || legend_lets(n, local, meshcore, off))
+            .filter(|n| {
+                local == Some(n.num)
+                    || (legend_lets(n, local, meshcore, off) && !filters.ignores(n))
+            })
             .count()
     })
 }
@@ -1228,6 +1232,8 @@ pub fn MapView() -> impl IntoView {
         };
         let off = legend_off(live);
         let route_nodes = route_nodes.get();
+        // The ignored away, as from the nodes list, unless shown there.
+        let filters = crate::mesh::filters(live);
         let meshcore = !traceable;
         let mut markers: Vec<Marker> = live.nodes.with(|nodes| {
             nodes
@@ -1237,7 +1243,7 @@ pub fn MapView() -> impl IntoView {
                     local == Some(n.num)
                         || picked == Some(n.num)
                         || route_nodes.contains(&n.num)
-                        || legend_lets(n, local, meshcore, off)
+                        || (legend_lets(n, local, meshcore, off) && !filters.ignores(n))
                 })
                 .filter_map(|n| {
                     let position = n.position.as_ref()?;

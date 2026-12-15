@@ -3980,6 +3980,10 @@ pub struct Preferences {
     /// How the nodes list is sorted; none for favourites first, then the
     /// most recently heard.
     pub nodes_sort: Option<NodesSort>,
+    /// Which nodes the nodes list shows on Meshtastic.
+    pub nodes_filter_meshtastic: NodesFilter,
+    /// Which nodes the nodes list shows on MeshCore.
+    pub nodes_filter_meshcore: NodesFilter,
     /// Over how long a node's telemetry is charted, in seconds; none for a
     /// day.
     pub telemetry_window: Option<u32>,
@@ -4002,6 +4006,40 @@ pub struct Preferences {
     /// Whether the nodes are away from the map while a coverage is shown on
     /// it, for the coverages alone: by default they stay.
     pub coverage_nodes_hidden: bool,
+}
+
+/// Which nodes the nodes list shows, on one mesh: by default all of them
+/// but those ignored, which are away from the map too.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(default)]
+pub struct NodesFilter {
+    /// Only those reached so; none for all.
+    pub reach: Option<NodesReach>,
+    /// Only those heard so many seconds ago at most; none for all.
+    pub active: Option<u32>,
+    /// Which are away, a bit each. Their kinds: on Meshtastic clients, base
+    /// stations too, 1, routers 2, trackers and sensors 8; on MeshCore
+    /// companions 1, repeaters 2, rooms 4, sensors 8. Then those only
+    /// meshctl keeps, not added on MeshCore, 16; those with no name, whose
+    /// node info never came, 32.
+    pub hidden: u8,
+    /// Whether those ignored are shown too.
+    pub ignored: bool,
+}
+
+/// How the nodes shown by the nodes list are reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum NodesReach {
+    /// Heard straight from them.
+    Direct,
+    /// Through other nodes: on MeshCore, by a route through repeaters.
+    Mesh,
+    Mqtt,
+    /// With no route kept to them, on MeshCore: what is sent floods.
+    Unrouted,
 }
 
 /// A column of the nodes list to sort by, and which way.
@@ -4180,7 +4218,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&Preferences::default()).unwrap(),
-            r#"{"theme":"system","accent":"amber","map_engine":"png","map_theme":"page","map_colors":"full","map_legend_folded":false,"map_hidden_meshtastic":0,"map_hidden_meshcore":0,"language":null,"nodes_sort":null,"telemetry_window":null,"telemetry_folded":0,"packets_with_own":false,"sections_folded":0,"no_link_previews":false,"coverage_sites_hidden":false,"coverage_nodes_hidden":false}"#
+            r#"{"theme":"system","accent":"amber","map_engine":"png","map_theme":"page","map_colors":"full","map_legend_folded":false,"map_hidden_meshtastic":0,"map_hidden_meshcore":0,"language":null,"nodes_sort":null,"nodes_filter_meshtastic":{"reach":null,"active":null,"hidden":0,"ignored":false},"nodes_filter_meshcore":{"reach":null,"active":null,"hidden":0,"ignored":false},"telemetry_window":null,"telemetry_folded":0,"packets_with_own":false,"sections_folded":0,"no_link_previews":false,"coverage_sites_hidden":false,"coverage_nodes_hidden":false}"#
         );
     }
 

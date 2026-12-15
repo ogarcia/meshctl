@@ -1607,20 +1607,202 @@
        * colour of how far it is, as on the map; the whole row opens it.
        */
       .node-list { width: 100%; max-width: 1200px; margin: 0 auto; container: nodes / inline-size; }
-      .node-tools { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-      .node-tools .segmented { width: 420px; max-width: 100%; }
-      .node-tools .segmented button { padding: 0 8px; white-space: nowrap; }
-      /* As wide as the reach beside it, where there is room; less where not. */
-      .node-search { display: flex; gap: 8px; flex: 0 1 420px; min-width: 0; margin-left: auto; }
+      .node-tools { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+      /* The search, the whole width, and beside it how the list is shown. */
+      .node-search { display: flex; gap: 8px; min-width: 0; }
       .node-search input { flex: 1 1 auto; min-width: 0; }
-      /* The sorting, for when the list has no headings: see below. */
-      .sort-menu { display: none; position: relative; }
-      /* As high as the search, by stretching, and as wide: a square. */
-      .sort-menu > .icon-button { width: 40px; height: auto; border: 1px solid var(--mc-border); border-radius: 10px; }
-      .sort-menu > .icon-button.sorted { color: var(--mc-primary); }
-      .sort-menu .heading-menu button { justify-content: space-between; gap: 24px; }
-      .sort-menu .heading-menu button.on { color: var(--mc-primary); font-weight: 600; }
-      .sort-menu .heading-menu button.on .icon { color: var(--mc-primary); }
+      .filters { position: relative; display: flex; flex: none; }
+      .filters-button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 14px;
+        border: 1px solid var(--mc-border);
+        border-radius: 10px;
+        background: var(--mc-surface);
+        color: var(--mc-text);
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      .filters-button .icon { display: flex; }
+      .filters-button .icon svg { width: 17px; height: 17px; }
+      .filters-button.on { box-shadow: 0 0 0 3px var(--mc-soft); }
+      .filters-panel {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        z-index: 60;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        width: 340px;
+        padding: 16px;
+        border: 1px solid var(--mc-border);
+        border-radius: 12px;
+        background: var(--mc-surface);
+        box-shadow: 0 12px 32px rgb(0 0 0 / 30%);
+      }
+      .filters-section { display: flex; flex-direction: column; gap: 8px; }
+      .filters-section h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--mc-muted); }
+      .filters-section h3 span { margin-left: 4px; font-weight: 400; }
+      .filters-section h3 span::before { content: "· "; }
+      /* Small pills, as wide as the panel: the pill slides inside 2px. */
+      .filters-section .segmented { width: 100%; padding: 2px; border-radius: 8px; }
+      .filters-section .segmented::before { top: 2px; bottom: 2px; border-radius: 6px; }
+      .filters-section .segmented button {
+        flex-direction: column;
+        justify-content: center;
+        gap: 0;
+        min-height: 28px;
+        padding: 0 6px;
+        border-radius: 6px;
+        font-size: 13px;
+        text-align: center;
+        white-space: nowrap;
+      }
+      .filters-section .segmented button.on { color: var(--mc-on-primary); font-weight: 600; }
+      .filters-section .segmented button:hover:not(:disabled) { background: transparent; }
+      /* Switches, lit while on: each line of them as wide as the panel,
+         as the pills above, with no gap at its end. */
+      .toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+      .toggles .toggle {
+        display: inline-flex;
+        flex: 1 1 auto;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        min-height: 30px;
+        padding: 0 12px;
+        border: 1px solid var(--mc-border);
+        border-radius: 999px;
+        background: var(--mc-surface);
+        color: var(--mc-muted);
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      /* Lit, the same weight: bolder, it would be wider, and the line it is
+         in would fall in other places. */
+      .toggles .toggle.on {
+        border-color: var(--mc-primary);
+        background: var(--mc-soft);
+        color: var(--mc-text);
+      }
+      /* The sorting's: as wide with its arrow as without, the arrow's room,
+         14px and the 4px gap before it, shared by both sides while unseen,
+         so that its words stay in the middle and its line as it was. */
+      .toggles .toggle .arrow { display: none; }
+      .toggles .toggle:has(.arrow) { padding: 0 21px; }
+      .toggles .toggle.on:has(.arrow) { padding: 0 12px; }
+      .toggles .toggle.on .arrow { display: block; }
+      .toggles .toggle .arrow svg { display: block; width: 14px; height: 14px; }
+      .filters-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 12px;
+        border-top: 1px solid var(--mc-border);
+        font-size: 13px;
+        color: var(--mc-muted);
+      }
+      .filters-panel button.link,
+      .filters-sheet button.link,
+      .nodes-hidden button.link {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--mc-primary);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .filters-panel button.link:hover,
+      .filters-sheet button.link:hover,
+      .nodes-hidden button.link:hover { text-decoration: underline; }
+      /* What the filters leave out, under the search: each, to put back. */
+      .filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+      .filter-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-height: 30px;
+        padding: 0 4px 0 12px;
+        border: 1px solid var(--mc-primary);
+        border-radius: 999px;
+        background: var(--mc-soft);
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .filter-chip button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+      }
+      .filter-chip button:hover { background: var(--mc-surface); }
+      .filter-chip button svg { width: 14px; height: 14px; }
+      /* While the list has no headings: its order and filters, from below. */
+      .filters-sheet {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        width: 100%;
+        max-width: 640px;
+        margin: 0 auto;
+        max-height: 85vh;
+        padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+        border-radius: 16px 16px 0 0;
+        background: var(--mc-surface);
+      }
+      .filters-sheet::before {
+        content: "";
+        align-self: center;
+        width: 40px;
+        height: 4px;
+        margin: -6px 0 -4px;
+        border-radius: 2px;
+        background: var(--mc-border);
+      }
+      .filters-sheet .filters-section h3 { font-size: 13px; }
+      .filters-sheet .segmented button { min-height: 36px; font-size: 14px; }
+      .filters-sheet .toggles .toggle { min-height: 38px; padding: 0 14px; font-size: 14px; }
+      .filters-sheet .toggles .toggle:has(.arrow) { padding: 0 23px; }
+      .filters-sheet .toggles .toggle.on:has(.arrow) { padding: 0 14px; }
+      .filters-head { display: flex; align-items: center; justify-content: space-between; }
+      .filters-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+      /* Scrolled to the sheet's edges, its bar there and not over the pills. */
+      .filters-body { display: flex; flex-direction: column; gap: 16px; margin: 0 -16px; padding: 0 16px; overflow-y: auto; }
+      .filters-done {
+        min-height: 44px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--mc-primary);
+        color: var(--mc-on-primary);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      /* Under the list, what its filters leave out, and what brings it back. */
+      .nodes-hidden {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: center;
+        gap: 4px 10px;
+        margin: 14px 0 0;
+        font-size: 13px;
+        color: var(--mc-muted);
+      }
       .nodes-table { width: 100%; border-collapse: collapse; }
       .nodes-table th {
         padding: 8px 10px;
@@ -6858,22 +7040,19 @@
         .telemetry .segmented.windows button { padding: 0 6px; }
       }
       /*
-       * The nodes' tools one under the other, each the whole width, while
-       * the reach and the search do not fit side by side in the list.
-       */
-      @container nodes (max-width: 680px) {
-        .node-tools { flex-direction: column; align-items: stretch; }
-        .node-tools .segmented { width: 100%; }
-        .node-search { flex: none; margin-left: 0; width: 100%; }
-      }
-      /*
        * The nodes, each in two lines, who and how it is heard, small, while
        * the list has not the room for the table: by its own width, not the
        * screen's, as the names and hardware of the nodes make it wide.
        */
       @container nodes (max-width: 860px) {
         .nodes-table thead { display: none; }
-        .sort-menu { display: flex; flex: none; }
+        /* One square button, its order and filters in a sheet from below;
+           and no chips: its icon in the accent while the filters are
+           other than by default, not for the order, which hides none. */
+        .filters-button { justify-content: center; width: 40px; padding: 0; }
+        .filters-button .label { display: none; }
+        .filters-button.marked .icon { color: var(--mc-primary); }
+        .filter-chips { display: none; }
         .nodes-table, .nodes-table tbody { display: block; }
         .nodes-table tr.node-row {
           position: relative;
@@ -6958,7 +7137,7 @@
        */
       @media (pointer: coarse) {
         button, input, select { min-height: 44px; }
-        .sort-menu > .icon-button { width: 44px; }
+        .filters-button { min-width: 44px; }
         button.link,
         .mark,
         .favorite,
