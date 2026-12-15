@@ -3,6 +3,19 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.24.5 (2026-12-15)
+
+- The list of nodes is filtered in one place, the same on both meshes: a
+  Filters button beside the search, in place of the reach tabs, opens how
+  the nodes are reached, how lately they were heard, their kinds, and
+  whether only the radio's are shown, those with no name hidden, or the
+  ignored shown. On MeshCore the reach is the route the radio keeps:
+  direct, through repeaters or none. Each filter in use is a chip under
+  the search that takes it away. On the phone, one button opens the order
+  and the filters together, from below.
+- The ignored nodes are hidden from the list and the map, and not counted,
+  unless the filters show them.
+
 ## 0.24.4 (2026-12-14)
 
 - The map's legend switches its entries on and off: a click on one takes
