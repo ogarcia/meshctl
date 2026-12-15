@@ -394,8 +394,8 @@ pub(crate) fn spawn(radios: Radios) {
             }
         }
     });
+    let mut changes = radios.subscribe();
     tokio::spawn(async move {
-        let mut changes = radios.subscribe();
         loop {
             let change = tokio::select! {
                 change = changes.recv() => change,

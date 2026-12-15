@@ -59,8 +59,8 @@ const AIRTIME_EVERY: Duration = Duration::from_secs(60);
 /// until they stop; and follows how busy each hears its channel.
 pub fn spawn(radios: Radios) {
     tokio::spawn(follow_airtime(radios.clone()));
+    let mut changes = radios.subscribe();
     tokio::spawn(async move {
-        let mut changes = radios.subscribe();
         let mut answering = Answering::default();
         loop {
             let change = tokio::select! {

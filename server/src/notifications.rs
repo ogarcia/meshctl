@@ -51,8 +51,8 @@ const FRESH_SECS: i64 = 120;
 /// Notifies of what the radios hear, until they stop; and tells the app
 /// of each conversation read, for its notification to go.
 pub fn spawn(radios: Radios) {
+    let mut changes = radios.subscribe();
     tokio::spawn(async move {
-        let mut changes = radios.subscribe();
         let mut ready: HashMap<RadioId, Instant> = HashMap::new();
         let mut fences = Fences::default();
         // When each full radio was last notified of.

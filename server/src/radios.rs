@@ -1474,17 +1474,20 @@ impl Radios {
             tracing::warn!(unsent, "messages left waiting their turn: not sent");
         }
         let records = radios.store.radios().await?;
+        let ids: Vec<RadioId> = records.iter().map(|r| r.id).collect();
+        radios.watches.load(&radios.store, &ids).await?;
+        // Listening before the radios connect: one that is ready at once, a
+        // splitter's in a few milliseconds, would be ready unheard, and its
+        // automatic replies never sent.
+        crate::auto_replies::spawn(radios.clone());
+        crate::notifications::spawn(radios.clone());
+        crate::watches::spawn(radios.clone());
         for record in &records {
             let state = radios.stored_state(record.id).await?;
             radios.run(record, state);
         }
-        let ids: Vec<RadioId> = records.iter().map(|r| r.id).collect();
-        radios.watches.load(&radios.store, &ids).await?;
         radios.keep_clean();
         radios.keep_backups();
-        crate::auto_replies::spawn(radios.clone());
-        crate::notifications::spawn(radios.clone());
-        crate::watches::spawn(radios.clone());
         Ok(radios)
     }
 
