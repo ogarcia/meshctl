@@ -3,6 +3,14 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.24.6 (2026-12-15)
+
+- Automatic replies answer again after meshctl starts with a radio that is
+  ready at once, as one behind a splitter is: they waited to see it ready,
+  and it was ready before they listened, so they never answered until it
+  connected again. The notices of a radio going down and coming back, and
+  of waypoints shared, missed it alike.
+
 ## 0.24.5 (2026-12-15)
 
 - The list of nodes is filtered in one place, the same on both meshes: a
