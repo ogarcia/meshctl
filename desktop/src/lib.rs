@@ -112,6 +112,30 @@ fn ours(link: &Url) -> bool {
     SCHEMES.contains(&link.scheme())
 }
 
+/// Whether an address is the panel's own, for its window to show: served
+/// by the daemon on its port, or what a page makes of itself.
+fn panels(url: &Url, port: u16) -> bool {
+    match url.scheme() {
+        "about" | "blob" | "data" => true,
+        "http" => url.host_str() == Some(&HOST.to_string()) && url.port() == Some(port),
+        _ => false,
+    }
+}
+
+/// Gives an address that is not the panel's to the system, to open in the
+/// browser or in the app it is for: a Telegram channel's in Telegram. Not
+/// waited for: on Android it is asked of the app's activity, whose thread
+/// may be the one asking.
+fn hand_over<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    use tauri_plugin_opener::OpenerExt;
+    let (app, url) = (app.clone(), url.to_string());
+    std::thread::spawn(move || {
+        if let Err(error) = app.opener().open_url(&url, None::<&str>) {
+            tracing::warn!("cannot open {url}: {error}");
+        }
+    });
+}
+
 /// Shows the window, brought to the front, if it is there: on a desktop,
 /// where it may be hidden; a phone's app shows as it is opened.
 fn show<R: Runtime>(app: &AppHandle<R>) {
@@ -136,6 +160,29 @@ fn open_link<R: Runtime>(app: &AppHandle<R>, port: u16, link: &Url) {
 /// The panel's window, on a link if given.
 fn open_window<R: Runtime>(app: &AppHandle<R>, port: u16, link: Option<&Url>) {
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page(port, link)));
+    // A link to another site, or to an app (`tg:`, `mailto:`…), opened
+    // where the system opens it, not in the panel's window, which would
+    // show it instead of the panel, if it could show it at all. On Android
+    // a link to a new window comes this way too; on a desktop it asks for
+    // one, which is not given.
+    let handle = app.clone();
+    let window = window.on_navigation(move |url| {
+        let panels = panels(url, port);
+        if !panels {
+            hand_over(&handle, url);
+        }
+        panels
+    });
+    #[cfg(desktop)]
+    let window = {
+        let handle = app.clone();
+        window.on_new_window(move |url, _| {
+            if !panels(&url, port) {
+                hand_over(&handle, &url);
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
+    };
     // The first time; then as it was left.
     #[cfg(desktop)]
     let window = window
@@ -243,6 +290,13 @@ pub fn run() {
         });
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_deep_link::init());
+    // What is not the panel's, opened by the system. Not by the plugin's
+    // own script in the page: the window's handlers do it.
+    let builder = builder.plugin(
+        tauri_plugin_opener::Builder::new()
+            .open_js_links_on_click(false)
+            .build(),
+    );
 
     let (started_stop, started_daemon) = (Arc::clone(&stop), Arc::clone(&daemon));
     let app = builder
