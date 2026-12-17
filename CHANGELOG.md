@@ -3,6 +3,14 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.24.7 (2026-12-17)
+
+- The apps open the links in messages, and any other site's, where the
+  system opens them: in the browser, or in the app they belong to, as a
+  Telegram channel's in Telegram. On Android they opened inside the app, in
+  place of the panel, and a link that goes on to an app, as Telegram's,
+  ended in an error page; on a desktop they did not open at all.
+
 ## 0.24.6 (2026-12-15)
 
 - Automatic replies answer again after meshctl starts with a radio that is
