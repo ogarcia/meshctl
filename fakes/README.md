@@ -501,8 +501,10 @@ one among them, cut to 160 bytes with the radio's name before it. Its clock
 starts an hour behind, as a radio's does after a power cut, unless told
 otherwise (`--clock`), and a client sets it only forward, as the firmware
 has it. With no clock of its own (`--clock unset`) it counts from the
-firmware's date as it boots, 15 May 2024, as a board without one does, and
-again from there each time it reboots. Contacts are added, removed and
+firmware's date as it boots, 15 May 2024, as a board without one does.
+As it reboots, the firmware sets it by its contacts, a second after the
+newest of them changed, a clock of its own too, back as well: from there
+it counts, and to there a client's time is lost. Contacts are added, removed and
 their paths reset; channels set and emptied, each with its secret, Public alone at first, as
 the firmware has it;
 its adverts only printed. Its tuning, auto-add, path hash size and default

@@ -646,6 +646,19 @@ impl Radio {
     /// contacts and settings, saved, kept; its Wi-Fi as set, applied.
     pub fn going_down(&mut self) {
         self.queued.clear();
+        // It starts again by its newest contact, a second after it changed,
+        // as the firmware does as it loads them, its clock of its own too.
+        if let Some(newest) = self
+            .contacts
+            .iter()
+            .map(|c| c.last_modified)
+            .filter(|at| *at > 0)
+            .max()
+        {
+            let back =
+                meshctl_fakes::now().saturating_add(crate::commands::REBOOT_DOWN.as_secs() as u32);
+            self.clock.reboot_at(newest.saturating_add(1), back);
+        }
         if let Some(wifi) = self.wifi.as_mut() {
             wifi.restart();
         }

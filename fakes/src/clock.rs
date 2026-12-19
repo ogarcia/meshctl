@@ -21,6 +21,9 @@ pub struct Clock {
     /// a date of its firmware's, as MeshCore's; none, it knows no time at
     /// all, as Meshtastic's.
     boots_at: Option<u32>,
+    /// Where it started counting as it last rebooted, instead, as MeshCore's
+    /// firmware has it on its contacts: from the newest of them.
+    rebooted_at: Option<u32>,
 }
 
 impl Clock {
@@ -31,6 +34,7 @@ impl Clock {
             kept: offset,
             told: None,
             boots_at,
+            rebooted_at: None,
         }
     }
 
@@ -43,6 +47,7 @@ impl Clock {
         }
         self.kept = offset;
         self.told = None;
+        self.rebooted_at = None;
     }
 
     /// How it was set, for the radio's state: so many seconds off the
@@ -67,7 +72,8 @@ impl Clock {
         match self.offset_since(began) {
             Some(offset) => u32::try_from(i64::from(host) + offset).ok(),
             None => self
-                .boots_at
+                .rebooted_at
+                .or(self.boots_at)
                 .map(|boots| boots.saturating_add(host.saturating_sub(began))),
         }
     }
@@ -103,6 +109,17 @@ impl Clock {
             self.kept = Some(offset);
         }
         self.told = Some((offset, host));
+    }
+
+    /// Reboots reading `secs`, as its firmware sets it as it starts, when
+    /// it does, the host's clock reading `host` by then: a clock of its own
+    /// moved to it, back too; one with none counting from it, not from its
+    /// firmware's date.
+    pub fn reboot_at(&mut self, secs: u32, host: u32) {
+        match self.kept {
+            Some(_) => self.kept = Some(i64::from(secs) - i64::from(host)),
+            None => self.rebooted_at = Some(secs),
+        }
     }
 
     /// When a client last told it the time, by the host's clock, if since
@@ -208,6 +225,24 @@ mod tests {
     #[test]
     fn without_a_clock_meshcores_counts_from_its_firmwares_date() {
         let clock = Clock::new(None, Some(1_715_770_351));
+        assert_eq!(clock.at_since(10_100, 10_000), Some(1_715_770_451));
+    }
+
+    #[test]
+    fn rebooted_by_its_contacts_meshcores_starts_from_the_newest() {
+        // With none of its own, it counts from it, not from its date.
+        let mut clock = Clock::new(None, Some(1_715_770_351));
+        clock.reboot_at(1_790_000_001, 10_000);
+        assert_eq!(clock.at_since(10_100, 10_000), Some(1_790_000_101));
+        // With one, it is moved to it, back too.
+        let mut clock = Clock::new(Some(0), Some(1_715_770_351));
+        clock.reboot_at(1_790_000_001, 1_790_003_601);
+        assert_eq!(clock.offset_since(0), Some(-3600));
+        // Set again, it forgets it.
+        let mut clock = Clock::new(None, Some(1_715_770_351));
+        clock.reboot_at(1_790_000_001, 10_000);
+        clock.set(Some(0));
+        clock.set(None);
         assert_eq!(clock.at_since(10_100, 10_000), Some(1_715_770_451));
     }
 
