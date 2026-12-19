@@ -3,6 +3,29 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.24.8 (2026-12-19)
+
+- The radio's own page shows its clock among its figures: its time by the
+  browser's time zone, or by UTC if it tells none, its date below, and
+  how far behind or ahead it is when it is off by more than a minute, or
+  that it has no time at all. Clicked, that sets it to meshctl's time; a
+  MeshCore radio ahead cannot be set back, and says so instead. The
+  figures go two by two when they do not fit in one row.
+- meshctl keeps the radio's clock on time. A MeshCore radio's is read on
+  connecting, as before, and now every hour too, and set if it is behind.
+  A Meshtastic radio's is told by what it dates the packets it hears by,
+  and meshctl sets it, as the official apps do, a while after connecting
+  and every hour, only if it has no time or is a minute or more off: one
+  set by NTP or GPS is left as it is. No radio is set while the computer
+  meshctl runs on reads a date before 19 December 2026.
+- The API tells the radio's clock in its status and as an event, and the
+  `sync_clock` action sets it.
+- The fake radios start with their clock off (`--clock -2h`, `+3d`), or
+  with none of their own (`--clock unset`), and change it as they run; the
+  Meshtastic one takes a client's time as the firmware does, and the
+  MeshCore one, as it reboots, starts from its newest contact, as its
+  firmware does.
+
 ## 0.24.7 (2026-12-17)
 
 - The apps open the links in messages, and any other site's, where the
