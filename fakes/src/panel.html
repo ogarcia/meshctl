@@ -487,12 +487,20 @@
          its line above and to its left, and those on the edges are cut. */
       main > section#state { padding: 0; }
       .tiles, .state-grid { display: flex; flex-wrap: wrap; margin: -1px 0 0 -1px; clip-path: inset(1px 0 0 1px); }
-      .tiles { border-bottom: 1px solid var(--line); }
+      /* Columns all alike, as many as fitTiles says: all in a row, or in
+         two rows alike, or in two columns. */
+      .tiles { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
       .tiles > *, .state-grid > * { border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
-      .tile { flex: 1 1 150px; padding: 12px 20px; display: flex; flex-direction: column; gap: 2px; }
+      .tile { padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow: hidden; }
+      /* As wide as what they say, for fitTiles to measure. */
+      .tile .k, .tile .v, .tile .sub { width: max-content; white-space: nowrap; }
       .tile .k { color: var(--faint); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
       .tile .v { font-size: 26px; font-weight: 700; line-height: 1.2; color: var(--text); }
       .tile .v small { font-size: 13px; font-weight: 400; color: var(--muted); }
+      /* As high as a meter, its margin with it: the tiles even. */
+      .tile .sub { font-size: 11px; line-height: 10px; color: var(--muted); }
+      .tile .sub b { font-weight: 400; color: var(--warn); }
+      .tile.ok .sub b { color: var(--ok); }
       .tile .meter { height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; margin-top: 4px; }
       .tile .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
       .tile.ok .v { color: var(--ok); }
@@ -1488,8 +1496,52 @@
           tiles.push(tile("channel", radio.channel_utilization.toFixed(1), { unit: "%", meter: radio.channel_utilization }));
         }
         if (typeof radio.air_util_tx === "number") tiles.push(tile("air tx", radio.air_util_tx.toFixed(1), { unit: "%", meter: radio.air_util_tx }));
+        if ("time" in radio) tiles.push(clockTile(radio));
         $("tiles").replaceChildren(...tiles);
+        fitTiles();
       }
+
+      // The tiles all alike in width, as wide as the widest needs: all in a
+      // row if they fit; if not, in two rows alike; if not, in two columns.
+      function fitTiles() {
+        const box = $("tiles");
+        const tiles = [...box.children];
+        if (!box.clientWidth || !tiles.length) return;
+        const need = Math.max(
+          ...tiles.map((tile) => {
+            const pad = parseFloat(getComputedStyle(tile).paddingLeft) * 2 + 1;
+            return pad + Math.max(...[...tile.querySelectorAll(":scope > .k, :scope > .v, :scope > .sub")].map((part) => part.scrollWidth));
+          }),
+        );
+        const n = tiles.length;
+        const cols = [n, Math.ceil(n / 2), 2].find((cols) => box.clientWidth / cols >= need) ?? 2;
+        if (box.style.getPropertyValue("--cols") !== String(cols)) box.style.setProperty("--cols", cols);
+      }
+      new ResizeObserver(() => fitTiles()).observe($("tiles"));
+
+      // Its clock: its time by UTC, going on from when it was read; below,
+      // its date and how far off the host's it is.
+      let clockRead = null;
+      function clockTile(radio) {
+        const off = radio.clock_offset;
+        const right = off !== null && Math.abs(off) < 60;
+        const long = (s) => (s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${+(s / 3600).toFixed(1)} h` : `${+(s / 86400).toFixed(1)} d`);
+        const state = radio.time === null ? "not set yet" : off === null ? "from its boot" : right ? "right" : `${long(Math.abs(off))} ${off > 0 ? "ahead" : "behind"}`;
+        const value = el("span", { className: "v" });
+        const date = el("span");
+        const box = el("div", { className: `tile clock${right ? " ok" : ""}` }, el("span", { className: "k", textContent: "clock · utc" }), value, el("span", { className: "sub" }, date, el("b", { textContent: state })));
+        clockRead = radio.time === null ? null : { time: radio.time, at: Date.now(), value, date };
+        if (!clockRead) value.textContent = "—";
+        tickClock();
+        return box;
+      }
+      function tickClock() {
+        if (!clockRead) return;
+        const shown = new Date(clockRead.time * 1000 + (Date.now() - clockRead.at)).toISOString();
+        clockRead.value.textContent = shown.slice(11, 19);
+        clockRead.date.textContent = `${shown.slice(0, 10)} · `;
+      }
+      setInterval(tickClock, 1000);
 
       // Who it is and where, to change by hand: its names, and its place on
       // a map, as its file has them.
@@ -2230,7 +2282,7 @@
             }
           }
           if (past) return;
-          if (/^client|scenario|node changed|radio changed/.test(text)) loadState().catch(() => {});
+          if (/^client|scenario|node changed|radio changed|clock set/.test(text)) loadState().catch(() => {});
           if (!$("chats-tab").hidden && /^chat /.test(text)) loadChats().catch(() => {});
           if (/^(scenario|start)/.test(text)) loadRuns().catch(() => {});
           if (!$("nodes-tab").hidden && /^node |scenario|start|forgotten|contact/.test(text)) loadNodes().catch(() => {});

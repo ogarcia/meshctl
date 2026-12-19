@@ -37,6 +37,12 @@ pub fn set_me(key: [u8; 32]) {
 }
 /// How many contacts and channel slots it says it has room for.
 pub const MAX_CONTACTS: u16 = 350;
+/// Where a board with no clock of its own counts from as it boots, as the
+/// firmware's `VolatileRTCClock`: 15 May 2024, 10:52:31 UTC.
+pub const BOOTS_AT: u32 = 1_715_770_351;
+/// How far off the host's its clock starts, unless told: an hour behind,
+/// for a client to set it forward.
+pub const CLOCK_STARTS: Option<i64> = Some(-3600);
 pub const MAX_CHANNELS: u8 = 40;
 
 /// What the control port has happen to every client.
@@ -254,8 +260,9 @@ pub struct Radio {
     /// The commands it holds before answering, for a test to have later
     /// ones wait behind them.
     pub stalls: Vec<Stall>,
-    /// Its clock, as an offset from the host's: it goes only forward.
-    pub clock_offset: i64,
+    /// Its clock: an hour behind the host's unless told; set by a client
+    /// only forward, as the firmware has it.
+    pub clock: meshctl_fakes::clock::Clock,
     /// How busy it hears the channel besides, in percent, from when, and
     /// the seconds received that way so far.
     pub busy: (u32, u32, u32),
@@ -598,7 +605,7 @@ impl Radio {
             echoes: true,
             key_export: true,
             stalls: Vec::new(),
-            clock_offset: -3600,
+            clock: meshctl_fakes::clock::Clock::new(CLOCK_STARTS, Some(BOOTS_AT)),
             busy: (0, at, 0),
             errors: 0,
             battery_mv: None,
@@ -632,7 +639,7 @@ impl Radio {
 
     /// Its clock, by the seconds.
     pub fn clock(&self) -> u32 {
-        u32::try_from(i64::from(now()) + self.clock_offset).unwrap_or(0)
+        self.clock.now().unwrap_or(0)
     }
 
     /// As it reboots or powers off: what it queued, in memory, lost; its
@@ -663,7 +670,7 @@ impl Radio {
         factory.echoes = self.echoes;
         factory.key_export = self.key_export;
         factory.stalls = std::mem::take(&mut self.stalls);
-        factory.clock_offset = self.clock_offset;
+        factory.clock = self.clock.clone();
         factory.busy = self.busy;
         factory.errors = self.errors;
         factory.battery_mv = self.battery_mv;

@@ -8,6 +8,7 @@
 //! `handleToRadioPacket`).
 
 use crate::radio::{Event, Paces, Radio, me};
+use meshctl_fakes::clock::Clock;
 use meshctl_proto::frame::{self, FrameParser};
 use meshctl_proto::meshtastic::{
     self as pb, AdminMessage, FromRadio, MeshPacket, PortNum, ToRadio, from_radio, mesh_packet,
@@ -26,21 +27,29 @@ use tokio::sync::broadcast;
 /// Sends a client something about what it sent, said as answered.
 async fn send(
     writer: &mut tokio::net::tcp::OwnedWriteHalf,
+    radio: &Mutex<Radio>,
     reply: from_radio::PayloadVariant,
 ) -> std::io::Result<()> {
-    write(writer, reply, meshctl_fakes::Kind::Answered).await
+    write(writer, radio, reply, meshctl_fakes::Kind::Answered).await
 }
 
 /// Sends a client something, said as of its kind, unless a note: then
-/// only sent, as each part of the configuration is.
+/// only sent, as each part of the configuration is. Its times by the
+/// radio's clock.
 async fn write(
     writer: &mut tokio::net::tcp::OwnedWriteHalf,
+    radio: &Mutex<Radio>,
     reply: from_radio::PayloadVariant,
     kind: meshctl_fakes::Kind,
 ) -> std::io::Result<()> {
+    let clock = radio
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clock
+        .clone();
     let message = FromRadio {
         id: 0,
-        payload_variant: Some(reply),
+        payload_variant: Some(by_clock(reply, &clock)),
     };
     let bytes = message.encode_to_vec();
     if kind != meshctl_fakes::Kind::Note {
@@ -61,6 +70,54 @@ async fn write(
     }
     let framed = frame::encode(&bytes).expect("fits");
     writer.write_all(&framed).await
+}
+
+/// What goes to a client by the radio's clock, which the fake stamps by the
+/// host's: when it heard a packet, when it last heard a node, and when its
+/// own position and telemetry were taken. Not knowing the time, as the
+/// firmware: no time it heard a packet, and 0 for the rest.
+fn by_clock(reply: from_radio::PayloadVariant, clock: &Clock) -> from_radio::PayloadVariant {
+    let at = |host: u32| {
+        if host == 0 {
+            0
+        } else {
+            clock.at(host).unwrap_or(0)
+        }
+    };
+    match reply {
+        from_radio::PayloadVariant::Packet(mut packet) => {
+            packet.rx_time = packet
+                .rx_time
+                .and_then(|t| if t == 0 { Some(0) } else { clock.at(t) });
+            if packet.from == me()
+                && let Some(mesh_packet::PayloadVariant::Decoded(data)) =
+                    &mut packet.payload_variant
+            {
+                if data.portnum == PortNum::TelemetryApp as i32
+                    && let Ok(mut telemetry) = pb::Telemetry::decode(data.payload.as_slice())
+                {
+                    telemetry.time = at(telemetry.time);
+                    data.payload = telemetry.encode_to_vec();
+                } else if data.portnum == PortNum::PositionApp as i32
+                    && let Ok(mut position) = pb::Position::decode(data.payload.as_slice())
+                {
+                    position.time = at(position.time);
+                    data.payload = position.encode_to_vec();
+                }
+            }
+            from_radio::PayloadVariant::Packet(packet)
+        }
+        from_radio::PayloadVariant::NodeInfo(mut info) => {
+            info.last_heard = at(info.last_heard);
+            if info.num == me()
+                && let Some(position) = info.position.as_mut()
+            {
+                position.time = at(position.time);
+            }
+            from_radio::PayloadVariant::NodeInfo(info)
+        }
+        other => other,
+    }
 }
 
 /// A message as protobuf's JSON has it, by its full name: its fields by
@@ -334,11 +391,13 @@ pub async fn serve(
             one = said.recv() => {
                 // Its debug logs, as its serial console sends them: here
                 // over TCP too, where a real radio's never does.
+                // Its lock let go first: writing takes it again.
+                let to_clients = crate::syslog::to_clients(&radio.lock().unwrap());
                 if let Ok(one) = one
-                    && crate::syslog::to_clients(&radio.lock().unwrap())
+                    && to_clients
                 {
                     let record = crate::syslog::record(&one);
-                    write(&mut writer, from_radio::PayloadVariant::LogRecord(record), meshctl_fakes::Kind::Note).await?;
+                    write(&mut writer, &radio, from_radio::PayloadVariant::LogRecord(record), meshctl_fakes::Kind::Note).await?;
                 }
                 continue;
             }
@@ -357,17 +416,18 @@ pub async fn serve(
                         } else {
                             meshctl_fakes::Kind::Heard
                         };
-                        write(&mut writer, from_radio::PayloadVariant::Packet(packet), kind).await?;
+                        write(&mut writer, &radio, from_radio::PayloadVariant::Packet(packet), kind).await?;
                     }
                     Ok(Event::Drop) => return Ok(()),
                     Ok(Event::Room(free)) => {
                         meshctl_fakes::tell!(QueueFreed, {"free": free}, "queue has room: {free} free");
-                        write(&mut writer, queue_status(0, free, 0), meshctl_fakes::Kind::Note).await?;
+                        write(&mut writer, &radio, queue_status(0, free, 0), meshctl_fakes::Kind::Note).await?;
                     }
                     Ok(Event::Proxied(message)) => {
                         meshctl_fakes::say!("mqtt: handed to the client, for {}", message.topic);
                         write(
                             &mut writer,
+                            &radio,
                             from_radio::PayloadVariant::MqttClientProxyMessage(message),
                             meshctl_fakes::Kind::Note,
                         )
@@ -425,7 +485,7 @@ pub async fn serve(
                     let configuration = radio.lock().unwrap().configuration(nonce);
                     let parts = configuration.len();
                     for part in configuration {
-                        write(&mut writer, part, meshctl_fakes::Kind::Note).await?;
+                        write(&mut writer, &radio, part, meshctl_fakes::Kind::Note).await?;
                     }
                     meshctl_fakes::say!("configuration sent, {parts} parts, nonce {nonce}");
                     continue;
@@ -457,6 +517,7 @@ pub async fn serve(
                         );
                         send(
                             &mut writer,
+                            &radio,
                             warning(
                                 &packet,
                                 &format!(
@@ -468,6 +529,7 @@ pub async fn serve(
                         .await?;
                         send(
                             &mut writer,
+                            &radio,
                             queue_status(
                                 pb::routing::Error::DutyCycleLimit as i32,
                                 free_now,
@@ -499,6 +561,7 @@ pub async fn serve(
                         );
                         send(
                             &mut writer,
+                            &radio,
                             queue_status(pb::routing::Error::NoChannel as i32, free_now, packet.id),
                         )
                         .await?;
@@ -519,7 +582,7 @@ pub async fn serve(
                             "queue_full",
                             format!("queue full: packet {} dropped", packet.id),
                         );
-                        send(&mut writer, queue_status(QUEUE_FULL, 0, packet.id)).await?;
+                        send(&mut writer, &radio, queue_status(QUEUE_FULL, 0, packet.id)).await?;
                         continue;
                     }
                     match paced {
@@ -542,7 +605,7 @@ pub async fn serve(
                             // Taken, it is done though the client is gone,
                             // as the firmware does what it has: a CLI's
                             // reboot, sent as it closes, among them.
-                            let _ = send(&mut writer, queued(&packet, free)).await;
+                            let _ = send(&mut writer, &radio, queued(&packet, free)).await;
                         }
                         Err(Refused::Again) => {
                             refused(
@@ -562,6 +625,7 @@ pub async fn serve(
                             );
                             send(
                                 &mut writer,
+                                &radio,
                                 warning(
                                     &packet,
                                     "Multi-hop traceroute to broadcast address is not allowed",
@@ -569,7 +633,7 @@ pub async fn serve(
                                 ),
                             )
                             .await?;
-                            send(&mut writer, queued(&packet, free_now)).await?;
+                            send(&mut writer, &radio, queued(&packet, free_now)).await?;
                             continue;
                         }
                         Err(Refused::TooSoon(told)) => {
@@ -580,9 +644,9 @@ pub async fn serve(
                                 format!("port {} sent too soon: refused", data.portnum),
                             );
                             if let Some((message, kind)) = told {
-                                send(&mut writer, warning(&packet, &message, kind)).await?;
+                                send(&mut writer, &radio, warning(&packet, &message, kind)).await?;
                             }
-                            send(&mut writer, queued(&packet, free_now)).await?;
+                            send(&mut writer, &radio, queued(&packet, free_now)).await?;
                             let _ = sender.send(Event::Heard(refusal(
                                 &packet,
                                 pb::routing::Error::RateLimitExceeded,
@@ -706,7 +770,7 @@ pub async fn serve(
                 _ => continue,
             };
             for reply in replies {
-                send(&mut writer, reply).await?;
+                send(&mut writer, &radio, reply).await?;
             }
         }
     }
@@ -783,5 +847,97 @@ mod tests {
         ));
         // To its neighbours alone, it goes.
         assert!(pace.check_firmwares(&packet(2, u32::MAX, 0), trace).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod clock {
+    use super::*;
+    use meshctl_fakes::now;
+
+    fn heard(from: u32, rx_time: Option<u32>, port: PortNum, payload: Vec<u8>) -> MeshPacket {
+        MeshPacket {
+            from,
+            rx_time,
+            payload_variant: Some(mesh_packet::PayloadVariant::Decoded(pb::Data {
+                portnum: port as i32,
+                payload,
+                ..Default::default()
+            })),
+            ..Default::default()
+        }
+    }
+
+    fn packet_of(reply: from_radio::PayloadVariant) -> MeshPacket {
+        match reply {
+            from_radio::PayloadVariant::Packet(packet) => packet,
+            other => panic!("not a packet: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn what_it_heard_is_stamped_by_its_clock_or_not_at_all() {
+        let host = now();
+        let packet = heard(
+            0x1234,
+            Some(host),
+            PortNum::TextMessageApp,
+            b"hola".to_vec(),
+        );
+        let behind = Clock::new(Some(-3600), None);
+        let sent = packet_of(by_clock(
+            from_radio::PayloadVariant::Packet(packet.clone()),
+            &behind,
+        ));
+        assert_eq!(sent.rx_time, Some(host - 3600));
+        let none = Clock::new(None, None);
+        let sent = packet_of(by_clock(from_radio::PayloadVariant::Packet(packet), &none));
+        assert_eq!(sent.rx_time, None);
+    }
+
+    #[test]
+    fn its_own_telemetry_is_by_its_clock_anothers_by_its_own() {
+        let host = now();
+        let payload = pb::Telemetry {
+            time: host,
+            variant: None,
+        }
+        .encode_to_vec();
+        let behind = Clock::new(Some(-60), None);
+        let time = |from| {
+            let packet = heard(from, Some(host), PortNum::TelemetryApp, payload.clone());
+            let sent = packet_of(by_clock(
+                from_radio::PayloadVariant::Packet(packet),
+                &behind,
+            ));
+            let Some(mesh_packet::PayloadVariant::Decoded(data)) = sent.payload_variant else {
+                panic!("decoded");
+            };
+            pb::Telemetry::decode(data.payload.as_slice()).unwrap().time
+        };
+        assert_eq!(time(me()), host - 60);
+        assert_eq!(time(0x1234), host);
+    }
+
+    #[test]
+    fn a_node_last_heard_by_its_clock_never_heard_stays_so() {
+        let host = now();
+        let behind = Clock::new(Some(-60), None);
+        let info = |last_heard| {
+            let sent = by_clock(
+                from_radio::PayloadVariant::NodeInfo(pb::NodeInfo {
+                    num: 0x1234,
+                    last_heard,
+                    ..Default::default()
+                }),
+                &behind,
+            );
+            match sent {
+                from_radio::PayloadVariant::NodeInfo(info) => info.last_heard,
+                other => panic!("not a node: {other:?}"),
+            }
+        };
+        assert_eq!(info(host), host - 60);
+        assert_eq!(info(0), 0);
     }
 }

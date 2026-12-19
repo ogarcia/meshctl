@@ -19,8 +19,8 @@ From a release's archive, `./fake-meshtastic` and `./fake-meshcore`, as
 below without `cargo run … --`; from the source:
 
 ```sh
-cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [--ready-file <file>] [--stable] [port] [api port]
-cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [--ready-file <file>] [--stable] [port] [api port]
+cargo run -p meshctl-fakes --bin fake-meshtastic -- [--config <file>] [--ready-file <file>] [--stable] [--clock <offset>] [port] [api port]
+cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [--ready-file <file>] [--stable] [--clock <offset>] [port] [api port]
 ```
 
 The port is the one clients reach the radio on, on every address: 4403 for
@@ -40,6 +40,15 @@ With `--stable`, or `MESHCTL_FAKE_STABLE=1` in its environment, it is the
 same one every time on the same port, and another on the next: what a test
 that restarts it, or a client that reconnects, counts on, with no file. A
 node's file that says who it is wins over both.
+
+With `--clock`, its clock starts so far off the host's: `--clock -2h`
+behind, `--clock +3d` ahead, in seconds or so long (`s`, `m`, `h`, `d`);
+`--clock unset`, a board with no clock of its own, which knows the time
+only once a client tells it, and forgets it as it reboots. Without it, the
+Meshtastic radio's is right and the MeshCore one's an hour behind. As it
+runs, its `clock` state changes it alike (`radio clock=-2h`, or `PATCH
+/radio`), and `/radio` says its time by it, `time`, and how far off it is
+now, `clock_offset`, both none when it knows no time.
 
 With `--config`, the radio starts set up as its node's file says (see
 [A node's file](#a-nodes-file)). The ports given when it starts win over
@@ -273,6 +282,14 @@ refused with a QueueStatus and a routing error, both `NO_CHANNEL`. Admin
 requests to a node it does not see, or one that does not answer, go
 unanswered: the radio gives up on them after two seconds.
 
+What it hears is stamped by its clock (`rx_time`), as are when it last
+heard each node and when its own position and telemetry were taken. A
+client's time (`set_time_only`) is taken as the firmware's phone time is:
+if it knew none better, or again half an hour after it last took one; never
+one before its build, 1 January 2026. With no clock of its own (`--clock
+unset`) it knows no time until a client tells it, and forgets it as it
+reboots: what it hears then has no `rx_time`, and the rest a 0.
+
 Its duty cycle can be spent, as a radio's over the region's limit for the
 hour: `radio duty_cycle_wait=12` (or `PATCH /radio` with it), the minutes
 until it could send again, and `null` to give it back. Then each packet for
@@ -481,9 +498,12 @@ start says how many it has, all of them, its end the newest change among
 those listed, and a second listing asked for while one goes is refused
 (BAD_STATE). A channel text goes only plain, on a slot under 40, an empty
 one among them, cut to 160 bytes with the radio's name before it. Its clock
-starts an hour behind, as a radio's does after a power cut, and goes only
-forward. Contacts are added, removed and their paths reset;
-channels set and emptied, each with its secret, Public alone at first, as
+starts an hour behind, as a radio's does after a power cut, unless told
+otherwise (`--clock`), and a client sets it only forward, as the firmware
+has it. With no clock of its own (`--clock unset`) it counts from the
+firmware's date as it boots, 15 May 2024, as a board without one does, and
+again from there each time it reboots. Contacts are added, removed and
+their paths reset; channels set and emptied, each with its secret, Public alone at first, as
 the firmware has it;
 its adverts only printed. Its tuning, auto-add, path hash size and default
 flood scope are kept as the firmware keeps them. It has a GPS, off at first:

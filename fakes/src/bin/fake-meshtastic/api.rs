@@ -228,7 +228,7 @@ impl Fake for Api {
             .keys()
             .filter(|num| !radio.removed.contains(num))
             .count();
-        json!({
+        let mut state = json!({
             "node": format!("!{:08x}", me()),
             "name": radio.owner.long_name,
             "short_name": radio.owner.short_name,
@@ -252,7 +252,11 @@ impl Fake for Api {
             "pace_traceroute": radio.metrics.paces.traceroute,
             "channel_relayed": radio.channel_relayed,
             "reboots": radio.reboots,
-        })
+        });
+        if let Some(fields) = state.as_object_mut() {
+            fields.extend(radio.clock.state().map(|(k, v)| (k.to_owned(), v)));
+        }
+        state
     }
 
     fn radio_schema(&self) -> Value {
@@ -288,6 +292,7 @@ impl Fake for Api {
             {"key": "reboots", "label": "It reboots after a change the firmware reboots for", "type": "boolean",
              "default": true, "secret": false, "repeated": false,
              "help": "7 s after its owner, most settings, a module, an edit committed or a reset, as the firmware's admin does; if not, it only says it would"},
+            meshctl_fakes::clock::field(crate::radio::CLOCK_STARTS),
         ]})
     }
 
@@ -309,6 +314,7 @@ impl Fake for Api {
                 "mqtt_uplink",
                 "channel_relayed",
                 "reboots",
+                "clock",
             ]
             .contains(&k.as_str())
         }) {
@@ -401,12 +407,19 @@ impl Fake for Api {
             Some(Value::Bool(reboots)) => Some(*reboots),
             Some(_) => return Err("reboots: true or false".into()),
         };
+        let clock = given
+            .get("clock")
+            .map(meshctl_fakes::clock::offset)
+            .transpose()?;
         let mut radio = self.radio();
         if let Some(relayed) = relayed {
             radio.channel_relayed = relayed;
         }
         if let Some(reboots) = reboots {
             radio.reboots = reboots;
+        }
+        if let Some(clock) = clock {
+            radio.clock.set(clock);
         }
         if let Some(uplink) = uplink
             && radio.set_uplink(uplink)

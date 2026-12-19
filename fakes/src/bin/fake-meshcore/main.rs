@@ -7,7 +7,7 @@
 //! hears to be pulled, and acknowledges direct messages sent to it. It
 //! transmits nothing, anywhere.
 //!
-//!     cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [--stable] [port] [api port]
+//!     cargo run -p meshctl-fakes --bin fake-meshcore -- [--config <file>] [--stable] [--clock <offset>] [port] [api port]
 //!
 //! What it does, its contacts, its node's file and its API are in the
 //! crate's README; the API's reference, at `/docs` on its port.
@@ -72,6 +72,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut radio = Radio::new();
     radio.at_random = at_random;
     file.apply(&mut radio)?;
+    if let Some(clock) = started.clock {
+        radio.clock.set(clock);
+    }
     if at_random.name {
         let taken: std::collections::HashSet<String> =
             radio.contacts.iter().map(|c| c.name.clone()).collect();

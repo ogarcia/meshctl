@@ -188,7 +188,7 @@ impl Fake for Api {
     fn radio(&self) -> Value {
         let mut radio = self.radio();
         let busy = radio.busy.0;
-        json!({
+        let mut state = json!({
             "name": radio.name,
             "key": hex(&crate::radio::me()),
             "battery_mv": radio.battery_mv,
@@ -207,7 +207,11 @@ impl Fake for Api {
                 "ms": stall.ms,
                 "times": stall.times,
             })).collect::<Vec<_>>(),
-        })
+        });
+        if let Some(fields) = state.as_object_mut() {
+            fields.extend(radio.clock.state().map(|(k, v)| (k.to_owned(), v)));
+        }
+        state
     }
 
     fn chats(&self) -> Vec<Value> {
@@ -271,6 +275,7 @@ impl Fake for Api {
             {"key": "stall", "label": "Commands held before they are answered", "type": "json",
              "default": [], "secret": false, "repeated": false,
              "help": "each {code: CMD_… or its number, raw_prefix: hex, ms, times}, or in short, a comma between, CMD_GET_CONTACT_BY_KEY/1e41:17000*1: those of the code, or starting so, held so long, so many times (none, always), nothing else done meanwhile; [] or null, none"},
+            meshctl_fakes::clock::field(crate::radio::CLOCK_STARTS),
         ]})
     }
 
@@ -287,6 +292,7 @@ impl Fake for Api {
                 "wifi",
                 "key_export",
                 "stall",
+                "clock",
             ]
             .contains(&k.as_str())
         }) {
@@ -349,6 +355,10 @@ impl Fake for Api {
                 .collect::<Result<Vec<_>, _>>()?,
             ),
         };
+        let clock = given
+            .get("clock")
+            .map(meshctl_fakes::clock::offset)
+            .transpose()?;
         let mut radio = self.radio();
         if let Some(stalls) = stalls {
             radio.stalls = stalls;
@@ -368,6 +378,9 @@ impl Fake for Api {
         }
         if let Some(key_export) = key_export {
             radio.key_export = key_export;
+        }
+        if let Some(clock) = clock {
+            radio.clock.set(clock);
         }
         // What it has kept stays, as long as it is built with it.
         match wifi {

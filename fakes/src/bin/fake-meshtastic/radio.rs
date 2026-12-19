@@ -26,6 +26,17 @@ pub const REBOOT_DOWN: std::time::Duration = std::time::Duration::from_secs(8);
 /// (`DEFAULT_REBOOT_SECONDS`, configuration.h).
 pub const REBOOT_SECONDS: i32 = 7;
 
+/// How far off the host's its clock starts, unless told: not at all.
+pub const CLOCK_STARTS: Option<i64> = Some(0);
+
+/// The firmware's build, as its clock takes no time before it
+/// (`BUILD_EPOCH`): 1 January 2026.
+const BUILD_EPOCH: u32 = 1_767_225_600;
+
+/// How long the firmware takes a phone's time again after it last did,
+/// to correct its clock's drift: half an hour.
+const PHONE_TIME_AGAIN: u32 = 30 * 60;
+
 /// Its own node number, as it started; before it is set, as in a test, the
 /// one the fake radios always had.
 pub fn me() -> u32 {
@@ -150,6 +161,9 @@ pub struct Radio {
     /// Whether a reboot was asked since it started, a change saved: for
     /// tests.
     pub reboot_asked: bool,
+    /// Its clock: right unless told otherwise; set by a client as the
+    /// firmware takes a phone's time.
+    pub clock: meshctl_fakes::clock::Clock,
 }
 
 /// How the radio goes, as its device telemetry tells it: its battery and
@@ -404,6 +418,7 @@ impl Radio {
             reboots: true,
             editing: false,
             reboot_asked: false,
+            clock: meshctl_fakes::clock::Clock::new(CLOCK_STARTS, None),
         }
     }
 
@@ -1156,6 +1171,27 @@ impl Radio {
                 }
                 None
             }
+            // A phone's time, as the firmware's perhapsSetRTC takes it, of
+            // NTP's quality: if it knew none better, or again half an hour
+            // after it last took one; never one before its build.
+            A::SetTimeOnly(secs) => {
+                let again = self
+                    .clock
+                    .told_at()
+                    .is_none_or(|at| now().saturating_sub(at) >= PHONE_TIME_AGAIN);
+                if secs < BUILD_EPOCH {
+                    meshctl_fakes::say!("time {secs} ignored: before its build");
+                } else if again {
+                    self.clock.tell(secs);
+                    meshctl_fakes::say!(
+                        "clock set, {} s off now",
+                        i64::from(secs) - i64::from(now())
+                    );
+                } else {
+                    meshctl_fakes::say!("time {secs} ignored: set less than half an hour ago");
+                }
+                None
+            }
             other => {
                 meshctl_fakes::say!("admin, ignored: {other:?}");
                 None
@@ -1724,5 +1760,45 @@ mod learning {
         let back = from_neighbour(pb::PortNum::TextMessageApp, b"hola".to_vec(), now());
         radio.heard(&back);
         assert_eq!(listed(&radio), vec![NEIGHBOUR]);
+    }
+}
+
+#[cfg(test)]
+mod clock {
+    use super::*;
+
+    fn set_time(radio: &mut Radio, secs: u32) {
+        radio.admin(AdminMessage {
+            payload_variant: Some(admin_message::PayloadVariant::SetTimeOnly(secs)),
+            ..Default::default()
+        });
+    }
+
+    #[test]
+    fn a_phones_time_is_taken_then_not_again_for_half_an_hour() {
+        let mut radio = Radio::new();
+        radio.clock.set(Some(-7200));
+        set_time(&mut radio, now());
+        assert_eq!(radio.clock.offset(), Some(0));
+        // Too soon after: its drift is not corrected yet.
+        set_time(&mut radio, now() + 600);
+        assert_eq!(radio.clock.offset(), Some(0));
+    }
+
+    #[test]
+    fn without_a_clock_it_knows_the_time_once_told() {
+        let mut radio = Radio::new();
+        radio.clock.set(None);
+        assert_eq!(radio.clock.now(), None);
+        set_time(&mut radio, now() - 60);
+        assert_eq!(radio.clock.offset(), Some(-60));
+    }
+
+    #[test]
+    fn a_time_before_its_build_is_not_taken() {
+        let mut radio = Radio::new();
+        radio.clock.set(None);
+        set_time(&mut radio, BUILD_EPOCH - 1);
+        assert!(!radio.clock.known());
     }
 }

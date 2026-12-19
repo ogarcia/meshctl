@@ -723,8 +723,11 @@ pub fn answer(
         // SET_DEVICE_TIME: only forward.
         0x06 => match u32_in(data, 0) {
             Some(secs) if secs >= radio.clock() => {
-                radio.clock_offset = i64::from(secs) - i64::from(now());
-                meshctl_fakes::say!("clock set, {} s off now", radio.clock_offset);
+                radio.clock.tell(secs);
+                meshctl_fakes::say!(
+                    "clock set, {} s off now",
+                    i64::from(secs) - i64::from(now())
+                );
                 ok()
             }
             _ => error(6),

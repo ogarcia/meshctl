@@ -7,6 +7,7 @@
 
 pub mod api;
 pub mod chats;
+pub mod clock;
 pub mod commands;
 pub mod names;
 pub mod scenarios;
@@ -388,10 +389,17 @@ pub fn uptime() -> u32 {
     now().saturating_sub(if began == 0 { now() } else { began })
 }
 
+/// When the radio last came on, in seconds since the epoch; 0 before it
+/// first did.
+pub fn began() -> u32 {
+    BEGAN.load(Ordering::Relaxed)
+}
+
 /// What a radio is started with: `[--config <file>] [--ready-file <file>]
-/// [--stable] [port [api port]]`. The ports, given, win over its file's.
-/// `--stable`, or `MESHCTL_FAKE_STABLE=1`, has it the same radio every time
-/// on the same port, unless its file says who it is.
+/// [--stable] [--clock <offset>] [port [api port]]`. The ports, given, win
+/// over its file's. `--stable`, or `MESHCTL_FAKE_STABLE=1`, has it the same
+/// radio every time on the same port, unless its file says who it is.
+/// `--clock`, its clock so far off the host's, as its `clock` state says.
 #[derive(Debug, Default)]
 pub struct Started {
     /// The node's file, if any.
@@ -407,6 +415,9 @@ pub struct Started {
     /// Whether it is the same radio every time on the same port, not one
     /// at random.
     pub stable: bool,
+    /// How its clock starts, if told: so many seconds off the host's, or
+    /// none of its own.
+    pub clock: Option<Option<i64>>,
 }
 
 impl Started {
@@ -527,6 +538,14 @@ fn started_with(args: impl IntoIterator<Item = String>) -> Result<Started, Box<d
             started.ready_file = Some(file.into());
         } else if arg == "--stable" {
             started.stable = true;
+        } else if arg == "--clock" || arg.starts_with("--clock=") {
+            let given = match arg.strip_prefix("--clock=") {
+                Some(given) => given.to_owned(),
+                None => args
+                    .next()
+                    .ok_or("--clock needs an offset, as -2h, or unset")?,
+            };
+            started.clock = Some(clock::offset(&serde_json::Value::String(given))?);
         } else {
             ports.push(
                 arg.parse::<u16>()
@@ -539,7 +558,7 @@ fn started_with(args: impl IntoIterator<Item = String>) -> Result<Started, Box<d
     started.api = ports.next();
     if ports.next().is_some() {
         return Err(
-            "usage: [--config <file>] [--ready-file <file>] [--stable] [port [api port]]".into(),
+            "usage: [--config <file>] [--ready-file <file>] [--stable] [--clock <offset>] [port [api port]]".into(),
         );
     }
     Ok(started)
@@ -795,5 +814,25 @@ mod tests {
         assert!(started.stable);
         assert_eq!(started.stable_on(4242), Some(4242));
         assert_eq!(started_with(args("4242")).unwrap().stable_on(4242), None);
+    }
+
+    #[test]
+    fn a_radio_is_started_with_its_clock_off() {
+        assert_eq!(started_with(args("4242")).unwrap().clock, None);
+        let started = started_with(args("--clock -2h 4242")).unwrap();
+        assert_eq!(
+            (started.clock, started.port),
+            (Some(Some(-7200)), Some(4242))
+        );
+        assert_eq!(
+            started_with(args("--clock=unset")).unwrap().clock,
+            Some(None)
+        );
+        assert_eq!(
+            started_with(args("--clock=+90")).unwrap().clock,
+            Some(Some(90))
+        );
+        assert!(started_with(args("--clock")).is_err());
+        assert!(started_with(args("--clock soon")).is_err());
     }
 }
