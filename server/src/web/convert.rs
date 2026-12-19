@@ -39,6 +39,13 @@ pub fn mqtt_proxy(proxy: &mesh::MqttProxy) -> api::MqttProxy {
     }
 }
 
+pub fn clock(clock: mesh::RadioClock) -> api::RadioClock {
+    api::RadioClock {
+        offset: clock.offset,
+        at: i64::from(clock.at),
+    }
+}
+
 pub fn local(local: &mesh::LocalNode) -> api::LocalNode {
     api::LocalNode {
         num: local.num,
@@ -131,6 +138,10 @@ pub fn change(change: Change) -> Option<api::events::ServerMessage> {
         Change::Mesh(radio, mesh::Event::MqttProxy(proxy)) => ServerMessage::MqttProxy {
             radio,
             proxy: proxy.as_ref().map(mqtt_proxy),
+        },
+        Change::Mesh(radio, mesh::Event::Clock(known)) => ServerMessage::Clock {
+            radio,
+            clock: known.map(clock),
         },
         Change::Waypoint(radio, waypoint) => ServerMessage::Waypoint { radio, waypoint },
         Change::WaypointGone(radio, id) => ServerMessage::WaypointGone { radio, id },

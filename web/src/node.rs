@@ -768,6 +768,35 @@ fn Tiles(num: u32) -> impl IntoView {
             .with(|s| s.as_ref()?.local.as_ref().map(|l| l.num))
             == Some(num)
     };
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    // In one row if they fit; if not, and they pair evenly, two by two,
+    // as on a phone, rather than a row and a few left under it. Looked at
+    // again as their row changes size, and as it is drawn anew.
+    let row = NodeRef::<leptos::html::Div>::new();
+    type Watch = (web_sys::ResizeObserver, Closure<dyn FnMut()>);
+    let watch = StoredValue::new_local(None::<Watch>);
+    Effect::new(move |_| {
+        let Some(element) = row.get() else { return };
+        watch.update_value(|w| {
+            if let Some((observer, _)) = w.take() {
+                observer.disconnect();
+            }
+        });
+        let looked = element.clone();
+        let call = Closure::<dyn FnMut()>::new(move || pair_figures(&looked));
+        if let Ok(observer) = web_sys::ResizeObserver::new(call.as_ref().unchecked_ref()) {
+            observer.observe(&element);
+            watch.set_value(Some((observer, call)));
+        }
+    });
+    on_cleanup(move || {
+        watch.update_value(|w| {
+            if let Some((observer, _)) = w.take() {
+                observer.disconnect();
+            }
+        });
+    });
     move || {
         let node = node()?;
         let local = local();
@@ -840,7 +869,154 @@ fn Tiles(num: u32) -> impl IntoView {
                 })
             })
             .flatten();
-        Some(view! { <div class="node-figures">{heard} {reach} {online} {power} {busy}</div> })
+        let clock = local.then(|| view! { <ClockTile /> });
+        Some(
+            view! { <div class="node-figures" node_ref=row>{heard} {reach} {online} {power} {busy} {clock}</div> },
+        )
+    }
+}
+
+/// Puts a node's figures two by two when they do not fit in one row and
+/// pair evenly: laid out in one row first, to see whether the last falls
+/// under the first. All before the screen is drawn again.
+fn pair_figures(row: &web_sys::HtmlDivElement) {
+    let _ = row.remove_attribute("data-paired");
+    let count = row.child_element_count();
+    if count < 4 || !count.is_multiple_of(2) {
+        return;
+    }
+    let (Some(first), Some(last)) = (row.first_element_child(), row.last_element_child()) else {
+        return;
+    };
+    if last.get_bounding_client_rect().top() > first.get_bounding_client_rect().top() + 1.0 {
+        let _ = row.set_attribute("data-paired", "");
+    }
+}
+
+/// The browser's time zone, as it names it; none if it tells none, or it
+/// is UTC itself.
+fn browser_zone() -> Option<String> {
+    let format = js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new());
+    let zone = js_sys::Reflect::get(&format.resolved_options(), &"timeZone".into()).ok()?;
+    zone.as_string()
+        .filter(|zone| !zone.is_empty() && !matches!(zone.as_str(), "UTC" | "Etc/UTC" | "Etc/GMT"))
+}
+
+/// How far off the host's a radio's clock may be and still be on time, in
+/// seconds: as far as meshctl leaves it be.
+const CLOCK_SLACK: i64 = 60;
+
+/// How far off a clock is, to the minute: no minutes said when there are
+/// none, as with a clock an hour or a day off; past a day, to the hour.
+fn clock_off(seconds: u64) -> String {
+    let minutes = (seconds + 30) / 60;
+    let (days, hours, minutes) = (minutes / 1_440, minutes % 1_440 / 60, minutes % 60);
+    match (days, hours, minutes) {
+        (0, 0, m) => format!("{m} min"),
+        (0, h, 0) => format!("{h} h"),
+        (0, h, m) => format!("{h} h {m} min"),
+        (d, 0, _) => format!("{d} d"),
+        (d, h, _) => format!("{d} d {h} h"),
+    }
+}
+
+/// The radio's own clock, as one of its figures: its time by UTC, to the
+/// minute; below, how far off meshctl's it is, which a click sets right
+/// when it can be.
+#[component]
+fn ClockTile() -> impl IntoView {
+    let i18n = use_i18n();
+    let live = expect_context::<Live>();
+    let meshcore = move || live.selected_kind() == Some(RadioKind::Meshcore);
+    let clock = Memo::new(move |_| live.status.with(|s| s.as_ref().and_then(|s| s.clock)));
+    // The minute, so that it changes no more often than shown.
+    let minute = Memo::new(move |_| live.now.get() / 60);
+    let setting = RwSignal::new(false);
+    let failed = RwSignal::new(false);
+    let set = move |_| {
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        setting.set(true);
+        failed.set(false);
+        spawn_local(async move {
+            let done = daemon::act(radio, None, meshctl_api::NodeAction::SyncClock).await;
+            let _ = failed.try_set(done.is_err());
+            let _ = setting.try_set(false);
+        });
+    };
+    move || {
+        let clock = clock.get()?;
+        let offset = clock.offset;
+        // By the browser's time zone, or by UTC if it tells none.
+        let utc = browser_zone().is_none();
+        let language = crate::language::info(i18n.get_locale()).bcp47;
+        let shown = offset.map(|offset| {
+            let at = i64::from(minute.get()) * 60 + offset;
+            let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(at as f64 * 1000.0));
+            let options = js_sys::Object::new();
+            let _ = js_sys::Reflect::set(&options, &"dateStyle".into(), &"short".into());
+            if utc {
+                let _ = js_sys::Reflect::set(&options, &"timeZone".into(), &"UTC".into());
+            }
+            let day = String::from(date.to_locale_date_string(language, &options));
+            let time = if utc {
+                format!("{:02}:{:02}", date.get_utc_hours(), date.get_utc_minutes())
+            } else {
+                format!("{:02}:{:02}", date.get_hours(), date.get_minutes())
+            };
+            (time, day)
+        });
+        let (shown, day) = match shown {
+            Some((time, day)) => (Some(time), Some(day)),
+            None => (None, None),
+        };
+        let off = offset.is_none_or(|offset| offset.abs() > CLOCK_SLACK);
+        // A MeshCore radio's is set only forward.
+        let stuck = meshcore() && offset.is_some_and(|offset| offset > CLOCK_SLACK);
+        // Said only when it is off: on time, its date alone.
+        let words =
+            match offset {
+                None => t_string!(i18n, own_clock_unset).to_owned(),
+                Some(offset) if offset < 0 => t_string!(i18n, own_clock_behind)
+                    .replace("{d}", &clock_off(offset.unsigned_abs())),
+                Some(offset) => t_string!(i18n, own_clock_ahead)
+                    .replace("{d}", &clock_off(offset.unsigned_abs())),
+            };
+        let state = if setting.get() {
+            Some(view! { <span class="clock-off">{t!(i18n, own_clock_setting)}</span> }.into_any())
+        } else if stuck {
+            Some(
+                view! {
+                    <span class="clock-off" title=t_string!(i18n, own_clock_stuck)>{words}</span>
+                }
+                .into_any(),
+            )
+        } else if off {
+            let title = if failed.get() {
+                t_string!(i18n, own_clock_failed)
+            } else {
+                t_string!(i18n, own_clock_set)
+            };
+            Some(
+                view! {
+                    <button type="button" class="link clock-off" title=title on:click=set>
+                        {words}
+                    </button>
+                }
+                .into_any(),
+            )
+        } else {
+            None
+        };
+        let between = (day.is_some() && state.is_some()).then_some(" · ");
+        Some(view! {
+            <div class="figure clock">
+                <span class="label">{t!(i18n, own_clock)} {utc.then_some(" · UTC")}</span>
+                <span class="value">{shown.unwrap_or_else(|| "—".to_owned())}</span>
+                <span class="sub">{day} {between} {state}</span>
+            </div>
+        })
     }
 }
 

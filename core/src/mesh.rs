@@ -276,12 +276,33 @@ pub enum Event {
     /// How meshctl links a Meshtastic radio to its MQTT broker, on its
     /// behalf, changed: none when it does not.
     MqttProxy(Option<MqttProxy>),
+    /// What meshctl knows of the radio's clock changed: none once it is
+    /// not connected.
+    Clock(Option<RadioClock>),
     /// A MeshCore direct message that went along a path, by the id it was
     /// handed over with, tried again flooded: in the region the radio
     /// floods in.
     Flooded {
         packet_id: u32,
     },
+}
+
+/// How long after a Meshtastic radio is in sync its packets start to show
+/// its clock, in seconds: what it kept for its client meanwhile comes dated
+/// long ago.
+pub const CLOCK_SETTLES: u32 = 30;
+/// By how many seconds what is known of a clock has to change to be told
+/// again: what a packet shows is off by its time on the way.
+const CLOCK_TOLD: i64 = 5;
+
+/// The radio's own clock, against the host's, as meshctl last knew it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RadioClock {
+    /// How many seconds it is ahead of the host's, behind if negative; none
+    /// when it knows no time at all.
+    pub offset: Option<i64>,
+    /// When it was known so, in seconds since the epoch.
+    pub at: u32,
 }
 
 /// The link meshctl keeps to a Meshtastic radio's MQTT broker for it, when
@@ -805,6 +826,12 @@ pub struct MeshState {
     /// TLS, as its user asked: a broker of their own, its certificate
     /// signed by itself.
     pub mqtt_unchecked: bool,
+    /// Its clock, as it last said or showed it; none until then, and again
+    /// once the link drops.
+    pub clock: Option<RadioClock>,
+    /// From when a Meshtastic radio's packets show its clock, in seconds
+    /// since the epoch: a while after it is in sync.
+    pub clock_from: u32,
 }
 
 /// The radio's settings, whole and as the protobufs carry them: what changing
@@ -949,6 +976,51 @@ impl MeshState {
         self.link = link;
     }
 
+    /// What a Meshtastic radio's packet, taken at `now`, shows of its
+    /// clock: the time it dated it by as it had it, none if it knows none.
+    /// Nothing until a while after it is in sync.
+    pub(crate) fn clock_shown(&mut self, dated: Option<u32>, now: u32) -> Vec<Event> {
+        if self.link != LinkState::Ready || now < self.clock_from {
+            return Vec::new();
+        }
+        let shown = dated
+            .filter(|t| *t > 0)
+            .map(|t| i64::from(t) - i64::from(now));
+        self.know_clock(shown, now)
+    }
+
+    /// The radio's clock known to be `offset` off the host's at `now`: told
+    /// when it changed by more than what it takes a packet to arrive.
+    pub(crate) fn know_clock(&mut self, offset: Option<i64>, now: u32) -> Vec<Event> {
+        let changed = match self.clock.map(|c| c.offset) {
+            Some(Some(before)) => offset.is_none_or(|offset| (offset - before).abs() >= CLOCK_TOLD),
+            Some(None) => offset.is_some(),
+            None => true,
+        };
+        let clock = RadioClock { offset, at: now };
+        self.clock = Some(clock);
+        if changed {
+            vec![Event::Clock(Some(clock))]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Its clock set to the host's at `now`: what was shown before, gone.
+    pub(crate) fn clock_set(&mut self, now: u32) -> Vec<Event> {
+        self.clock = None;
+        self.know_clock(Some(0), now)
+    }
+
+    /// What a MeshCore radio said of its clock, asked at `now`: nothing if
+    /// it did not answer.
+    pub(crate) fn clock_said(&mut self, offset: Option<i64>, now: u32) -> Vec<Event> {
+        match offset {
+            Some(offset) => self.know_clock(Some(offset), now),
+            None => Vec::new(),
+        }
+    }
+
     /// Whether the radio is saying all it has: on connecting, or read again.
     fn reading(&self) -> bool {
         self.link == LinkState::Syncing || self.rereading
@@ -1089,8 +1161,10 @@ impl MeshState {
                 // tasticsplitter, replays the messages a client missed then.
                 let heard = Event::Packet(Heard::from(&packet, now));
                 let said = said(&packet, now);
+                let clock = self.clock_shown(packet.rx_time, now);
                 let node = self.packet(packet, now);
                 let mut events = vec![heard];
+                events.extend(clock);
                 if !quiet {
                     events.push(Event::Node(node));
                 }
@@ -1415,6 +1489,73 @@ mod tests {
     use super::*;
     use from_radio::PayloadVariant as V;
 
+    fn offset(state: &MeshState) -> Option<i64> {
+        state.clock.and_then(|clock| clock.offset)
+    }
+
+    fn in_sync() -> MeshState {
+        MeshState {
+            link: LinkState::Ready,
+            ..MeshState::default()
+        }
+    }
+
+    #[test]
+    fn packets_show_the_clock_as_it_is_each_time() {
+        let mut state = in_sync();
+        assert_eq!(state.clock_shown(Some(17_000), 20_000).len(), 1);
+        assert_eq!(offset(&state), Some(-3_000));
+        // A few seconds off: kept, but not told.
+        assert!(state.clock_shown(Some(17_302), 20_300).is_empty());
+        assert_eq!(offset(&state), Some(-2_998));
+        // Back too, as on a radio that lost it.
+        assert_eq!(state.clock_shown(Some(13_000), 20_400).len(), 1);
+        assert_eq!(offset(&state), Some(-7_400));
+    }
+
+    #[test]
+    fn a_clock_with_no_time_shows_none_until_one_with_time() {
+        let mut state = in_sync();
+        state.clock_shown(None, 10_000);
+        assert_eq!(state.clock.map(|c| c.offset), Some(None));
+        state.clock_shown(Some(0), 10_010);
+        assert_eq!(state.clock.map(|c| c.offset), Some(None));
+        state.clock_shown(Some(10_020), 10_020);
+        assert_eq!(offset(&state), Some(0));
+        // Set, what was shown before is gone.
+        state.clock_shown(Some(13_630), 10_030);
+        state.clock_set(10_040);
+        assert_eq!(offset(&state), Some(0));
+    }
+
+    #[test]
+    fn a_packet_shows_the_clock_only_a_while_after_it_is_in_sync() {
+        let mut state = MeshState {
+            link: LinkState::Syncing,
+            ..MeshState::default()
+        };
+        let packet = |rx_time| pb::FromRadio {
+            payload_variant: Some(V::Packet(pb::MeshPacket {
+                from: 0x1234,
+                rx_time,
+                ..pb::MeshPacket::default()
+            })),
+            ..pb::FromRadio::default()
+        };
+        state.apply(packet(Some(5_000)), 10_000);
+        assert_eq!(state.clock, None);
+        // What it kept for its client meanwhile comes dated long ago.
+        state.link = LinkState::Ready;
+        state.clock_from = 10_030;
+        state.apply(packet(Some(5_000)), 10_010);
+        assert_eq!(state.clock, None);
+        let events = state.apply(packet(None), 10_030);
+        assert!(events.contains(&Event::Clock(Some(RadioClock {
+            offset: None,
+            at: 10_030
+        }))));
+    }
+
     #[test]
     fn a_part_of_a_nodes_settings_is_asked_for_as_the_firmware_numbers_it() {
         use pb::admin_message::{ConfigType, ModuleConfigType, PayloadVariant as A};
@@ -1484,17 +1625,25 @@ mod tests {
         }
     }
 
+    /// What changed, but what it showed of its clock.
+    fn but_clock(events: Vec<Event>) -> Vec<Event> {
+        events
+            .into_iter()
+            .filter(|event| !matches!(event, Event::Clock(_)))
+            .collect()
+    }
+
     #[test]
     fn a_packet_from_a_stranger_makes_a_node() {
         let mut state = ready();
-        let events = state.apply(
+        let events = but_clock(state.apply(
             from_radio(V::Packet(packet(
                 0x1234_5678,
                 PortNum::TextMessageApp,
                 vec![],
             ))),
             1000,
-        );
+        ));
 
         let node = &state.nodes[&0x1234_5678];
         assert_eq!(node.id(), "!12345678");
@@ -1820,7 +1969,7 @@ mod tests {
         if let Some(mesh_packet::PayloadVariant::Decoded(data)) = &mut sent.payload_variant {
             data.reply_id = 41;
         }
-        let events = state.apply(from_radio(V::Packet(sent)), 100);
+        let events = but_clock(state.apply(from_radio(V::Packet(sent)), 100));
         let Some(Event::Message(message)) = events.last() else {
             panic!("a message, after the node");
         };

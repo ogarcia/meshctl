@@ -1799,6 +1799,16 @@ impl Live {
                     }
                     Ok(())
                 }
+                ServerMessage::Clock { radio, clock } => {
+                    if self.is_selected(radio) {
+                        self.status.update(|status| {
+                            if let Some(status) = status {
+                                status.clock = clock;
+                            }
+                        });
+                    }
+                    Ok(())
+                }
                 ServerMessage::Synced { radio } if self.is_selected(radio) => {
                     self.synced.update(|n| *n += 1);
                     self.refresh_selected().await

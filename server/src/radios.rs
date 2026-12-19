@@ -1963,7 +1963,7 @@ impl Radios {
 
     /// A radio's link and what it said of itself, if there is such a radio.
     pub fn status(&self, id: RadioId) -> Option<Status> {
-        let (local, since, mqtt_proxy) = self.mesh(id)?.read(|state| {
+        let (local, since, mqtt_proxy, clock) = self.mesh(id)?.read(|state| {
             (
                 state.local.as_ref().map(crate::web::convert::local),
                 state.link_since,
@@ -1971,6 +1971,7 @@ impl Radios {
                     .mqtt_proxy
                     .as_ref()
                     .map(crate::web::convert::mqtt_proxy),
+                state.clock.map(crate::web::convert::clock),
             )
         });
         Some(Status {
@@ -1978,6 +1979,7 @@ impl Radios {
             since: since.map(i64::from),
             local,
             mqtt_proxy,
+            clock,
         })
     }
 
@@ -5089,6 +5091,19 @@ impl Radios {
         // A MeshCore node by its console, as its admin.
         if let (Some(Protocol::Meshcore), Whose::Node(node)) = (self.protocol(id), whose) {
             return self.meshcore_node_act(id, node, action).await;
+        }
+        // The radio's own clock, to the host's.
+        if let (A::SyncClock, Whose::Radio) = (action, whose) {
+            let mesh = self.mesh(id).ok_or(SettingsFailure::NoSuchRadio)?;
+            if self.link(id) != LinkState::Ready {
+                return Err(SettingsFailure::NotConnected);
+            }
+            mesh.set_clock().await.map_err(|error| match error {
+                AdminError::Refused(reason) => SettingsFailure::Refused(reason),
+                error => admin_failure(error),
+            })?;
+            tracing::info!(radio = id, "radio's clock set");
+            return Ok(());
         }
         let action = match action {
             A::Reboot => N::Reboot,

@@ -32,8 +32,8 @@ use crate::mesh::{
     Position, TextMessage, User,
 };
 use crate::radio::{
-    AdminError, Mesh, OutgoingText, RECONNECT_MAX, RECONNECT_MIN, REREAD_INTERVAL, STABLE_SESSION,
-    SendError, Sent, now,
+    AdminError, CLOCK_SLACK, HOST_CLOCK_SINCE, Mesh, OutgoingText, RECONNECT_MAX, RECONNECT_MIN,
+    REREAD_INTERVAL, STABLE_SESSION, SendError, Sent, now,
 };
 use protocol::{
     Access, ChannelMessage, Contact, ContactMessage, DeviceInfo, LoggedIn, Response, SelfInfo,
@@ -85,10 +85,6 @@ pub fn text_bytes(channel_sender: Option<&str>) -> usize {
         None => MAX_TEXT_BYTES,
     }
 }
-
-/// How far behind its clock may be before it is set: a little drift is
-/// not worth writing to the radio for.
-const CLOCK_SLACK: u32 = 60;
 
 /// A radio's own settings, as it says them, and as they are changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -530,21 +526,26 @@ impl Client {
     }
 
     /// Sets the radio's clock if it is behind, as it keeps no time of its
-    /// own across a power cut and dates what it sends by it. It cannot be
-    /// set back: a clock ahead is only said.
-    pub async fn keep_time(&self) {
+    /// own across a power cut and dates what it sends by it; not by a host's
+    /// that reads wrong for sure. It cannot be set back: a clock ahead is
+    /// only said. How many seconds it is ahead of the host's then, behind
+    /// if negative; none if it did not say.
+    pub async fn keep_time(&self) -> Option<i64> {
         let Ok(Response::CurrentTime(radio)) = self
             .ask_one(command::get_time(), |r| {
                 matches!(r, Response::CurrentTime(_))
             })
             .await
         else {
-            return;
+            return None;
         };
         let host = now();
-        if radio.saturating_add(CLOCK_SLACK) < host {
+        if radio.saturating_add(CLOCK_SLACK) < host && host >= HOST_CLOCK_SINCE {
             match self.done(command::set_time(host)).await {
-                Ok(()) => tracing::info!(behind = host - radio, "set the radio's clock"),
+                Ok(()) => {
+                    tracing::info!(behind = host - radio, "set the radio's clock");
+                    return Some(0);
+                }
                 Err(error) => tracing::warn!(?error, "cannot set the radio's clock"),
             }
         } else if radio > host.saturating_add(CLOCK_SLACK) {
@@ -553,6 +554,7 @@ impl Client {
                 "the radio's clock is ahead, and cannot be set back"
             );
         }
+        Some(i64::from(radio) - i64::from(host))
     }
 
     /// The seconds it has spent sending and receiving since it started, as
@@ -2551,6 +2553,22 @@ impl Mesh {
         Ok(())
     }
 
+    /// Sets its clock to the host's, if it is behind: refused if it is
+    /// ahead, as it cannot be set back.
+    pub(crate) async fn meshcore_set_clock(&self) -> Result<(), AdminError> {
+        let session = self.meshcore_session()?;
+        let offset = session
+            .client
+            .keep_time()
+            .await
+            .ok_or(AdminError::NoAnswer)?;
+        self.update(|state| state.clock_said(Some(offset), now()));
+        if offset > i64::from(CLOCK_SLACK) {
+            return Err(AdminError::Refused("CLOCK_AHEAD".to_owned()));
+        }
+        Ok(())
+    }
+
     /// Has the radio forget a contact. Here it stays, as not in the radio's
     /// list.
     pub(crate) async fn meshcore_remove_contact(&self, num: u32) -> Result<(), AdminError> {
@@ -3704,7 +3722,8 @@ async fn session(
         Err(why) => return why,
     };
     let device = client.device().await;
-    client.keep_time().await;
+    let clock = client.keep_time().await;
+    mesh.update(|state| state.clock_said(clock, now()));
     let extras = client.extras().await;
     let settings = Settings::from(&me, device.as_ref(), extras);
     let mut local = LocalNode {
@@ -3863,6 +3882,9 @@ async fn session(
             // Every contact again, now and then: those the radio no longer
             // has, as another client removed them, go out of its list here.
             _ = reread.tick() => {
+                // Its clock too, set again if it fell behind.
+                let clock = client.keep_time().await;
+                mesh.update(|state| state.clock_said(clock, now()));
                 match client.contacts(0).await {
                     Ok((all, latest)) => {
                         last_change = latest;

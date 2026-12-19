@@ -957,6 +957,27 @@ pub struct Status {
     /// it keeps none.
     #[serde(default)]
     pub mqtt_proxy: Option<MqttProxy>,
+    /// The radio's own clock, as it last said it (MeshCore) or showed it on
+    /// what it heard (Meshtastic); none until then, and while it is not
+    /// connected.
+    #[serde(default)]
+    pub clock: Option<RadioClock>,
+}
+
+/// A radio's own clock, against the host meshctl runs on. meshctl sets it
+/// when it is off by more than a minute, or knows no time: on connecting
+/// and every hour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RadioClock {
+    /// How many seconds it is ahead of the host's, behind if negative; none
+    /// when it knows no time at all, as a Meshtastic radio with no clock of
+    /// its own until a client or the mesh tells it.
+    #[cfg_attr(feature = "openapi", schema(example = -7200))]
+    pub offset: Option<i64>,
+    /// When it was known so, in seconds since the epoch.
+    #[cfg_attr(feature = "openapi", schema(example = 1_797_700_000))]
+    pub at: i64,
 }
 
 /// The link meshctl keeps to a radio's MQTT broker, for it: what the radio
@@ -3769,7 +3790,10 @@ pub enum NodeAction {
     /// hear it directly.
     AdvertZeroHop,
     /// Of a MeshCore repeater, room or sensor: set its clock to the radio's,
-    /// if behind it; never back.
+    /// if behind it; never back. Of the radio itself: set its clock to
+    /// meshctl's host's; a MeshCore radio's only forward, refused if it is
+    /// ahead (`radio_refused`), and none by a host's that reads before 19
+    /// December 2026.
     SyncClock,
     /// Of a MeshCore repeater: ask the repeaters that hear it to say so,
     /// which its neighbours then show.

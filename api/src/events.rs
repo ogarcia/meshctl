@@ -85,6 +85,12 @@ pub enum ServerMessage {
         radio: RadioId,
         proxy: Option<crate::MqttProxy>,
     },
+    /// What meshctl knows of a radio's own clock changed: none once it is
+    /// not connected.
+    Clock {
+        radio: RadioId,
+        clock: Option<crate::RadioClock>,
+    },
     /// A radio heard a node, or something about one changed.
     Node { radio: RadioId, node: Node },
     /// A radio forgot a node, as asked: out of its node list.

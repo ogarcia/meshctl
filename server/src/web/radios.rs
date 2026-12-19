@@ -498,6 +498,7 @@ async fn status(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Re
         since: None,
         local: None,
         mqtt_proxy: None,
+        clock: None,
     });
     Json(status).into_response()
 }

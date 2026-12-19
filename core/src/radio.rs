@@ -8,7 +8,7 @@
 //! The timings are tasticsplitter's, which learned them from real radios.
 
 use crate::link::{self, Link, Transport};
-use crate::mesh::{Event, LinkState, MeshState, Node};
+use crate::mesh::{CLOCK_SETTLES, Event, LinkState, MeshState, Node};
 use meshctl_proto::meshtastic::{
     AdminMessage, Channel, Config, Data, DeviceMetrics, EnvironmentMetrics, FromRadio, Heartbeat,
     LocalStats, MeshPacket, ModuleConfig, MqttClientProxyMessage, NeighborInfo, PortNum, Position,
@@ -45,6 +45,13 @@ const SYNC_TIMEOUT: Duration = Duration::from_secs(120);
 /// has, as it drops some once its list is full, or another client removes
 /// them, without telling.
 pub(crate) const REREAD_INTERVAL: Duration = Duration::from_secs(3600);
+/// Before this, the host's own clock reads wrong for sure, as a board's with
+/// no clock of its own after a power cut: no radio is set by it. The day it
+/// was written, 19 December 2026.
+pub(crate) const HOST_CLOCK_SINCE: u32 = 1_797_638_400;
+/// How far off the host's a radio's clock may be before it is set: a
+/// little drift is not worth writing to it.
+pub(crate) const CLOCK_SLACK: u32 = 60;
 /// The official clients send one every five minutes; on serial the firmware
 /// drops the API session when it hears nothing for a while.
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(300);
@@ -698,6 +705,27 @@ impl Mesh {
         Ok(())
     }
 
+    /// Sets the radio's clock to the host's: a MeshCore radio's only forward,
+    /// as its firmware has it. Not when the host's own reads wrong for sure.
+    pub async fn set_clock(&self) -> Result<(), AdminError> {
+        if now() < HOST_CLOCK_SINCE {
+            return Err(AdminError::Refused("HOST_CLOCK_WRONG".to_owned()));
+        }
+        if self.is_meshcore() {
+            return self.meshcore_set_clock().await;
+        }
+        let (me, passkey) = self.passkey().await?;
+        self.acknowledged(
+            me,
+            admin_message::PayloadVariant::SetTimeOnly(now()),
+            passkey,
+        )
+        .await?;
+        self.update(|state| state.clock_set(now()));
+        tracing::info!("set the radio's clock");
+        Ok(())
+    }
+
     /// Has a node do something as its admin: the radio itself, or another
     /// node over the mesh, sealed to it with the passkey it gives out. Once
     /// it acknowledges it.
@@ -1264,10 +1292,17 @@ impl Mesh {
                 return Vec::new();
             }
             state.link_to(link);
+            if link == LinkState::Ready {
+                state.clock_from = now() + CLOCK_SETTLES;
+            }
             state.link_since = Some(now());
             let mut events = vec![Event::Link(link)];
             if link == LinkState::Ready {
                 events.push(Event::Synced);
+            }
+            // Its clock is known again on each connection.
+            if link == LinkState::Disconnected && state.clock.take().is_some() {
+                events.push(Event::Clock(None));
             }
             events
         });
@@ -1360,6 +1395,10 @@ impl Mesh {
             tokio::time::interval_at(Instant::now() + HEARTBEAT_INTERVAL, HEARTBEAT_INTERVAL);
         let mut reread =
             tokio::time::interval_at(Instant::now() + REREAD_INTERVAL, REREAD_INTERVAL);
+        // From when what its packets show of its clock is looked at, to set
+        // it if it is off: a while after it is in sync, as what it kept for
+        // its client meanwhile comes dated long ago; and as it is read again.
+        let mut clock_due: Option<u32> = None;
 
         loop {
             tokio::select! {
@@ -1400,13 +1439,19 @@ impl Mesh {
                             } else {
                                 tracing::info!(nodes, "in sync with the radio");
                                 self.set_link(LinkState::Ready);
+                                clock_due = Some(now() + CLOCK_SETTLES);
                             }
                         }
                         // To its broker, through meshctl.
                         Some(from_radio::PayloadVariant::MqttClientProxyMessage(message)) => {
                             let _ = proxy.send(message);
                         }
-                        _ => self.update(|state| state.apply(message, now())),
+                        _ => {
+                            self.update(|state| state.apply(message, now()));
+                            if let Some(due) = clock_due {
+                                clock_due = self.keep_time(due);
+                            }
+                        }
                     }
                 }
                 _ = heartbeat.tick() => {
@@ -1419,6 +1464,7 @@ impl Mesh {
                 _ = reread.tick(),
                     if self.read(|s| s.link == LinkState::Ready && !s.rereading) =>
                 {
+                    clock_due = Some(now());
                     let again = self::nonce();
                     self.nonce.store(again, Ordering::Relaxed);
                     self.mark_sync_start();
@@ -1450,6 +1496,30 @@ impl Mesh {
                 }
             }
         }
+    }
+}
+
+impl Mesh {
+    /// Sets a Meshtastic radio's clock if what a packet showed of it since
+    /// `due` says it is off, or it knows no time: not by a host's that reads
+    /// wrong for sure. When to look again: still `due` until a packet shows
+    /// it, none once looked at.
+    fn keep_time(&self, due: u32) -> Option<u32> {
+        let Some(clock) = self.read(|state| state.clock.filter(|clock| clock.at >= due)) else {
+            return Some(due);
+        };
+        let off = clock
+            .offset
+            .is_none_or(|offset| offset.unsigned_abs() > u64::from(CLOCK_SLACK));
+        if off && now() >= HOST_CLOCK_SINCE {
+            let mesh = self.clone();
+            tokio::spawn(async move {
+                if let Err(error) = mesh.set_clock().await {
+                    tracing::warn!(?error, "cannot set the radio's clock");
+                }
+            });
+        }
+        None
     }
 }
 
@@ -1555,7 +1625,7 @@ mod tests {
                 .unwrap();
             if !matches!(
                 event,
-                Event::Link(LinkState::Connecting | LinkState::Syncing)
+                Event::Link(LinkState::Connecting | LinkState::Syncing) | Event::Clock(_)
             ) {
                 return event;
             }
