@@ -5,6 +5,7 @@
     <string name="zone_downloading">Descargando %1$s</string>
     <string name="zone_progress">%1$d de %2$d teselas</string>
     <string name="messages_channel">Mensaxes</string>
+    <string name="links_channel">Conexión das radios</string>
     <string name="message_new">Mensaxe nova</string>
     <string name="waypoint_shared">Compartiu un waypoint</string>
     <string name="waypoint_entered">Entrou en</string>

@@ -31,16 +31,16 @@ class Messages(private val context: Context) {
     }
     val radio = notification.optInt("radio")
     if (notification.optBoolean("contacts_full")) {
-      aboutRadio(radio, notification.optString("radio_name"), "full", R.string.contacts_full)
+      aboutRadio(radio, notification.optString("radio_name"), "full", R.string.contacts_full, CHANNEL)
       return
     }
     when (notification.optString("link")) {
       "lost" -> {
-        aboutRadio(radio, notification.optString("radio_name"), "link", R.string.link_lost)
+        aboutRadio(radio, notification.optString("radio_name"), "link", R.string.link_lost, LINKS)
         return
       }
       "back" -> {
-        aboutRadio(radio, notification.optString("radio_name"), "link", R.string.link_back)
+        aboutRadio(radio, notification.optString("radio_name"), "link", R.string.link_back, LINKS)
         return
       }
     }
@@ -92,7 +92,7 @@ class Messages(private val context: Context) {
         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
-    channel()
+    channels()
     val built = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(R.drawable.ic_listening)
       .setStyle(style)
@@ -113,9 +113,9 @@ class Messages(private val context: Context) {
    * News of a radio itself, one notification of its own for each `what`,
    * by its name: a MeshCore radio with no room for the nodes it hears,
    * `full`, on which the app opens on the radio's settings; or its `link`
-   * lost or back, on which it opens on the radio.
+   * lost or back, on which it opens on the radio. In Android's `channel`.
    */
-  private fun aboutRadio(radio: Int, radioName: String, what: String, words: Int) {
+  private fun aboutRadio(radio: Int, radioName: String, what: String, words: Int, channel: String) {
     val key = "$radio-$what"
     val chat = JSONObject().put("radio", radio)
       .put("peer", JSONObject().put("kind", "channel").put("channel", 0))
@@ -130,9 +130,9 @@ class Messages(private val context: Context) {
         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
-    channel()
+    channels()
     val said = context.getString(words)
-    val built = NotificationCompat.Builder(context, CHANNEL)
+    val built = NotificationCompat.Builder(context, channel)
       .setSmallIcon(R.drawable.ic_listening)
       .setContentTitle(radioName.ifEmpty { context.getString(R.string.app_name) })
       .setContentText(said)
@@ -160,11 +160,21 @@ class Messages(private val context: Context) {
     NotificationManagerCompat.from(context).cancel(key, ID)
   }
 
-  private fun channel() {
+  /**
+   * Android's channels for them: the messages', and the radios' links
+   * lost and back, on their own, to be silenced without the messages.
+   */
+  private fun channels() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+      val manager = context.getSystemService(NotificationManager::class.java)
+      manager.createNotificationChannel(
         NotificationChannel(
           CHANNEL, context.getString(R.string.messages_channel), NotificationManager.IMPORTANCE_HIGH
+        )
+      )
+      manager.createNotificationChannel(
+        NotificationChannel(
+          LINKS, context.getString(R.string.links_channel), NotificationManager.IMPORTANCE_HIGH
         )
       )
     }
@@ -179,6 +189,7 @@ class Messages(private val context: Context) {
 
   companion object {
     private const val CHANNEL = "messages"
+    private const val LINKS = "links"
     private const val ID = 2
     /** The most messages a conversation's notification shows. */
     private const val KEPT = 6

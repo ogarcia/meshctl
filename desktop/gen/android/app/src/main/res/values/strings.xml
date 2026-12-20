@@ -7,6 +7,7 @@
     <string name="zone_downloading">Downloading %1$s</string>
     <string name="zone_progress">%1$d of %2$d tiles</string>
     <string name="messages_channel">Messages</string>
+    <string name="links_channel">Radio connections</string>
     <string name="message_new">New message</string>
     <string name="waypoint_shared">Shared a waypoint</string>
     <string name="waypoint_entered">Went into</string>
