@@ -3,6 +3,16 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.24.9 (2026-12-20)
+
+- On Android, the notices of a radio's link lost and back go in a channel
+  of their own, Radio connections, so they can be silenced, or turned
+  off, in Android's settings without the messages'. Until then it is as
+  before.
+- Another radio picked, a Meshtastic radio's channel with no name no
+  longer goes by "Channel 0" for a moment: it keeps the preset's name it
+  went by until the new radio's channels come.
+
 ## 0.24.8 (2026-12-19)
 
 - The radio's own page shows its clock among its figures: its time by the
