@@ -881,6 +881,16 @@ impl Live {
         // What there is of the last one goes: nothing of it is shown as the
         // new one's while that is read.
         self.loaded.set(None);
+        // Its channels, conversations and the rest stay until the new one's
+        // come, not to empty the lists for a moment; an unnamed channel
+        // keeps the name it went by, from what goes now.
+        if let Some(name) = untrack(|| crate::chat::unnamed_channel(self)) {
+            self.channels.update(|channels| {
+                for channel in channels.iter_mut().filter(|c| c.name.is_empty()) {
+                    channel.name.clone_from(&name);
+                }
+            });
+        }
         self.status.set(None);
         self.logging_in.set(HashMap::new());
         self.sending.set(HashMap::new());

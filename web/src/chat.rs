@@ -90,7 +90,26 @@ pub fn peer_of(message: &Message) -> Peer {
 /// shared with every client.
 pub use meshctl_api::preset_name;
 
-/// What a conversation is called.
+/// What an unnamed channel of the selected radio, in any slot, goes by: its
+/// modem preset, as a Meshtastic radio names it, or Custom with none; none
+/// while that is not known.
+pub fn unnamed_channel(live: Live) -> Option<String> {
+    if live.selected_kind() != Some(RadioKind::Meshtastic) {
+        return None;
+    }
+    live.status.with(|s| {
+        let local = s.as_ref()?.local.as_ref()?;
+        Some(
+            local
+                .modem_preset
+                .as_deref()
+                .map_or_else(|| "Custom".to_owned(), preset_name),
+        )
+    })
+}
+
+/// What a conversation is called: a channel with no name, as
+/// [`unnamed_channel`] says, or by its slot while that is not known.
 pub fn title(live: Live, peer: Peer) -> String {
     match peer {
         Peer::Channel { channel } => {
@@ -101,28 +120,10 @@ pub fn title(live: Live, peer: Peer) -> String {
                     .map(|c| c.name.clone())
                     .filter(|name| !name.is_empty())
             });
-            // An unnamed one, in any slot, goes by its modem preset, as the
-            // radio names it, or by Custom with none; by its slot while
-            // neither is known.
-            let name = named
-                .or_else(|| {
-                    if live.selected_kind() != Some(RadioKind::Meshtastic) {
-                        return None;
-                    }
-                    live.status.with(|s| {
-                        let local = s.as_ref()?.local.as_ref()?;
-                        Some(
-                            local
-                                .modem_preset
-                                .as_deref()
-                                .map_or_else(|| "Custom".to_owned(), preset_name),
-                        )
-                    })
-                })
-                .unwrap_or_else(|| {
-                    let i18n = use_i18n();
-                    format!("{} {channel}", t_string!(i18n, channel_numbered))
-                });
+            let name = named.or_else(|| unnamed_channel(live)).unwrap_or_else(|| {
+                let i18n = use_i18n();
+                format!("{} {channel}", t_string!(i18n, channel_numbered))
+            });
             format!("# {name}")
         }
         Peer::Node { node } => node_name(live, node),
