@@ -1000,6 +1000,22 @@ mod tests {
     }
 
     #[test]
+    fn the_network_keeps_its_web_origin_as_another_setting_changes() {
+        let mut settings = settings();
+        if let Some(network) = settings.config.network.as_mut() {
+            network.web_allowed_origin = "http://192.168.1.10:8080".into();
+        }
+        let values = BTreeMap::from([("ntp_server".to_owned(), Json::from("pool.ntp.org"))]);
+        let change = change(&settings, "config.network", &values).unwrap();
+        let Some(pb::config::PayloadVariant::Network(network)) = &change.configs[0].payload_variant
+        else {
+            panic!("a network config");
+        };
+        assert_eq!(network.ntp_server, "pool.ntp.org");
+        assert_eq!(network.web_allowed_origin, "http://192.168.1.10:8080");
+    }
+
+    #[test]
     fn a_module_changes_field_by_field_and_keeps_the_rest() {
         let values = BTreeMap::from([
             ("enabled".to_owned(), Json::Bool(false)),

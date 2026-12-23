@@ -192,6 +192,8 @@
   "field.config.network.enabled_protocols": "Protocolos activados",
   "field.config.network.enabled_protocols.about": "Emitir paquetes por UDP na rede local.",
   "field.config.network.ipv6_enabled": "IPv6 activado",
+  "field.config.network.web_allowed_origin": "Outra orixe web",
+  "field.config.network.web_allowed_origin.about": "Outra web, ademais dos clientes web de meshtastic.org, que pode controlar este nodo dende o navegador; por exemplo, http://192.168.1.10:8080",
   "field.config.display.screen_on_secs": "Pantalla acesa durante",
   "field.config.display.screen_on_secs.about": "Canto segue acesa a pantalla despois de premer o botón de usuario ou recibir mensaxes.",
   "field.config.display.auto_screen_carousel_secs": "Intervalo do carrusel",

@@ -176,6 +176,11 @@ impl From<&Waypoint> for pb::Waypoint {
             notify_on_enter: w.notify_on_enter,
             notify_on_exit: w.notify_on_exit,
             notify_favorites_only: w.notify_favorites_only,
+            // Sent to the mesh, as every waypoint meshctl sends is: one kept
+            // on the radio alone, and the precision it shares inside one,
+            // are the firmware's own.
+            local_only: false,
+            inside_position_precision: None,
         }
     }
 }

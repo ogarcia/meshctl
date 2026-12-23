@@ -59,7 +59,9 @@ pub fn portnums(kind: PacketKind) -> Vec<i32> {
         .collect()
 }
 
-/// What a payload says, if it can be read and may be shown.
+/// What a payload says, if it can be read and may be shown. Range Test's
+/// too, deprecated as 2.8 left the module out: nodes before still send it.
+#[allow(deprecated)]
 pub fn read(portnum: i32, payload: &[u8]) -> Option<serde_json::Value> {
     let message = match PortNum::try_from(portnum).ok()? {
         PortNum::TextMessageApp
