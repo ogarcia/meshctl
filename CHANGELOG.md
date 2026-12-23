@@ -3,6 +3,25 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.25.0 (2026-12-23)
+
+- A MeshCore radio's regions can be added by hand, besides those its
+  repeaters say when searched for: to try one, or as a repeater may hear
+  the radio and not be heard by it. The radio's settings add them, and
+  take them away, under the regions nearby; they are offered beside those
+  found, for the radio's default, in a channel's editor and in a chat's
+  region menu, marked with a pencil instead of how many repeaters serve
+  them. One a repeater says shows once, as found. Chosen, the chat says
+  it was set by hand, and the warning that what is sent goes nowhere
+  becomes one that a repeater not heard may repeat it.
+- The API tells them in the regions' `manual` and sets them with `PUT
+  /radios/{radio}/meshcore/regions/manual`. The database keeps them in a
+  table of their own, gone with the radio.
+- Meshtastic's protobufs as of now. A radio's network settings show and
+  keep the one more web origin firmware 2.8.4 lets use its web API:
+  saving that section, or any change to it, sent it empty before, and the
+  radio dropped it.
+
 ## 0.24.9 (2026-12-20)
 
 - On Android, the notices of a radio's link lost and back go in a channel
