@@ -329,12 +329,23 @@ fn ChannelEditor(
             let value = value.clone();
             Signal::derive(move || value.as_deref().is_some_and(|name| found.unserved(name)))
         };
+        let manual = {
+            let value = value.clone();
+            Signal::derive(move || value.as_deref().is_some_and(|name| found.manual_only(name)))
+        };
         let title = move || {
-            served.get().map(|(direct, all)| {
-                t_string!(i18n, regions_served)
-                    .replace("{n}", &all.to_string())
-                    .replace("{d}", &direct.to_string())
-            })
+            served
+                .get()
+                .map(|(direct, all)| {
+                    t_string!(i18n, regions_served)
+                        .replace("{n}", &all.to_string())
+                        .replace("{d}", &direct.to_string())
+                })
+                .or_else(|| {
+                    manual
+                        .get()
+                        .then(|| t_string!(i18n, regions_manual_tag).to_owned())
+                })
         };
         let on = written.clone();
         view! {
@@ -348,6 +359,11 @@ fn ChannelEditor(
             >
                 {text}
                 {move || served.get().map(|(direct, all)| view! { <span class="served">{format!("{direct}/{all}")}</span> })}
+                {move || {
+                    manual
+                        .get()
+                        .then(|| view! { <span class="served manual-mark" inner_html=crate::meshcore_regions::PENCIL></span> })
+                }}
             </button>
         }
     };
@@ -361,6 +377,9 @@ fn ChannelEditor(
                 .then(|| t_string!(i18n, regions_unscoped_unserved).to_owned()),
             name => {
                 let name = name.trim_start_matches('#');
+                if found.unheard(name) {
+                    return Some(t_string!(i18n, regions_manual_unheard).replace("{name}", name));
+                }
                 found
                     .unserved(name)
                     .then(|| t_string!(i18n, regions_unserved).replace("{name}", name))

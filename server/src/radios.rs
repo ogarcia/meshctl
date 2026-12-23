@@ -4405,7 +4405,40 @@ impl Radios {
                 })
                 .collect()
         });
-        Ok(crate::meshcore::gather_regions(left, repeaters))
+        let mut regions = crate::meshcore::gather_regions(left, repeaters);
+        regions.manual = self
+            .store
+            .manual_regions(id)
+            .await
+            .map_err(SettingsFailure::Failed)?;
+        Ok(regions)
+    }
+
+    /// Keeps the regions added by hand to a MeshCore radio as these, each
+    /// by its name as kept, without `#`, once. The regions then.
+    pub async fn set_manual_regions(
+        &self,
+        id: RadioId,
+        wanted: &[String],
+    ) -> Result<meshctl_api::MeshcoreRegions, SettingsFailure> {
+        self.mesh(id).ok_or(SettingsFailure::NoSuchRadio)?;
+        if self.protocol(id) != Some(Protocol::Meshcore) {
+            return Err(SettingsFailure::Unsupported);
+        }
+        let names = crate::meshcore::manual_regions(wanted)
+            .map_err(|why| SettingsFailure::Invalid(why.into()))?;
+        self.store
+            .set_manual_regions(id, &names, now())
+            .await
+            .map_err(SettingsFailure::Failed)?;
+        // Whoever shows the regions reads them again.
+        let _ = self.changes.send(Change::Mesh(id, mesh::Event::Synced));
+        tracing::info!(
+            radio = id,
+            regions = names.len(),
+            "MeshCore regions by hand set"
+        );
+        self.meshcore_regions(id).await
     }
 
     /// Asks a MeshCore radio's repeaters and rooms their regions, those it

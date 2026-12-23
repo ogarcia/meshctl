@@ -1409,6 +1409,21 @@ pub struct MeshcoreRegions {
     pub unscoped_direct: u32,
     /// Each repeater or room that answered, as it last did.
     pub repeaters: Vec<MeshcoreRepeaterRegions>,
+    /// The regions added by hand, without `#`, as they were added: to
+    /// flood in one no repeater heard said, as one may hear the radio and
+    /// not be heard by it. Some may be among those said too.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = json!(["ourense"])))]
+    pub manual: Vec<String>,
+}
+
+/// The regions added by hand to a MeshCore radio, each without `#`: all of
+/// them, those not here taken away.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MeshcoreManualRegions {
+    #[cfg_attr(feature = "openapi", schema(example = json!(["ourense", "lugo"])))]
+    pub regions: Vec<String>,
 }
 
 /// A region, and how many repeaters serve it.

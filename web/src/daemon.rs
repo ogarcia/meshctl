@@ -1125,6 +1125,20 @@ pub async fn search_regions(radio: RadioId) -> Result<meshctl_api::MeshcoreRegio
     response.json().await.map_err(|_| Failure::Unreachable)
 }
 
+/// Keeps the regions added by hand to a MeshCore radio as these.
+pub async fn set_manual_regions(
+    radio: RadioId,
+    regions: Vec<String>,
+) -> Result<meshctl_api::MeshcoreRegions, Failure> {
+    let request = with_token(Request::put(&url(&format!(
+        "/radios/{radio}/meshcore/regions/manual"
+    ))))
+    .json(&meshctl_api::MeshcoreManualRegions { regions })
+    .map_err(|_| Failure::Unreachable)?;
+    let response = answer(request.send().await).await?;
+    response.json().await.map_err(|_| Failure::Unreachable)
+}
+
 /// Has a MeshCore radio forget its path to a node.
 pub async fn reset_path(radio: RadioId, node: u32) -> Result<(), Failure> {
     let request = with_token(Request::post(&url(&format!(

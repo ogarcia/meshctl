@@ -13,10 +13,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meshctl_api::{
     Advert, ChannelOrder, CommandReply, Contact, Discover, Discovery, Error, ErrorCode,
-    MeshcoreAir, MeshcoreChannelChange, MeshcoreChannelScope, MeshcoreChannels, MeshcoreRegions,
-    MeshcoreSettings, MeshcoreStatus, MeshcoreWifi, MeshcoreWifiChange, MeshcoreWifiPassword,
-    NewCommand, NewNodeLogin, NodeLogin, NodeRoute, RadioId, TelemetryAccess, TelemetryWatch,
-    TelemetryWatchChange,
+    MeshcoreAir, MeshcoreChannelChange, MeshcoreChannelScope, MeshcoreChannels,
+    MeshcoreManualRegions, MeshcoreRegions, MeshcoreSettings, MeshcoreStatus, MeshcoreWifi,
+    MeshcoreWifiChange, MeshcoreWifiPassword, NewCommand, NewNodeLogin, NodeLogin, NodeRoute,
+    RadioId, TelemetryAccess, TelemetryWatch, TelemetryWatchChange,
 };
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -40,6 +40,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(discover))
         .routes(routes!(regions))
         .routes(routes!(search_regions))
+        .routes(routes!(manual_regions))
         .routes(routes!(node_login, log_in_node, forget_node_password))
         .routes(routes!(node_command))
         .routes(routes!(telemetry_watch, watch_telemetry, unwatch_telemetry))
@@ -358,6 +359,41 @@ async fn regions(State(state): State<AppState>, Path(radio): Path<RadioId>) -> R
 async fn search_regions(State(state): State<AppState>, Path(radio): Path<RadioId>) -> Response {
     match state.radios.search_regions(radio).await {
         Ok(regions) => (StatusCode::ACCEPTED, Json(regions)).into_response(),
+        Err(failure) => refused(failure),
+    }
+}
+
+/// Set the regions added by hand
+///
+/// The regions added by hand to a MeshCore radio, all of them: offered to
+/// flood in beside those its repeaters said, for one no repeater heard said,
+/// as a repeater may hear the radio and not be heard by it. Each by its name,
+/// a `#` before or not, up to 30 bytes, no `*` nor commas; up to 32. Kept by
+/// meshctl, nothing is written to the radio. Told as `synced`.
+#[utoipa::path(
+    put,
+    path = "/radios/{radio}/meshcore/regions/manual",
+    tag = "settings",
+    params(("radio" = RadioId, Path, description = "The radio's id")),
+    request_body = MeshcoreManualRegions,
+    responses(
+        (status = 200, description = "Kept, and the regions now", body = MeshcoreRegions),
+        (status = 401, description = "The access token is missing or wrong", body = Error),
+        (status = 404, description = "There is no such radio", body = Error),
+        (status = 422, description = "Not a region, or too many: `invalid_settings`; not a MeshCore radio: `unsupported_kind`", body = Error),
+    )
+)]
+async fn manual_regions(
+    State(state): State<AppState>,
+    Path(radio): Path<RadioId>,
+    Json(wanted): Json<MeshcoreManualRegions>,
+) -> Response {
+    match state
+        .radios
+        .set_manual_regions(radio, &wanted.regions)
+        .await
+    {
+        Ok(regions) => Json(regions).into_response(),
         Err(failure) => refused(failure),
     }
 }

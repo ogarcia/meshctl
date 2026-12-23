@@ -2116,6 +2116,14 @@
       .region-unserved { color: var(--mc-warn); }
       .region-chips .choice.on .served { color: inherit; }
       .region-warning { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--mc-warn); }
+      /* A region added by hand: a pencil where the repeaters serving it go. */
+      .manual-mark { display: inline-flex; }
+      .manual-mark svg { width: 13px; height: 13px; }
+      .heading-menu .served .manual-mark { color: var(--mc-muted); }
+      .manual-regions .region-control input { flex: 1 1 auto; min-width: 0; }
+      .manual-region { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; border: 1px solid var(--mc-border); cursor: default; }
+      .manual-region .icon-button { width: 26px; height: 26px; border: 0; background: none; }
+      .manual-region .icon-button svg { width: 14px; height: 14px; }
       /* A repeater's regions: each a chip, not a button. */
       .regions-section .regions { margin-bottom: 8px; }
       .regions-section .regions .choice { display: inline-flex; align-items: center; cursor: default; }

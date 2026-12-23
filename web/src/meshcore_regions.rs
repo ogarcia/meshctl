@@ -17,6 +17,9 @@ use std::time::Duration;
 pub const WORLD: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/world.svg");
 const CHECK: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/check.svg");
 const SEARCH: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/search.svg");
+/// What marks a region added by hand, that no repeater said.
+pub const PENCIL: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/pencil.svg");
+const CLOSE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/x.svg");
 
 /// The region a message floods in by default, its channel's or the radio's,
 /// as said: `#name`, or none.
@@ -47,7 +50,13 @@ async fn defaults_of(radio: meshctl_api::RadioId, peer: Peer) -> Defaults {
     };
     let radio_default = settings.and_then(|s| s.default_scope);
     let mut known: Vec<String> = found
-        .map(|f| f.regions.into_iter().map(|r| r.name).collect())
+        .map(|f| {
+            f.regions
+                .into_iter()
+                .map(|r| r.name)
+                .chain(f.manual)
+                .collect()
+        })
         .unwrap_or_default();
     known.extend(
         channels
@@ -109,27 +118,38 @@ pub fn RegionWords(regions: ChannelRegions) -> impl IntoView {
             (None, None) => t_string!(i18n, regions_subtitle_none).to_owned(),
         })
     };
-    // What is sent floods in a region no repeater heard straight serves:
-    // said beside it, as it goes nowhere.
-    let unserved = move || {
-        let effective = defaults.with(|d| {
+    // The region what is sent floods in: its channel's, the radio's, or
+    // none.
+    let effective = move || {
+        defaults.with(|d| {
             d.channel
                 .clone()
                 .or_else(|| d.radio.clone())
                 .unwrap_or_else(|| "*".to_owned())
-        });
-        found.unserved(&effective)
+        })
     };
+    let unserved = move || found.unserved(&effective());
+    // Added by hand, none said: not known to go nowhere, only said so.
+    let manual = move || found.manual_only(&effective());
     view! {
         {words}
         {move || {
-            unserved().then(|| {
-                view! {
+            if unserved() {
+                Some(view! {
                     <span class="region-unserved" title=move || t_string!(i18n, regions_subtitle_unserved)>
                         " · " {t!(i18n, regions_subtitle_unserved_short)}
                     </span>
-                }
-            })
+                }.into_any())
+            } else if manual() {
+                let name = effective();
+                Some(view! {
+                    <span title=move || t_string!(i18n, regions_manual_unheard).replace("{name}", &name)>
+                        " · " {t!(i18n, regions_subtitle_manual_short)}
+                    </span>
+                }.into_any())
+            } else {
+                None
+            }
         }}
     }
 }
@@ -197,14 +217,24 @@ pub fn ChannelRegion(channel: u32, regions: ChannelRegions) -> impl IntoView {
             let region = region.clone();
             Signal::derive(move || found.served(&region()))
         };
-        let far = Signal::derive(move || found.unserved(&region()));
+        let far = {
+            let region = region.clone();
+            Signal::derive(move || found.unserved(&region()))
+        };
+        let manual = Signal::derive(move || found.manual_only(&region()));
         let served = move || served.get();
         let title = move || {
-            served().map(|(direct, all)| {
-                t_string!(i18n, regions_served)
-                    .replace("{n}", &all.to_string())
-                    .replace("{d}", &direct.to_string())
-            })
+            served()
+                .map(|(direct, all)| {
+                    t_string!(i18n, regions_served)
+                        .replace("{n}", &all.to_string())
+                        .replace("{d}", &direct.to_string())
+                })
+                .or_else(|| {
+                    manual
+                        .get()
+                        .then(|| t_string!(i18n, regions_manual_tag).to_owned())
+                })
         };
         view! {
             <button
@@ -219,6 +249,7 @@ pub fn ChannelRegion(channel: u32, regions: ChannelRegions) -> impl IntoView {
                 <span class="label">{text}</span>
                 <span class="served">
                     {move || served().map(|(direct, all)| format!("{direct}/{all}"))}
+                    {move || manual.get().then(|| view! { <span class="manual-mark" inner_html=PENCIL></span> })}
                 </span>
                 <span class="check" inner_html=move || if on.get() { CHECK } else { "" }></span>
             </button>
@@ -338,18 +369,77 @@ impl FoundRegions {
         self.0.with(|f| f.as_ref().is_some_and(|f| f.searching))
     }
 
-    /// Every region found, the most served first.
+    /// Every region found, the most served first, then those added by hand
+    /// and not found.
     pub fn names(self) -> Vec<String> {
         self.0.with(|f| {
             f.as_ref()
-                .map(|f| f.regions.iter().map(|r| r.name.clone()).collect())
+                .map(|f| {
+                    let mut names: Vec<String> = f.regions.iter().map(|r| r.name.clone()).collect();
+                    let manual: Vec<String> = f
+                        .manual
+                        .iter()
+                        .filter(|m| !names.contains(m))
+                        .cloned()
+                        .collect();
+                    names.extend(manual);
+                    names
+                })
                 .unwrap_or_default()
         })
     }
 
+    /// The regions added by hand, as they were added.
+    pub fn manual(self) -> Vec<String> {
+        self.0
+            .with(|f| f.as_ref().map(|f| f.manual.clone()).unwrap_or_default())
+    }
+
+    /// Whether a region was added by hand and no repeater said it: what
+    /// serves it is not known.
+    pub fn manual_only(self, name: &str) -> bool {
+        self.0.with(|f| {
+            f.as_ref().is_some_and(|f| {
+                f.manual.iter().any(|m| m == name) && !f.regions.iter().any(|r| r.name == name)
+            })
+        })
+    }
+
+    /// Whether what floods in a region added by hand is not known to reach
+    /// any repeater heard straight, as none of those that said their
+    /// regions said it: one not heard may.
+    pub fn unheard(self, name: &str) -> bool {
+        let direct_known = self.0.with(|f| {
+            f.as_ref()
+                .is_some_and(|f| f.repeaters.iter().any(|r| r.hops == Some(0)))
+        });
+        direct_known && self.manual_only(name)
+    }
+
+    /// Keeps the regions added by hand as these, read back as kept.
+    pub fn set_manual(self, regions: Vec<String>, failed: impl Fn() + Send + 'static) {
+        let live = expect_context::<Live>();
+        let Some(radio) = live.selected.get_untracked() else {
+            return;
+        };
+        let Self(found) = self;
+        spawn_local(async move {
+            match daemon::set_manual_regions(radio, regions).await {
+                Ok(now) => {
+                    found.try_set(Some(now));
+                }
+                Err(_) => failed(),
+            }
+        });
+    }
+
     /// How many repeaters serve a region, `*` for none, those heard
-    /// straight and in all; none when nothing was found.
+    /// straight and in all; none when nothing was found, or for one added
+    /// by hand that none said.
     pub fn served(self, name: &str) -> Option<(u32, u32)> {
+        if self.manual_only(name) {
+            return None;
+        }
         self.0.with(|f| {
             let f = f.as_ref().filter(|f| !f.repeaters.is_empty())?;
             Some(if name == "*" {
@@ -385,7 +475,8 @@ impl FoundRegions {
 }
 
 /// The regions found, to pick one from: `scope` is the region it floods in
-/// now, none for none; `pick` chooses another, or none.
+/// now, none for none; `pick` chooses another, or none. Those added by
+/// hand among them, and where they are added and taken away.
 #[component]
 pub fn RegionFinder(
     scope: Signal<Option<String>>,
@@ -397,8 +488,12 @@ pub fn RegionFinder(
     let search = move |_| regions.search();
     let searching = move || regions.searching();
     let button = move || regions.button_words(i18n);
-    // The region chosen, known to reach no repeater heard straight.
+    // The region chosen, known to reach no repeater heard straight; or,
+    // added by hand, not known to.
     let warning = move || match scope.get() {
+        Some(name) if regions.unheard(&name) => {
+            Some(t_string!(i18n, regions_manual_unheard).replace("{name}", &name))
+        }
         Some(name) => regions
             .unserved(&name)
             .then(|| t_string!(i18n, regions_unserved).replace("{name}", &name)),
@@ -406,14 +501,19 @@ pub fn RegionFinder(
             .unserved("*")
             .then(|| t_string!(i18n, regions_unscoped_unserved).to_owned()),
     };
-    let chip = move |name: Option<String>, repeaters: u32, direct: u32| {
+    // A region to pick: with how many repeaters serve it, heard straight
+    // and in all; none for one added by hand that none said.
+    let chip = move |name: Option<String>, served: Option<(u32, u32)>| {
         let label = name.as_ref().map_or_else(
             || t_string!(i18n, regions_unscoped).to_owned(),
             |n| format!("#{n}"),
         );
-        let title = t_string!(i18n, regions_served)
-            .replace("{n}", &repeaters.to_string())
-            .replace("{d}", &direct.to_string());
+        let title = match served {
+            Some((repeaters, direct)) => t_string!(i18n, regions_served)
+                .replace("{n}", &repeaters.to_string())
+                .replace("{d}", &direct.to_string()),
+            None => t_string!(i18n, regions_manual_tag).to_owned(),
+        };
         let chosen = {
             let name = name.clone();
             move || scope.get() == name
@@ -423,29 +523,44 @@ pub fn RegionFinder(
                 type="button"
                 class="choice"
                 class:on=chosen
-                class:far=direct == 0
+                class:far=served.is_some_and(|(_, direct)| direct == 0)
                 title=title
                 on:click=move |_| pick(name.clone())
             >
                 {label}
-                <span class="served">{format!("{direct}/{repeaters}")}</span>
+                {match served {
+                    Some((repeaters, direct)) => {
+                        view! { <span class="served">{format!("{direct}/{repeaters}")}</span> }.into_any()
+                    }
+                    None => view! { <span class="served manual-mark" inner_html=PENCIL></span> }.into_any(),
+                }}
             </button>
         }
     };
     let chips = move || {
         found.with(|f| {
             let f = f.as_ref()?;
-            if f.repeaters.is_empty() {
-                return None;
-            }
             let mut all = Vec::new();
-            if f.unscoped > 0 {
-                all.push(chip(None, f.unscoped, f.unscoped_direct).into_any());
+            if !f.repeaters.is_empty() {
+                if f.unscoped > 0 {
+                    all.push(chip(None, Some((f.unscoped, f.unscoped_direct))).into_any());
+                }
+                for region in &f.regions {
+                    all.push(
+                        chip(
+                            Some(region.name.clone()),
+                            Some((region.repeaters, region.direct)),
+                        )
+                        .into_any(),
+                    );
+                }
             }
-            for region in &f.regions {
-                all.push(
-                    chip(Some(region.name.clone()), region.repeaters, region.direct).into_any(),
-                );
+            for name in f
+                .manual
+                .iter()
+                .filter(|m| !f.regions.iter().any(|r| &&r.name == m))
+            {
+                all.push(chip(Some(name.clone()), None).into_any());
             }
             Some(all)
         })
@@ -470,6 +585,110 @@ pub fn RegionFinder(
             </div>
             <div class="flag-chips region-chips">{chips}</div>
             {move || warning().map(|text| view! { <p class="region-warning">{text}</p> })}
+        </div>
+        <ManualRegions regions />
+    }
+}
+
+/// The regions added by hand: one more, written; each taken away by its ✕.
+#[component]
+fn ManualRegions(regions: FoundRegions) -> impl IntoView {
+    let i18n = use_i18n();
+    let typed = RwSignal::new(String::new());
+    let error = RwSignal::new(false);
+    // The name written as kept: without `#`, as the daemon keeps it.
+    let written = move || {
+        typed.with(|t| {
+            let name = t.trim();
+            name.strip_prefix('#').unwrap_or(name).trim().to_owned()
+        })
+    };
+    let fine = move || {
+        let name = written();
+        !name.is_empty() && name.len() <= 30 && !name.contains(',') && name != "*"
+    };
+    // Written, and not one: said as it is written.
+    let bad = move || typed.with(|t| !t.trim().is_empty()) && !fine();
+    // The daemon would not keep them: too many, as another panel added.
+    let failed = move || {
+        let _ = error.try_set(true);
+    };
+    let add = move || {
+        if !fine() {
+            return;
+        }
+        let name = written();
+        let mut all = regions.manual();
+        if !all.contains(&name) {
+            all.push(name);
+        }
+        error.set(false);
+        typed.set(String::new());
+        regions.set_manual(all, failed);
+    };
+    let remove = move |name: String| {
+        let all: Vec<String> = regions
+            .manual()
+            .into_iter()
+            .filter(|m| *m != name)
+            .collect();
+        error.set(false);
+        regions.set_manual(all, failed);
+    };
+    view! {
+        <div class="pref-row region-finder manual-regions">
+            <div class="pref-what">
+                <span class="pref-title">{t!(i18n, regions_manual)}</span>
+                <span class="dim">{t!(i18n, regions_manual_hint)}</span>
+            </div>
+            <form
+                class="pref-control region-control"
+                on:submit=move |ev| {
+                    ev.prevent_default();
+                    add();
+                }
+            >
+                <input
+                    maxlength="31"
+                    placeholder="#ourense"
+                    prop:value=move || typed.get()
+                    on:input=move |ev| {
+                        typed.set(event_target_value(&ev));
+                        error.set(false);
+                    }
+                />
+                <button type="submit" disabled=move || !fine()>
+                    {t!(i18n, regions_manual_add)}
+                </button>
+            </form>
+            <div class="flag-chips region-chips">
+                {move || {
+                    regions
+                        .manual()
+                        .into_iter()
+                        .map(|name| {
+                            let title = t_string!(i18n, regions_manual_remove).replace("{r}", &name);
+                            let label = format!("#{name}");
+                            view! {
+                                <span class="choice manual-region">
+                                    {label}
+                                    <button
+                                        type="button"
+                                        class="icon-button"
+                                        title=title.clone()
+                                        aria-label=title
+                                        inner_html=CLOSE
+                                        on:click=move |_| remove(name.clone())
+                                    ></button>
+                                </span>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </div>
+            {move || {
+                (error.get() || bad()).then(|| view! { <p class="region-warning">{t!(i18n, regions_manual_bad)}</p> })
+            }}
         </div>
     }
 }

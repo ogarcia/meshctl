@@ -788,6 +788,7 @@ pub fn gather_regions(
         unscoped,
         unscoped_direct,
         repeaters,
+        manual: Vec::new(),
     }
 }
 
@@ -843,6 +844,26 @@ pub fn scope_name(name: &str) -> Option<String> {
     }
     let name = name.strip_prefix('#').unwrap_or(name).trim();
     (!name.is_empty() && name.len() <= 30 && !name.contains(',')).then(|| name.to_owned())
+}
+
+/// As many regions as are kept added by hand, as many as a repeater keeps.
+pub const MANUAL_REGIONS_MOST: usize = 32;
+
+/// The regions added by hand as kept: each by its name without `#`, once,
+/// in the order given. Why not, if one is not a region or there are too
+/// many: `*` is none, not one.
+pub fn manual_regions(wanted: &[String]) -> Result<Vec<String>, &'static str> {
+    let mut names: Vec<String> = Vec::new();
+    for name in wanted {
+        let name = scope_name(name).filter(|n| n != "*").ok_or("region")?;
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    if names.len() > MANUAL_REGIONS_MOST {
+        return Err("regions");
+    }
+    Ok(names)
 }
 
 /// Why a channel cannot be: the very same as another in another slot.
@@ -1087,6 +1108,23 @@ mod link_tests {
                 .collect::<Vec<_>>(),
             [2, 1, 3]
         );
+    }
+
+    #[test]
+    fn regions_by_hand_are_kept_once_without_their_mark() {
+        let wanted = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            manual_regions(&wanted(&["#ourense", " lugo ", "ourense"])),
+            Ok(wanted(&["ourense", "lugo"]))
+        );
+        assert_eq!(manual_regions(&[]), Ok(Vec::new()));
+        assert_eq!(manual_regions(&wanted(&["*"])), Err("region"));
+        assert_eq!(manual_regions(&wanted(&["#"])), Err("region"));
+        assert_eq!(manual_regions(&wanted(&["a,b"])), Err("region"));
+        assert_eq!(manual_regions(&wanted(&[&"x".repeat(31)])), Err("region"));
+        let many: Vec<String> = (0..=MANUAL_REGIONS_MOST).map(|n| format!("r{n}")).collect();
+        assert_eq!(manual_regions(&many), Err("regions"));
+        assert!(manual_regions(&many[1..]).is_ok());
     }
 
     #[test]

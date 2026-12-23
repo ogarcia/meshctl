@@ -2085,6 +2085,54 @@ impl Store {
         Ok(())
     }
 
+    /// The regions added by hand to a MeshCore radio, as they were added.
+    pub async fn manual_regions(&self, radio: RadioId) -> Result<Vec<String>> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT name FROM meshcore_region WHERE radio_id = ? ORDER BY added_at, name",
+        )
+        .bind(radio)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(name,)| name).collect())
+    }
+
+    /// Keeps the regions added by hand to a MeshCore radio as these: those
+    /// there already keep when they were added, the others are added now.
+    pub async fn set_manual_regions(
+        &self,
+        radio: RadioId,
+        names: &[String],
+        at: i64,
+    ) -> Result<()> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let had: Vec<(String,)> =
+            sqlx::query_as("SELECT name FROM meshcore_region WHERE radio_id = ?")
+                .bind(radio)
+                .fetch_all(&mut *tx)
+                .await?;
+        for (name,) in had.iter().filter(|(n,)| !names.contains(n)) {
+            sqlx::query("DELETE FROM meshcore_region WHERE radio_id = ? AND name = ?")
+                .bind(radio)
+                .bind(name)
+                .execute(&mut *tx)
+                .await?;
+        }
+        // In the order given, a second apart, so that they read back in it.
+        for (n, name) in names.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO meshcore_region (radio_id, name, added_at) VALUES (?, ?, ?)
+                ON CONFLICT (radio_id, name) DO NOTHING",
+            )
+            .bind(radio)
+            .bind(name)
+            .bind(at + i64::try_from(n).unwrap_or(0))
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn follow_channels(&self, radio: RadioId, now: &[Slot], at: i64) -> Result<bool> {
         // Taken for writing from the start: it reads, then writes, and a
         // transaction that only then asks to write fails at once if another
@@ -2694,6 +2742,33 @@ mod tests {
             modem_preset: Some("LONG_FAST".into()),
             hop_limit: None,
         }
+    }
+
+    #[tokio::test]
+    async fn regions_by_hand_keep_their_order_and_go_with_the_radio() {
+        let store = Store::in_memory().await;
+        let radio = store.add_radio(&home()).await.unwrap().id;
+        let names = |n: &[&str]| n.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert!(store.manual_regions(radio).await.unwrap().is_empty());
+        store
+            .set_manual_regions(radio, &names(&["ourense", "lugo"]), 100)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.manual_regions(radio).await.unwrap(),
+            names(&["ourense", "lugo"])
+        );
+        // Those kept keep their place; the new go after.
+        store
+            .set_manual_regions(radio, &names(&["aaa", "lugo"]), 200)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.manual_regions(radio).await.unwrap(),
+            names(&["lugo", "aaa"])
+        );
+        assert!(store.remove_radio(radio).await.unwrap());
+        assert!(store.manual_regions(radio).await.unwrap().is_empty());
     }
 
     #[tokio::test]
