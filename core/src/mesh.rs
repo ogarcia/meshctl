@@ -629,7 +629,7 @@ fn snrs(scaled: &[i32]) -> Vec<Option<f32>> {
     scaled
         .iter()
         // Scaled by four, which an i8 range fits in an f32 exactly.
-        .map(|&s| (s != UNKNOWN_SNR).then(|| s as f32 / 4.0))
+        .map(|&s| (s != UNKNOWN_SNR).then_some(s as f32 / 4.0))
         .collect()
 }
 

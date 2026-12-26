@@ -234,7 +234,7 @@ impl Story {
         }
         for step in &self.step {
             for time in [&step.at, &step.every].into_iter().flatten() {
-                duration(time).map_err(&wrong)?;
+                duration(time).map_err(wrong)?;
             }
         }
         for on in &self.on {
@@ -247,7 +247,7 @@ impl Story {
                 return Err(wrong("contains goes with heard".into()));
             }
             if let Some(after) = &on.after {
-                duration(after).map_err(&wrong)?;
+                duration(after).map_err(wrong)?;
             }
         }
         Ok(Scenario {
