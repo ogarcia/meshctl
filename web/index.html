@@ -886,7 +886,8 @@
       .local-foot .own-node.active { background: var(--mc-raised); }
       .local-foot .own-node:disabled { opacity: 1; cursor: default; }
       .local-foot .who { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-      .local-foot .who b { font-size: 13px; }
+      /* One line each, as long names cut short: the whole in its title. */
+      .local-foot .who b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .local-foot .who span { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .local-foot .settings {
         display: flex;

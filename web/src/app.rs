@@ -3347,7 +3347,9 @@ pub(crate) fn LocalFoot() -> impl IntoView {
                     {short}
                 </span>
                 <span class="who">
-                    <b>{move || name().unwrap_or_else(|| t_string!(i18n, nav_my_node).to_owned())}</b>
+                    <b title=name>
+                        {move || name().unwrap_or_else(|| t_string!(i18n, nav_my_node).to_owned())}
+                    </b>
                     <span class="mono dim">{detail}</span>
                 </span>
             </button>
