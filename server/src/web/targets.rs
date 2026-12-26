@@ -28,7 +28,7 @@ fn failed(err: &anyhow::Error) -> Response {
 }
 
 fn refused(error: ErrorCode, status: StatusCode) -> Response {
-    (status, Json(Error { error })).into_response()
+    (status, Json(Error::from(error))).into_response()
 }
 
 /// How it went wrong, said, as a service or the network said it.

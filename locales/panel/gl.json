@@ -73,6 +73,7 @@
   "settings_applied": "Enviado á radio. Vólvense ler dela nuns segundos.",
   "settings_applied_reboot": "Enviado á radio, que se reinicia para aplicalo. meshctl reconéctase só.",
   "settings_invalid": "A radio non admite eses axustes: revisa os valores cambiados.",
+  "settings_invalid_one": "A radio non admite eses axustes: revisa «{setting}».",
   "settings_no_answer": "A radio non respondeu. Non se cambiou nada.",
   "trace_pending": "Agardando resposta",
   "trace_done": "Respondida",

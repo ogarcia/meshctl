@@ -92,9 +92,7 @@ async fn list(
         Ok(Some(packets)) => Json(packets).into_response(),
         Ok(None) => (
             StatusCode::NOT_FOUND,
-            Json(Error {
-                error: ErrorCode::NotFound,
-            }),
+            Json(Error::from(ErrorCode::NotFound)),
         )
             .into_response(),
         Err(err) => {
@@ -132,9 +130,7 @@ async fn routes(
         Ok(Some(routes)) => Json(routes).into_response(),
         Ok(None) => (
             StatusCode::NOT_FOUND,
-            Json(Error {
-                error: ErrorCode::NotFound,
-            }),
+            Json(Error::from(ErrorCode::NotFound)),
         )
             .into_response(),
         Err(err) => {

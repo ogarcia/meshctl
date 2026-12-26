@@ -73,6 +73,7 @@
   "settings_applied": "Sent to the radio. They are read back from it in a few seconds.",
   "settings_applied_reboot": "Sent to the radio, which is rebooting to apply them. meshctl reconnects on its own.",
   "settings_invalid": "The radio does not take those settings: check the values changed.",
+  "settings_invalid_one": "The radio does not take those settings: check “{setting}”.",
   "settings_no_answer": "The radio did not answer. Nothing was changed.",
   "trace_pending": "Waiting for an answer",
   "trace_done": "Answered",

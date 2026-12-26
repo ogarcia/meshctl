@@ -175,59 +175,89 @@ pub struct Console {
 impl Console {
     /// The console's lines that set what differs from `now`, in an order
     /// that does not undo itself: its GPS's period turns the GPS on, so it
-    /// goes only while the GPS is to be on.
-    pub fn commands(&self, now: &Self, gps_on: bool) -> Vec<String> {
+    /// goes only while the GPS is to be on. Each with the setting it sets,
+    /// as the API names it, to say which one the radio would not take.
+    pub fn commands(&self, now: &Self, gps_on: bool) -> Vec<(&'static str, String)> {
         let mut lines = Vec::new();
-        let mut set = |line: Option<String>| lines.extend(line);
+        let mut set = |what: &'static str, line: Option<String>| {
+            lines.extend(line.map(|line| (what, line)));
+        };
         fn differs<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool {
             a.is_some() && a != b
         }
         let on = |b: bool| if b { "on" } else { "off" };
         if differs(&self.tx_delay, &now.tx_delay) {
-            set(self.tx_delay.map(|v| format!("set txdelay {}", decimal(v))));
+            set(
+                "tx_delay",
+                self.tx_delay.map(|v| format!("set txdelay {}", decimal(v))),
+            );
         }
         if differs(&self.direct_tx_delay, &now.direct_tx_delay) {
-            set(self
-                .direct_tx_delay
-                .map(|v| format!("set direct.txdelay {}", decimal(v))));
+            set(
+                "direct_tx_delay",
+                self.direct_tx_delay
+                    .map(|v| format!("set direct.txdelay {}", decimal(v))),
+            );
         }
         if differs(&self.cad, &now.cad) {
-            set(self.cad.map(|v| format!("set cad {}", on(v))));
+            set("cad", self.cad.map(|v| format!("set cad {}", on(v))));
         }
         if differs(&self.interference, &now.interference) {
-            set(self.interference.map(|v| format!("set int.thresh {v}")));
+            set(
+                "interference",
+                self.interference.map(|v| format!("set int.thresh {v}")),
+            );
         }
         if differs(&self.agc_reset, &now.agc_reset) {
-            set(self
-                .agc_reset
-                .map(|v| format!("set agc.reset.interval {v}")));
+            set(
+                "agc_reset",
+                self.agc_reset
+                    .map(|v| format!("set agc.reset.interval {v}")),
+            );
         }
         if differs(&self.rx_gain, &now.rx_gain) {
-            set(self.rx_gain.map(|v| format!("set radio.rxgain {}", on(v))));
+            set(
+                "rx_gain",
+                self.rx_gain.map(|v| format!("set radio.rxgain {}", on(v))),
+            );
         }
         if gps_on && differs(&self.gps_period, &now.gps_period) {
-            set(self.gps_period.map(|v| format!("gps period {v}")));
+            set(
+                "gps_period",
+                self.gps_period.map(|v| format!("gps period {v}")),
+            );
         }
         if differs(&self.gps_first_fix, &now.gps_first_fix) {
-            set(self.gps_first_fix.map(|v| format!("gps firstfix {v}")));
+            set(
+                "gps_first_fix",
+                self.gps_first_fix.map(|v| format!("gps firstfix {v}")),
+            );
         }
         if differs(&self.buzzer, &now.buzzer) {
-            set(self.buzzer.map(|v| format!("set buzzer {}", on(v))));
+            set(
+                "buzzer",
+                self.buzzer.map(|v| format!("set buzzer {}", on(v))),
+            );
         }
         if differs(&self.adc_multiplier, &now.adc_multiplier) {
-            set(self
-                .adc_multiplier
-                .map(|v| format!("set adc.multiplier {}", decimal(v))));
+            set(
+                "adc_multiplier",
+                self.adc_multiplier
+                    .map(|v| format!("set adc.multiplier {}", decimal(v))),
+            );
         }
         if self.ble_name != now.ble_name
             && let Some(name) = &self.ble_name
         {
             // Empty, back to the one made of its name.
-            set(Some(if name.is_empty() {
-                "set ble.name".to_owned()
-            } else {
-                format!("set ble.name {name}")
-            }));
+            set(
+                "bluetooth_name",
+                Some(if name.is_empty() {
+                    "set ble.name".to_owned()
+                } else {
+                    format!("set ble.name {name}")
+                }),
+            );
         }
         lines
     }
@@ -387,6 +417,18 @@ fn error_name(code: u8) -> &'static str {
         5 => "FILE_IO_ERROR",
         6 => "ILLEGAL_ARG",
         _ => "UNKNOWN",
+    }
+}
+
+/// A refusal of one of its settings, named as the API names it: the
+/// radio's reason, its error code or its console's words, is logged.
+fn refused_at(what: &'static str) -> impl FnOnce(AdminError) -> AdminError {
+    move |error| match error {
+        AdminError::Refused(why) => {
+            tracing::info!(setting = what, reason = %why, "the radio refused a setting");
+            AdminError::Refused(what.to_owned())
+        }
+        other => other,
     }
 }
 
@@ -2093,7 +2135,8 @@ impl Mesh {
     /// Changes a MeshCore radio's own settings to `wanted`, each only if it
     /// changes, as the radio applies each at once; then reads them back, so
     /// that what is kept is what it took. A refusal stops there: what was
-    /// changed before it stays changed.
+    /// changed before it stays changed. It names the setting refused, as
+    /// the API does, and leaves the radio's reason to the log.
     pub async fn meshcore_change(&self, wanted: &Settings) -> Result<(), AdminError> {
         let session = self.meshcore_session()?;
         let _changing = session.settings.lock().await;
@@ -2102,15 +2145,22 @@ impl Mesh {
             .read(|state| state.meshcore.clone())
             .ok_or(AdminError::NotConnected)?;
         if wanted.name != current.name {
-            client.done(command::set_name(&wanted.name)).await?;
+            client
+                .done(command::set_name(&wanted.name))
+                .await
+                .map_err(refused_at("name"))?;
         }
         if (wanted.lat, wanted.lon) != (current.lat, current.lon) {
             client
                 .done(command::set_position(wanted.lat, wanted.lon))
-                .await?;
+                .await
+                .map_err(refused_at("position"))?;
         }
         if wanted.tx_power != current.tx_power {
-            client.done(command::set_tx_power(wanted.tx_power)).await?;
+            client
+                .done(command::set_tx_power(wanted.tx_power))
+                .await
+                .map_err(refused_at("tx_power"))?;
         }
         let radio = |s: &Settings| {
             (
@@ -2133,7 +2183,8 @@ impl Mesh {
                     wanted.coding_rate,
                     repeat,
                 ))
-                .await?;
+                .await
+                .map_err(refused_at("radio"))?;
         }
         let other = |s: &Settings| (s.manual_add, s.telemetry, s.location_policy, s.multi_acks);
         if other(wanted) != other(&current) {
@@ -2144,25 +2195,33 @@ impl Mesh {
                     wanted.location_policy,
                     wanted.multi_acks,
                 ))
-                .await?;
+                .await
+                .map_err(refused_at("other_params"))?;
         }
         if let (Some(mode), true) = (
             wanted.path_hash_mode,
             wanted.path_hash_mode != current.path_hash_mode,
         ) {
-            client.done(command::set_path_hash_mode(mode)).await?;
+            client
+                .done(command::set_path_hash_mode(mode))
+                .await
+                .map_err(refused_at("path_hash_bytes"))?;
         }
         if let (Some((rx_delay, airtime_factor)), true) =
             (wanted.tuning, wanted.tuning != current.tuning)
         {
             client
                 .done(command::set_tuning(rx_delay, airtime_factor))
-                .await?;
+                .await
+                .map_err(refused_at("tuning"))?;
         }
         if let (Some((config, max_hops)), true) =
             (wanted.autoadd, wanted.autoadd != current.autoadd)
         {
-            client.done(command::set_autoadd(config, max_hops)).await?;
+            client
+                .done(command::set_autoadd(config, max_hops))
+                .await
+                .map_err(refused_at("auto_add"))?;
         }
         if let (Some(scope), true) = (
             &wanted.default_scope,
@@ -2172,25 +2231,30 @@ impl Mesh {
                 .done(command::set_default_scope(
                     scope.as_ref().map(|(name, key)| (name.as_str(), key)),
                 ))
-                .await?;
+                .await
+                .map_err(refused_at("default_scope"))?;
         }
         if let (Some(pin), true) = (wanted.pin, wanted.pin != current.pin) {
-            client.done(command::set_device_pin(pin)).await?;
+            client
+                .done(command::set_device_pin(pin))
+                .await
+                .map_err(refused_at("bluetooth_pin"))?;
         }
         let gps_on = wanted.gps == Some(true);
-        for line in wanted.console.commands(&current.console, gps_on) {
+        for (what, line) in wanted.console.commands(&current.console, gps_on) {
             let reply = self.meshcore_console(&line).await?;
             // It takes them saying OK, or what it is now; anything else is
             // why not.
             if !(reply.starts_with("OK") || reply.starts_with("> ")) {
-                return Err(AdminError::Refused(reply));
+                return Err(refused_at(what)(AdminError::Refused(reply)));
             }
         }
         // Its GPS last: on, it says where the radio is from then on.
         if let (Some(on), true) = (wanted.gps, wanted.gps != current.gps) {
             client
                 .done(command::set_custom_var("gps", if on { "1" } else { "0" }))
-                .await?;
+                .await
+                .map_err(refused_at("gps"))?;
         }
         self.meshcore_read_back(client).await
     }
@@ -4569,8 +4633,12 @@ mod tests {
             ble_name: Some(String::new()),
             ..now.clone()
         };
+        let lines = wanted.commands(&now, true);
         assert_eq!(
-            wanted.commands(&now, true),
+            lines
+                .iter()
+                .map(|(_, line)| line.as_str())
+                .collect::<Vec<_>>(),
             [
                 "set txdelay 1.25",
                 "set direct.txdelay 0",
@@ -4584,12 +4652,15 @@ mod tests {
                 "set ble.name",
             ]
         );
+        // Each with the setting it sets, as the API names it.
+        assert_eq!(lines[0].0, "tx_delay");
+        assert_eq!(lines[9].0, "bluetooth_name");
         // Its period would turn its GPS on.
         assert!(
             !wanted
                 .commands(&now, false)
                 .iter()
-                .any(|line| line.starts_with("gps period"))
+                .any(|(_, line)| line.starts_with("gps period"))
         );
     }
 

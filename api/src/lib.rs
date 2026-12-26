@@ -192,6 +192,21 @@ pub enum ErrorCode {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Error {
     pub error: ErrorCode,
+    /// With `invalid_settings`, which setting it is, where it can be told:
+    /// as the API names it (`tx_power`, `bluetooth_name`…), whether meshctl
+    /// or the radio would not have it. Left out otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = "tx_power"))]
+    pub setting: Option<String>,
+}
+
+impl From<ErrorCode> for Error {
+    fn from(error: ErrorCode) -> Self {
+        Self {
+            error,
+            setting: None,
+        }
+    }
 }
 
 /// How a radio is identified in the API.
@@ -4263,12 +4278,18 @@ mod tests {
 
     #[test]
     fn errors_travel_as_codes() {
-        let body = Error {
-            error: ErrorCode::NotFound,
-        };
+        let body = Error::from(ErrorCode::NotFound);
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
             r#"{"error":"not_found"}"#
         );
+        // Which setting, only where there is one.
+        let body = Error {
+            error: ErrorCode::InvalidSettings,
+            setting: Some("tx_power".into()),
+        };
+        let said = r#"{"error":"invalid_settings","setting":"tx_power"}"#;
+        assert_eq!(serde_json::to_string(&body).unwrap(), said);
+        assert_eq!(serde_json::from_str::<Error>(said).unwrap(), body);
     }
 }

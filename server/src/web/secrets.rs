@@ -55,9 +55,7 @@ async fn channel_key(
         Ok(Some(secret)) => ([(header::CACHE_CONTROL, "no-store")], Json(secret)).into_response(),
         Ok(None) => (
             StatusCode::NOT_FOUND,
-            Json(Error {
-                error: ErrorCode::NotFound,
-            }),
+            Json(Error::from(ErrorCode::NotFound)),
         )
             .into_response(),
         Err(failure) => refused(failure),
@@ -67,9 +65,7 @@ async fn channel_key(
 pub(super) fn not_found() -> Response {
     (
         StatusCode::NOT_FOUND,
-        Json(Error {
-            error: ErrorCode::NotFound,
-        }),
+        Json(Error::from(ErrorCode::NotFound)),
     )
         .into_response()
 }

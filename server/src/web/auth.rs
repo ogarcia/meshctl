@@ -49,9 +49,7 @@ pub async fn check(State(auth): State<Auth>, request: Request, next: Next) -> Re
     } else {
         (
             StatusCode::UNAUTHORIZED,
-            Json(Error {
-                error: ErrorCode::Unauthorized,
-            }),
+            Json(Error::from(ErrorCode::Unauthorized)),
         )
             .into_response()
     }

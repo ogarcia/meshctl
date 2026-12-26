@@ -30,6 +30,29 @@ use meshctl_api::{
 };
 use std::collections::BTreeMap;
 
+/// A setting as the API names it, refused, by its label in the form; none
+/// for those it has not one for, said then without it.
+fn setting_label(i18n: leptos_i18n::I18nContext<Locale>, setting: &str) -> Option<String> {
+    let label = match setting {
+        "long_name" => t_string!(i18n, settings_long_name),
+        "short_name" => t_string!(i18n, settings_short_name),
+        "status" => t_string!(i18n, settings_status),
+        "role" => t_string!(i18n, settings_role),
+        "region" => t_string!(i18n, settings_region),
+        "modem_preset" => t_string!(i18n, settings_preset),
+        "hop_limit" => t_string!(i18n, settings_hop_limit),
+        "bandwidth" => t_string!(i18n, settings_bandwidth),
+        "spread_factor" => t_string!(i18n, settings_spread_factor),
+        "coding_rate" => t_string!(i18n, settings_coding_rate),
+        "tx_power" => t_string!(i18n, settings_tx_power),
+        "frequency_slot" => t_string!(i18n, settings_slot),
+        "override_frequency" => t_string!(i18n, settings_frequency),
+        "frequency_offset" => t_string!(i18n, settings_offset),
+        _ => return None,
+    };
+    Some(label.to_string())
+}
+
 /// What changed between the settings read and the ones in the form. The
 /// channels are not in it: each is saved on its own, from its editor.
 fn changes(original: &NodeSettings, draft: &NodeSettings) -> NodeSettingsChange {
@@ -242,6 +265,8 @@ pub fn SettingsView(
     let draft = RwSignal::new(None::<NodeSettings>);
     let section_edits: SectionEdits = RwSignal::new(BTreeMap::new());
     let notice = RwSignal::new(None::<Result<bool, Failure>>);
+    // Which setting the radio would not have, where the daemon said one.
+    let refused = RwSignal::new(None::<String>);
     clear_when_synced(live, notice);
     let busy = RwSignal::new(false);
     // Kept in the page's state, so that it opens where it was left, or where
@@ -468,6 +493,7 @@ pub fn SettingsView(
         }
         busy.set(true);
         notice.set(None);
+        refused.set(None);
         spawn_local(async move {
             let applied = daemon::change_settings(radio, node, &change).await;
             // As said by then, the page perhaps gone.
@@ -481,6 +507,10 @@ pub fn SettingsView(
                     });
                 }
             }
+            let applied = applied.map_err(|(failure, setting)| {
+                let _ = refused.try_set(setting);
+                failure
+            });
             let _ = notice.try_set(Some(applied.map(|a| a.reboots)));
             let _ = busy.try_set(false);
         });
@@ -507,10 +537,24 @@ pub fn SettingsView(
                 view! { <p class="card note">{t!(i18n, settings_applied_reboot)}</p> }.into_any()
             }
             Ok(false) => view! { <p class="card note">{t!(i18n, settings_applied)}</p> }.into_any(),
-            Err(Failure::Rejected(ErrorCode::InvalidSettings)) => view! {
-                <p class="card note bad">{t!(i18n, settings_invalid)}</p>
+            // Which, where the daemon says one this form shows.
+            Err(Failure::Rejected(ErrorCode::InvalidSettings)) => {
+                match refused
+                    .get()
+                    .as_deref()
+                    .and_then(|s| setting_label(i18n, s))
+                {
+                    Some(label) => {
+                        let said =
+                            t_string!(i18n, settings_invalid_one).replace("{setting}", &label);
+                        view! { <p class="card note bad">{said}</p> }.into_any()
+                    }
+                    None => view! {
+                        <p class="card note bad">{t!(i18n, settings_invalid)}</p>
+                    }
+                    .into_any(),
+                }
             }
-            .into_any(),
             Err(Failure::Rejected(ErrorCode::RadioDidNotAnswer)) => view! {
                 <p class="card note bad">{t!(i18n, settings_no_answer)}</p>
             }

@@ -30,7 +30,7 @@ pub fn router() -> OpenApiRouter<AppState> {
 }
 
 fn error(status: StatusCode, error: ErrorCode) -> Response {
-    (status, Json(Error { error })).into_response()
+    (status, Json(Error::from(error))).into_response()
 }
 
 fn failed(err: &anyhow::Error) -> Response {
@@ -144,9 +144,7 @@ async fn ask(
         Err(AskFailure::TooSoon { wait }) => (
             StatusCode::TOO_MANY_REQUESTS,
             [(header::RETRY_AFTER, wait.max(1).to_string())],
-            Json(Error {
-                error: ErrorCode::TooSoon,
-            }),
+            Json(Error::from(ErrorCode::TooSoon)),
         )
             .into_response(),
         Err(AskFailure::BadRoute) => error(StatusCode::BAD_REQUEST, ErrorCode::BadRequest),

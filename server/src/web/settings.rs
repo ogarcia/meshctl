@@ -34,7 +34,7 @@ pub fn router() -> OpenApiRouter<AppState> {
 }
 
 fn error(status: StatusCode, error: ErrorCode) -> Response {
-    (status, Json(Error { error })).into_response()
+    (status, Json(Error::from(error))).into_response()
 }
 
 pub(super) fn refused(failure: SettingsFailure) -> Response {
@@ -43,7 +43,11 @@ pub(super) fn refused(failure: SettingsFailure) -> Response {
         SettingsFailure::NotConnected => error(StatusCode::CONFLICT, ErrorCode::RadioNotConnected),
         SettingsFailure::Invalid(why) => {
             tracing::debug!(setting = %why, "invalid settings");
-            error(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::InvalidSettings)
+            let body = Error {
+                error: ErrorCode::InvalidSettings,
+                setting: Some(why),
+            };
+            (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
         }
         SettingsFailure::PublicPrecision => error(
             StatusCode::UNPROCESSABLE_ENTITY,

@@ -554,7 +554,7 @@ fn ChannelEditor(
                     let _ = editing.try_set(Editing::Closed);
                     crate::settings::Refresh::run(refresh);
                 }
-                Err(failure) => {
+                Err((failure, _)) => {
                     let _ = error.try_set(Some(failure));
                 }
             }

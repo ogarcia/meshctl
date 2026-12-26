@@ -140,6 +140,48 @@ fn frequencies_words(settings: &MeshcoreSettings, or: &str) -> String {
     }
 }
 
+/// A setting as the API names it, refused, by its label in the form; none
+/// for those it has not one for, said then without it.
+fn setting_label(
+    i18n: leptos_i18n::I18nContext<crate::i18n::Locale>,
+    setting: &str,
+) -> Option<String> {
+    let label = match setting {
+        "name" => t_string!(i18n, mc_name).to_string(),
+        "position" => t_string!(i18n, mc_position).to_string(),
+        "frequency" => t_string!(i18n, mc_frequency).to_string(),
+        "bandwidth" => t_string!(i18n, mc_bandwidth).to_string(),
+        "spreading_factor" => t_string!(i18n, mc_sf).to_string(),
+        "coding_rate" => t_string!(i18n, mc_cr).to_string(),
+        "radio" => t_string!(i18n, mc_tab_radio).to_string(),
+        "tx_power" => t_string!(i18n, mc_tx_power).to_string(),
+        "repeat" => t_string!(i18n, mc_repeat).to_string(),
+        "path_hash_bytes" => t_string!(i18n, mc_hash).to_string(),
+        "tuning" => format!(
+            "{} / {}",
+            t_string!(i18n, mc_rx_delay),
+            t_string!(i18n, mc_airtime)
+        ),
+        "auto_add" => t_string!(i18n, mc_autoadd_hops).to_string(),
+        "default_scope" => t_string!(i18n, mc_scope).to_string(),
+        "gps" => t_string!(i18n, mc_gps).to_string(),
+        "gps_period" => t_string!(i18n, mc_gps_period).to_string(),
+        "gps_first_fix" => t_string!(i18n, mc_gps_first_fix).to_string(),
+        "tx_delay" => t_string!(i18n, mc_tx_delay).to_string(),
+        "direct_tx_delay" => t_string!(i18n, mc_direct_tx_delay).to_string(),
+        "cad" => t_string!(i18n, mc_cad).to_string(),
+        "interference" => t_string!(i18n, mc_interference).to_string(),
+        "agc_reset" => t_string!(i18n, mc_agc_reset).to_string(),
+        "rx_gain" => t_string!(i18n, mc_rx_gain).to_string(),
+        "buzzer" => t_string!(i18n, mc_buzzer).to_string(),
+        "adc_multiplier" => t_string!(i18n, mc_adc_multiplier).to_string(),
+        "bluetooth_name" => t_string!(i18n, mc_ble_name).to_string(),
+        "bluetooth_pin" => t_string!(i18n, mc_ble_pin).to_string(),
+        _ => return None,
+    };
+    Some(label)
+}
+
 /// A number as written, either decimal mark.
 fn decimal(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse().ok()
@@ -327,7 +369,7 @@ pub fn MeshcoreSettingsView(#[prop(optional)] channels: bool) -> impl IntoView {
     let live = expect_context::<Live>();
     let loaded = RwSignal::new(None::<MeshcoreSettings>);
     let draft: Draft = RwSignal::new(None);
-    let notice = RwSignal::new(None::<Result<(), Failure>>);
+    let notice = RwSignal::new(None::<Result<(), (Failure, Option<String>)>>);
     // Said until the tab changes or it is saved again: the radio is read
     // back at once, which would take it away before it is seen.
     let busy = RwSignal::new(false);
@@ -432,11 +474,21 @@ pub fn MeshcoreSettingsView(#[prop(optional)] channels: bool) -> impl IntoView {
     let notice_view = move || {
         notice.get().map(|outcome| match outcome {
             Ok(()) => view! { <p class="card note">{t!(i18n, mc_applied)}</p> }.into_any(),
-            Err(Failure::Rejected(ErrorCode::InvalidSettings)) => view! {
-                <p class="card note bad">{t!(i18n, settings_invalid)}</p>
+            // Which, where the daemon says one this form shows.
+            Err((Failure::Rejected(ErrorCode::InvalidSettings), setting)) => {
+                match setting.as_deref().and_then(|s| setting_label(i18n, s)) {
+                    Some(label) => {
+                        let said =
+                            t_string!(i18n, settings_invalid_one).replace("{setting}", &label);
+                        view! { <p class="card note bad">{said}</p> }.into_any()
+                    }
+                    None => view! {
+                        <p class="card note bad">{t!(i18n, settings_invalid)}</p>
+                    }
+                    .into_any(),
+                }
             }
-            .into_any(),
-            Err(Failure::Rejected(ErrorCode::RadioDidNotAnswer)) => view! {
+            Err((Failure::Rejected(ErrorCode::RadioDidNotAnswer), _)) => view! {
                 <p class="card note bad">{t!(i18n, settings_no_answer)}</p>
             }
             .into_any(),

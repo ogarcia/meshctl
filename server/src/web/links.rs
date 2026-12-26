@@ -22,7 +22,7 @@ pub fn router() -> OpenApiRouter<AppState> {
 }
 
 fn error(status: StatusCode, error: ErrorCode) -> Response {
-    (status, Json(Error { error })).into_response()
+    (status, Json(Error::from(error))).into_response()
 }
 
 fn failed(failure: LinkFailure) -> Response {

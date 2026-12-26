@@ -89,9 +89,7 @@ async fn save(
         Some(crate::Saved::Failed) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            Json(Error {
-                error: ErrorCode::NotFound,
-            }),
+            Json(Error::from(ErrorCode::NotFound)),
         )
             .into_response(),
     }
@@ -188,9 +186,7 @@ async fn use_emoji(State(state): State<AppState>, Json(used): Json<EmojiUsed>) -
     {
         return (
             StatusCode::BAD_REQUEST,
-            Json(Error {
-                error: ErrorCode::BadRequest,
-            }),
+            Json(Error::from(ErrorCode::BadRequest)),
         )
             .into_response();
     }
@@ -239,9 +235,7 @@ async fn set_app(State(state): State<AppState>, Json(settings): Json<AppSettings
         Ok(true) => app(State(state)).await,
         Ok(false) => (
             StatusCode::NOT_FOUND,
-            Json(Error {
-                error: ErrorCode::NotFound,
-            }),
+            Json(Error::from(ErrorCode::NotFound)),
         )
             .into_response(),
         Err(err) => failed(&err),
@@ -292,9 +286,7 @@ async fn set_notifications(
         Ok(true) => self::notifications(State(state)).await,
         Ok(false) => (
             StatusCode::UNPROCESSABLE_ENTITY,
-            Json(Error {
-                error: ErrorCode::InvalidNotifications,
-            }),
+            Json(Error::from(ErrorCode::InvalidNotifications)),
         )
             .into_response(),
         Err(err) => failed(&err),

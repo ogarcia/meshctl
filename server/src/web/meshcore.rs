@@ -66,7 +66,7 @@ pub(super) fn login_failed(failure: LoginFailure) -> Response {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
-    (status, Json(Error { error })).into_response()
+    (status, Json(Error::from(error))).into_response()
 }
 
 /// A node's login
@@ -634,9 +634,7 @@ async fn reset_path(
     let Some(num) = super::radios::node_num(&node) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(Error {
-                error: ErrorCode::BadRequest,
-            }),
+            Json(Error::from(ErrorCode::BadRequest)),
         )
             .into_response();
     };
@@ -746,9 +744,7 @@ async fn set_route(
     let Some(num) = super::radios::node_num(&node) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(Error {
-                error: ErrorCode::BadRequest,
-            }),
+            Json(Error::from(ErrorCode::BadRequest)),
         )
             .into_response();
     };
@@ -797,9 +793,7 @@ async fn keep_contact(
     let Some(num) = super::radios::node_num(&node) else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(Error {
-                error: ErrorCode::BadRequest,
-            }),
+            Json(Error::from(ErrorCode::BadRequest)),
         )
             .into_response();
     };
@@ -1076,9 +1070,7 @@ async fn wifi_password(State(state): State<AppState>, Path(radio): Path<RadioId>
         Ok(Some(password)) => Json(MeshcoreWifiPassword { password }).into_response(),
         Ok(None) => (
             StatusCode::NOT_FOUND,
-            Json(Error {
-                error: ErrorCode::NotFound,
-            }),
+            Json(Error::from(ErrorCode::NotFound)),
         )
             .into_response(),
         Err(failure) => refused(failure),

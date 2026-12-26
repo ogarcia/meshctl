@@ -77,9 +77,7 @@ async fn ask(Json(asked): Json<PluggedAsk>) -> Response {
         Some(allowed) => Json(allowed).into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            Json(Error {
-                error: ErrorCode::NotFound,
-            }),
+            Json(Error::from(ErrorCode::NotFound)),
         )
             .into_response(),
     }
@@ -127,9 +125,7 @@ async fn bluetooth() -> Response {
     let Some(looked) = ble::look().await else {
         return (
             StatusCode::NOT_FOUND,
-            Json(Error {
-                error: ErrorCode::NotFound,
-            }),
+            Json(Error::from(ErrorCode::NotFound)),
         )
             .into_response();
     };

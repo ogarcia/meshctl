@@ -73,6 +73,7 @@
   "settings_applied": "Enviado para o rádio. Voltam a ser lidas dele dentro de alguns segundos.",
   "settings_applied_reboot": "Enviado para o rádio, que está a reiniciar para as aplicar. O meshctl volta a ligar-se sozinho.",
   "settings_invalid": "O rádio não aceita essas definições: reveja os valores alterados.",
+  "settings_invalid_one": "O rádio não aceita essas definições: reveja «{setting}».",
   "settings_no_answer": "O rádio não respondeu. Nada foi alterado.",
   "trace_pending": "À espera de resposta",
   "trace_done": "Respondido",

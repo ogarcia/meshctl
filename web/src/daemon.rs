@@ -119,6 +119,25 @@ async fn answer(response: Result<Response, gloo_net::Error>) -> Result<Response,
     }
 }
 
+/// As `answer`, and which setting it was, where the daemon says one it
+/// would not have.
+async fn answer_with_setting(
+    response: Result<Response, gloo_net::Error>,
+) -> Result<Response, (Failure, Option<String>)> {
+    let response = response.map_err(|_| (Failure::Unreachable, None))?;
+    if response.status() == 422 {
+        return Err(response
+            .json::<Error>()
+            .await
+            .map_or((Failure::Unreachable, None), |e| {
+                (Failure::Rejected(e.error), e.setting)
+            }));
+    }
+    answer(Ok(response))
+        .await
+        .map_err(|failure| (failure, None))
+}
+
 async fn get<T: DeserializeOwned>(path: &str) -> Result<T, Failure> {
     let response = answer(with_token(Request::get(&url(path))).send().await).await?;
     response.json().await.map_err(|_| Failure::Unreachable)
@@ -579,12 +598,15 @@ pub async fn change_settings(
     radio: RadioId,
     node: Option<u32>,
     change: &NodeSettingsChange,
-) -> Result<SettingsApplied, Failure> {
+) -> Result<SettingsApplied, (Failure, Option<String>)> {
     let request = with_token(Request::put(&url(&format!("{}/settings", at(radio, node)))))
         .json(change)
-        .map_err(|_| Failure::Unreachable)?;
-    let response = answer(request.send().await).await?;
-    response.json().await.map_err(|_| Failure::Unreachable)
+        .map_err(|_| (Failure::Unreachable, None))?;
+    let response = answer_with_setting(request.send().await).await?;
+    response
+        .json()
+        .await
+        .map_err(|_| (Failure::Unreachable, None))
 }
 
 /// A secret of a section of the settings: asked for only to be shown, and
@@ -968,17 +990,18 @@ pub async fn meshcore_settings(radio: RadioId) -> Result<meshctl_api::MeshcoreSe
     get(&format!("/radios/{radio}/meshcore/settings")).await
 }
 
-/// Changes a MeshCore radio's own settings, whole.
+/// Changes a MeshCore radio's own settings, whole. If refused, which
+/// setting it was, where the daemon says.
 pub async fn set_meshcore_settings(
     radio: RadioId,
     settings: &meshctl_api::MeshcoreSettings,
-) -> Result<(), Failure> {
+) -> Result<(), (Failure, Option<String>)> {
     let request = with_token(Request::put(&url(&format!(
         "/radios/{radio}/meshcore/settings"
     ))))
     .json(settings)
-    .map_err(|_| Failure::Unreachable)?;
-    answer(request.send().await).await.map(|_| ())
+    .map_err(|_| (Failure::Unreachable, None))?;
+    answer_with_setting(request.send().await).await.map(|_| ())
 }
 
 /// A MeshCore radio's Wi-Fi, asked of it now: none if it has none.

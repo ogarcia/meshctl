@@ -26,7 +26,7 @@ pub fn router() -> OpenApiRouter<AppState> {
 }
 
 fn refused(status: StatusCode, error: ErrorCode) -> Response {
-    (status, Json(Error { error })).into_response()
+    (status, Json(Error::from(error))).into_response()
 }
 
 /// Whether an end is somewhere, with an antenna the model takes.

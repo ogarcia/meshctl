@@ -48,9 +48,7 @@ pub async fn serve(State(state): State<AppState>, uri: Uri) -> Response {
     if path == "api" || path.starts_with("api/") {
         return (
             StatusCode::NOT_FOUND,
-            Json(Error {
-                error: ErrorCode::NotFound,
-            }),
+            Json(Error::from(ErrorCode::NotFound)),
         )
             .into_response();
     }

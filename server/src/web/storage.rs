@@ -91,9 +91,7 @@ async fn change_retention(
     if !retention.valid() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(Error {
-                error: ErrorCode::BadRequest,
-            }),
+            Json(Error::from(ErrorCode::BadRequest)),
         )
             .into_response();
     }
@@ -142,9 +140,7 @@ async fn change_map_cache(State(state): State<AppState>, Json(cache): Json<MapCa
     if cache.limit_bytes > MapCache::MOST {
         return (
             StatusCode::BAD_REQUEST,
-            Json(Error {
-                error: ErrorCode::BadRequest,
-            }),
+            Json(Error::from(ErrorCode::BadRequest)),
         )
             .into_response();
     }
