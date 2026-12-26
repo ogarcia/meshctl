@@ -39,7 +39,7 @@ fn auto_add_bits(add: &MeshcoreAutoAdd) -> (u8, u8) {
             | bit(add.rooms, ROOMS)
             | bit(add.sensors, SENSORS)
             | bit(add.overwrite_oldest, OVERWRITE_OLDEST),
-        add.max_hops.map_or(0, |hops| hops + 1),
+        add.max_hops.map_or(0, |hops| hops.saturating_add(1)),
     )
 }
 
@@ -136,71 +136,103 @@ fn micro(degrees: f64) -> i32 {
 }
 
 /// The settings as they are to be, from the radio's and what is wanted;
-/// which one is not one the radio can have, if any.
+/// which one is not one the radio can have, if any. Only what changes is
+/// checked: what the radio has already, it keeps, even where meshctl would
+/// not have set it so, as its Bluetooth name made of a long name of its
+/// own, over the 31 bytes one set takes.
 pub fn change(current: &Settings, wanted: &MeshcoreSettings) -> Result<Settings, String> {
     let check = |ok: bool, what: &str| if ok { Ok(()) } else { Err(what.to_owned()) };
     let name = wanted.name.trim();
-    check(!name.is_empty() && name.len() <= 31, "name")?;
-    let (lat, lon) = match wanted.position {
-        Some(p) => {
-            check(
-                (-90.0..=90.0).contains(&p.latitude) && (-180.0..=180.0).contains(&p.longitude),
-                "position",
-            )?;
-            (micro(p.latitude), micro(p.longitude))
-        }
-        None => (0, 0),
-    };
-    check(
-        (150_000..=2_500_000).contains(&wanted.frequency),
-        "frequency",
-    )?;
-    check((7_000..=500_000).contains(&wanted.bandwidth), "bandwidth")?;
-    check(
-        (5..=12).contains(&wanted.spreading_factor),
-        "spreading_factor",
-    )?;
-    check((5..=8).contains(&wanted.coding_rate), "coding_rate")?;
-    check(
-        (-9..=i16::from(current.max_tx_power)).contains(&i16::from(wanted.tx_power)),
-        "tx_power",
-    )?;
+    if name != current.name {
+        check(!name.is_empty() && name.len() <= 31, "name")?;
+    }
+    let (lat, lon) = wanted
+        .position
+        .map_or((0, 0), |p| (micro(p.latitude), micro(p.longitude)));
+    if let (Some(p), true) = (wanted.position, (lat, lon) != (current.lat, current.lon)) {
+        check(
+            (-90.0..=90.0).contains(&p.latitude) && (-180.0..=180.0).contains(&p.longitude),
+            "position",
+        )?;
+    }
     // Repeat only where the firmware has it, and on its frequencies.
     let repeat = match (current.repeat, wanted.repeat) {
         (None, _) => None,
         (Some(now), None) => Some(now),
         (Some(_), Some(wanted_repeat)) => Some(wanted_repeat),
     };
-    check(
-        repeat != Some(true)
-            || current
-                .repeat_frequencies
-                .iter()
-                .any(|&(from, to)| (from..=to).contains(&wanted.frequency)),
-        "repeat",
-    )?;
+    // The radio's are set together, all four and repeat, if any changes.
+    let radio = (
+        wanted.frequency,
+        wanted.bandwidth,
+        wanted.spreading_factor,
+        wanted.coding_rate,
+        repeat,
+    );
+    if radio
+        != (
+            current.frequency,
+            current.bandwidth,
+            current.spreading_factor,
+            current.coding_rate,
+            current.repeat,
+        )
+    {
+        check(
+            (150_000..=2_500_000).contains(&wanted.frequency),
+            "frequency",
+        )?;
+        check((7_000..=500_000).contains(&wanted.bandwidth), "bandwidth")?;
+        check(
+            (5..=12).contains(&wanted.spreading_factor),
+            "spreading_factor",
+        )?;
+        check((5..=8).contains(&wanted.coding_rate), "coding_rate")?;
+        check(
+            repeat != Some(true)
+                || current
+                    .repeat_frequencies
+                    .iter()
+                    .any(|&(from, to)| (from..=to).contains(&wanted.frequency)),
+            "repeat",
+        )?;
+    }
+    if wanted.tx_power != current.tx_power {
+        check(
+            (-9..=i16::from(current.max_tx_power)).contains(&i16::from(wanted.tx_power)),
+            "tx_power",
+        )?;
+    }
     // Each of the rest only where the firmware has it.
     let path_hash_mode = match (current.path_hash_mode, wanted.path_hash_bytes) {
-        (Some(_), Some(bytes)) => {
-            check((1..=3).contains(&bytes), "path_hash_bytes")?;
+        (Some(now), Some(bytes)) => {
+            if bytes.checked_sub(1) != Some(now) {
+                check((1..=3).contains(&bytes), "path_hash_bytes")?;
+            }
             Some(bytes - 1)
         }
         (now, _) => now,
     };
     let tuning = match (current.tuning, wanted.tuning) {
-        (Some(_), Some(t)) => {
-            check(
-                (0.0..=20.0).contains(&t.rx_delay) && (0.0..=9.0).contains(&t.airtime_factor),
-                "tuning",
-            )?;
-            Some((thousandths(t.rx_delay), thousandths(t.airtime_factor)))
+        (Some(now), Some(t)) => {
+            let tuning = (thousandths(t.rx_delay), thousandths(t.airtime_factor));
+            if tuning != now {
+                check(
+                    (0.0..=20.0).contains(&t.rx_delay) && (0.0..=9.0).contains(&t.airtime_factor),
+                    "tuning",
+                )?;
+            }
+            Some(tuning)
         }
         (now, _) => now,
     };
     let autoadd = match (current.autoadd, wanted.auto_add) {
-        (Some(_), Some(add)) => {
-            check(add.max_hops.is_none_or(|hops| hops <= 63), "auto_add")?;
-            Some(auto_add_bits(&add))
+        (Some(now), Some(add)) => {
+            let bits = auto_add_bits(&add);
+            if bits != now {
+                check(add.max_hops.is_none_or(|hops| hops <= 63), "auto_add")?;
+            }
+            Some(bits)
         }
         (now, _) => now,
     };
@@ -209,7 +241,9 @@ pub fn change(current: &Settings, wanted: &MeshcoreSettings) -> Result<Settings,
         Some(now) => {
             let name = wanted.default_scope.as_deref().map(str::trim).unwrap_or("");
             let name = name.strip_prefix('#').unwrap_or(name).trim();
-            check(name.len() <= 30, "default_scope")?;
+            if now.as_ref().map_or("", |(was, _)| was.as_str()) != name {
+                check(name.len() <= 30, "default_scope")?;
+            }
             Some(match now {
                 // The same region keeps its key, its own if it had one.
                 Some((was, key)) if was == name => Some((was.clone(), *key)),
@@ -244,11 +278,13 @@ pub fn change(current: &Settings, wanted: &MeshcoreSettings) -> Result<Settings,
         gps: current.gps.map(|now| wanted.gps.unwrap_or(now)),
         console: console(&current.console, wanted)?,
         pin: match (current.pin, &wanted.bluetooth) {
-            (Some(_), Some(bluetooth)) => {
-                check(
-                    bluetooth.pin == 0 || (100_000..=999_999).contains(&bluetooth.pin),
-                    "bluetooth",
-                )?;
+            (Some(now), Some(bluetooth)) => {
+                if bluetooth.pin != now {
+                    check(
+                        bluetooth.pin == 0 || (100_000..=999_999).contains(&bluetooth.pin),
+                        "bluetooth_pin",
+                    )?;
+                }
                 Some(bluetooth.pin)
             }
             (now, _) => now,
@@ -257,61 +293,76 @@ pub fn change(current: &Settings, wanted: &MeshcoreSettings) -> Result<Settings,
 }
 
 /// What only the console takes, as it is to be: each only where the radio
-/// has it, and as the firmware takes it.
+/// has it, and as the firmware takes it. As in `change`, only what changes
+/// is checked.
 fn console(current: &Console, wanted: &MeshcoreSettings) -> Result<Console, String> {
-    let check = |ok: bool, what: &str| if ok { Ok(()) } else { Err(what.to_owned()) };
     // What it has, as wanted, or as it is if not said.
     fn kept<T: Clone>(now: &Option<T>, wanted: Option<T>) -> Option<T> {
         now.as_ref()
             .map(|now| wanted.unwrap_or_else(|| now.clone()))
     }
-    let delay = |value: Option<f64>, what: &str| -> Result<Option<u32>, String> {
-        check(value.is_none_or(|v| (0.0..=2.0).contains(&v)), what)?;
-        Ok(value.map(thousandths))
-    };
-    let tx_delay = delay(wanted.tx_delay, "tx_delay")?;
-    let direct_tx_delay = delay(wanted.direct_tx_delay, "direct_tx_delay")?;
-    check(
-        wanted.agc_reset.is_none_or(|secs| secs <= 1020),
-        "agc_reset",
-    )?;
-    check(
-        wanted.gps_first_fix.is_none_or(|secs| secs <= 86_400),
-        "gps_first_fix",
-    )?;
-    check(
-        wanted
-            .adc_multiplier
-            .is_none_or(|m| (0.0..=10.0).contains(&m)),
-        "adc_multiplier",
-    )?;
-    let ble_name = match &wanted.bluetooth {
-        Some(bluetooth) => {
-            let name = bluetooth.name.trim();
-            check(
-                name.len() <= 31 && !name.contains(['[', ']', '\\', ':', ',', '?', '*']),
-                "bluetooth",
-            )?;
-            Some(name.to_owned())
+    // What it is to have, if the radio has it, and checked if it changes.
+    fn checked<T: Clone + PartialEq>(
+        now: &Option<T>,
+        wanted: Option<T>,
+        ok: bool,
+        what: &str,
+    ) -> Result<Option<T>, String> {
+        let to_be = kept(now, wanted);
+        if to_be != *now && !ok {
+            return Err(what.to_owned());
         }
-        None => None,
+        Ok(to_be)
+    }
+    let delay = |now: &Option<u32>, value: Option<f64>, what: &str| {
+        checked(
+            now,
+            value.map(thousandths),
+            value.is_none_or(|v| (0.0..=2.0).contains(&v)),
+            what,
+        )
     };
+    let ble_name = wanted
+        .bluetooth
+        .as_ref()
+        .map(|bluetooth| bluetooth.name.trim().to_owned());
+    let ble_name_ok = ble_name.as_ref().is_none_or(|name| {
+        name.len() <= 31 && !name.contains(['[', ']', '\\', ':', ',', '?', '*'])
+    });
     Ok(Console {
-        tx_delay: kept(&current.tx_delay, tx_delay),
-        direct_tx_delay: kept(&current.direct_tx_delay, direct_tx_delay),
+        tx_delay: delay(&current.tx_delay, wanted.tx_delay, "tx_delay")?,
+        direct_tx_delay: delay(
+            &current.direct_tx_delay,
+            wanted.direct_tx_delay,
+            "direct_tx_delay",
+        )?,
         cad: kept(&current.cad, wanted.cad),
         interference: kept(&current.interference, wanted.interference),
         // In fours, as the firmware keeps it.
-        agc_reset: kept(&current.agc_reset, wanted.agc_reset.map(|s| s / 4 * 4)),
+        agc_reset: checked(
+            &current.agc_reset,
+            wanted.agc_reset.map(|s| s / 4 * 4),
+            wanted.agc_reset.is_none_or(|secs| secs <= 1020),
+            "agc_reset",
+        )?,
         rx_gain: kept(&current.rx_gain, wanted.rx_gain),
         gps_period: kept(&current.gps_period, wanted.gps_period),
-        gps_first_fix: kept(&current.gps_first_fix, wanted.gps_first_fix),
+        gps_first_fix: checked(
+            &current.gps_first_fix,
+            wanted.gps_first_fix,
+            wanted.gps_first_fix.is_none_or(|secs| secs <= 86_400),
+            "gps_first_fix",
+        )?,
         buzzer: kept(&current.buzzer, wanted.buzzer),
-        adc_multiplier: kept(
+        adc_multiplier: checked(
             &current.adc_multiplier,
             wanted.adc_multiplier.map(thousandths),
-        ),
-        ble_name: kept(&current.ble_name, ble_name),
+            wanted
+                .adc_multiplier
+                .is_none_or(|m| (0.0..=10.0).contains(&m)),
+            "adc_multiplier",
+        )?,
+        ble_name: checked(&current.ble_name, ble_name, ble_name_ok, "bluetooth_name")?,
     })
 }
 
@@ -440,12 +491,12 @@ mod tests {
             name: "Casa*".into(),
             pin: 0,
         });
-        assert_eq!(change(&radio(), &wanted), Err("bluetooth".into()));
+        assert_eq!(change(&radio(), &wanted), Err("bluetooth_name".into()));
         wanted.bluetooth = Some(MeshcoreBluetooth {
             name: String::new(),
             pin: 12_345,
         });
-        assert_eq!(change(&radio(), &wanted), Err("bluetooth".into()));
+        assert_eq!(change(&radio(), &wanted), Err("bluetooth_pin".into()));
         wanted.bluetooth = Some(MeshcoreBluetooth {
             name: "Casa".into(),
             pin: 123_456,
@@ -460,6 +511,41 @@ mod tests {
         let changed = change(&radio(), &wanted).unwrap();
         assert_eq!(changed.console.buzzer, None);
         assert_eq!(changed.console.agc_reset, Some(240));
+    }
+
+    #[test]
+    fn what_the_radio_has_already_is_kept_unchecked_as_another_changes() {
+        // Its Bluetooth name made of its own, "MeshCore-" and 23 bytes:
+        // over the 31 one set takes.
+        let long = Settings {
+            name: "Salgueirón/Compos 🦀".into(),
+            console: Console {
+                ble_name: Some("MeshCore-Salgueirón/Compos 🦀".into()),
+                ..radio().console
+            },
+            // And others it was given elsewhere, out of what meshctl sets.
+            tuning: Some((25_000, 1000)),
+            tx_power: 30,
+            ..radio()
+        };
+        let mut wanted = view(&long);
+        wanted.name = "Salgueirón/Compos 🌀".into();
+        let changed = change(&long, &wanted).unwrap();
+        assert_eq!(changed.name, "Salgueirón/Compos 🌀");
+        assert_eq!(changed.console, long.console);
+        assert_eq!(
+            (changed.tuning, changed.tx_power),
+            (long.tuning, long.tx_power)
+        );
+        // Each still checked once it changes.
+        wanted.bluetooth = Some(MeshcoreBluetooth {
+            name: "MeshCore-Salgueirón/Compos 🌀".into(),
+            pin: 0,
+        });
+        assert_eq!(change(&long, &wanted), Err("bluetooth_name".into()));
+        let mut wanted = view(&long);
+        wanted.tx_power = 29;
+        assert_eq!(change(&long, &wanted), Err("tx_power".into()));
     }
 
     #[test]

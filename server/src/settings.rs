@@ -357,18 +357,25 @@ pub fn change(
     let mut change = SettingsChange::default();
     let mut reboots = false;
 
+    // Within each part, only what changes is checked: what the radio has
+    // already, it keeps, even where meshctl would not have set it so, as a
+    // region or preset of a firmware newer than its tables.
     if let Some(owner) = &wanted.owner {
         let long_name = owner.long_name.trim();
         let short_name = owner.short_name.trim();
-        check(
-            !long_name.is_empty() && long_name.len() <= LONG_NAME_MAX,
-            "long_name",
-        )?;
-        check(
-            !short_name.is_empty() && short_name.len() <= SHORT_NAME_MAX,
-            "short_name",
-        )?;
         let before = settings.owner.clone().ok_or(Invalid("owner"))?;
+        if long_name != before.long_name {
+            check(
+                !long_name.is_empty() && long_name.len() <= LONG_NAME_MAX,
+                "long_name",
+            )?;
+        }
+        if short_name != before.short_name {
+            check(
+                !short_name.is_empty() && short_name.len() <= SHORT_NAME_MAX,
+                "short_name",
+            )?;
+        }
         let mut user = before.clone();
         user.long_name = long_name.to_owned();
         user.short_name = short_name.to_owned();
@@ -384,11 +391,11 @@ pub fn change(
 
         if let Some(status) = &owner.status {
             let status = status.trim();
-            check(status.len() <= STATUS_MAX, "status")?;
             let Some(current) = status_of(settings) else {
                 return Err(Invalid("status"));
             };
             if current != status {
+                check(status.len() <= STATUS_MAX, "status")?;
                 change.module_configs.push(pb::ModuleConfig {
                     payload_variant: Some(module_config::PayloadVariant::Statusmessage(
                         module_config::StatusMessageConfig {
@@ -419,14 +426,24 @@ pub fn change(
             .ok_or(Invalid("region"))?;
         let preset = config::lo_ra_config::ModemPreset::from_str_name(&lora.modem_preset)
             .ok_or(Invalid("modem_preset"))?;
-        check((1..=HOP_LIMIT_MAX).contains(&lora.hop_limit), "hop_limit")?;
-        check(lora::known(&lora.region), "region")?;
-        // A preset the region does not take would not be used.
-        check(
-            !lora.use_preset || lora::presets(&lora.region).contains(&lora.modem_preset.as_str()),
-            "modem_preset",
-        )?;
         let before = settings.config.lora.clone().ok_or(Invalid("lora"))?;
+        let region_changes = region as i32 != before.region;
+        let preset_changes =
+            preset as i32 != before.modem_preset || lora.use_preset != before.use_preset;
+        if lora.hop_limit != before.hop_limit {
+            check((1..=HOP_LIMIT_MAX).contains(&lora.hop_limit), "hop_limit")?;
+        }
+        if region_changes {
+            check(lora::known(&lora.region), "region")?;
+        }
+        // A preset the region does not take would not be used.
+        if region_changes || preset_changes {
+            check(
+                !lora.use_preset
+                    || lora::presets(&lora.region).contains(&lora.modem_preset.as_str()),
+                "modem_preset",
+            )?;
+        }
         let mut current = before.clone();
         current.region = region as i32;
         current.use_preset = lora.use_preset;
@@ -435,18 +452,26 @@ pub fn change(
         current.tx_enabled = lora.tx_enabled;
         // By hand, as the firmware takes them; with a preset, left be.
         if !lora.use_preset {
-            check(
-                lora::bandwidths(&lora.region).contains(&lora.bandwidth),
-                "bandwidth",
-            )?;
-            check(
-                lora::SPREAD_FACTORS.contains(&lora.spread_factor),
-                "spread_factor",
-            )?;
-            check(
-                lora::CODING_RATES.contains(&lora.coding_rate),
-                "coding_rate",
-            )?;
+            // Each anew if it was the preset's until now.
+            let anew = before.use_preset;
+            if anew || region_changes || lora.bandwidth != before.bandwidth {
+                check(
+                    lora::bandwidths(&lora.region).contains(&lora.bandwidth),
+                    "bandwidth",
+                )?;
+            }
+            if anew || lora.spread_factor != before.spread_factor {
+                check(
+                    lora::SPREAD_FACTORS.contains(&lora.spread_factor),
+                    "spread_factor",
+                )?;
+            }
+            if anew || lora.coding_rate != before.coding_rate {
+                check(
+                    lora::CODING_RATES.contains(&lora.coding_rate),
+                    "coding_rate",
+                )?;
+            }
             current.bandwidth = lora.bandwidth;
             current.spread_factor = lora.spread_factor;
             current.coding_rate = lora.coding_rate;
@@ -458,32 +483,47 @@ pub fn change(
         if let Some(advanced) = &lora.advanced {
             // Held to what the radio would keep: past its region's power or
             // band only for a licensed owner, as the firmware lets one.
+            // Each limit is the region's: anew if it changes.
             let licensed = settings.owner.as_ref().is_some_and(|o| o.is_licensed);
             let region = lora::region(&lora.region);
-            check(
-                advanced.tx_power >= 0
-                    && (licensed || advanced.tx_power <= region.power_limit as i32),
-                "tx_power",
-            )?;
+            if region_changes || advanced.tx_power != before.tx_power {
+                check(
+                    advanced.tx_power >= 0
+                        && (licensed || advanced.tx_power <= region.power_limit as i32),
+                    "tx_power",
+                )?;
+            }
             let bandwidth = if lora.use_preset {
                 lora::params(&lora.modem_preset, lora::wide(&lora.region)).0
             } else {
                 lora.bandwidth
             };
-            check(
-                advanced.override_frequency != 0.0
-                    || advanced.frequency_slot <= lora::slots(&lora.region, bandwidth),
-                "frequency_slot",
-            )?;
-            let frequency = f64::from(advanced.override_frequency);
-            check(
-                frequency == 0.0 || licensed || (region.start..=region.end).contains(&frequency),
-                "override_frequency",
-            )?;
-            check(
-                advanced.frequency_offset.is_finite() && advanced.frequency_offset.abs() <= 1.0,
-                "frequency_offset",
-            )?;
+            let band_changes = region_changes
+                || preset_changes
+                || lora.bandwidth != before.bandwidth
+                || advanced.override_frequency != before.override_frequency;
+            if band_changes || advanced.frequency_slot != before.channel_num {
+                check(
+                    advanced.override_frequency != 0.0
+                        || advanced.frequency_slot <= lora::slots(&lora.region, bandwidth),
+                    "frequency_slot",
+                )?;
+            }
+            if region_changes || advanced.override_frequency != before.override_frequency {
+                let frequency = f64::from(advanced.override_frequency);
+                check(
+                    frequency == 0.0
+                        || licensed
+                        || (region.start..=region.end).contains(&frequency),
+                    "override_frequency",
+                )?;
+            }
+            if advanced.frequency_offset != before.frequency_offset {
+                check(
+                    advanced.frequency_offset.is_finite() && advanced.frequency_offset.abs() <= 1.0,
+                    "frequency_offset",
+                )?;
+            }
             current.tx_power = advanced.tx_power;
             current.channel_num = advanced.frequency_slot;
             current.override_frequency = advanced.override_frequency;
@@ -859,6 +899,54 @@ mod tests {
         };
         assert_eq!((lora.tx_power, lora.channel_num), (14, 1));
         assert!(lora.config_ok_to_mqtt);
+    }
+
+    #[test]
+    fn what_the_radio_has_already_is_kept_unchecked_as_another_changes() {
+        // Over its region's power, on a preset meshctl would not have the
+        // region take, as another firmware or app could have left it.
+        let mut current = settings();
+        if let Some(lora) = current.config.lora.as_mut() {
+            lora.region = config::lo_ra_config::RegionCode::Eu868 as i32;
+            lora.modem_preset = config::lo_ra_config::ModemPreset::NarrowFast as i32;
+            lora.tx_power = 30;
+        }
+        let shown = view(&current).unwrap();
+        let mut lora = shown.lora.clone();
+        lora.hop_limit = 3;
+        let wanted = NodeSettingsChange {
+            lora: Some(lora.clone()),
+            ..Default::default()
+        };
+        let (change, _) = super::change(&current, &wanted, no_random).unwrap();
+        let Some(config::PayloadVariant::Lora(sent)) = &change.configs[0].payload_variant else {
+            panic!("a LoRa config");
+        };
+        assert_eq!((sent.hop_limit, sent.tx_power), (3, 30));
+        // Each still checked once it changes.
+        if let Some(advanced) = lora.advanced.as_mut() {
+            advanced.tx_power = 29;
+        }
+        let wanted = NodeSettingsChange {
+            lora: Some(lora),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::change(&current, &wanted, no_random).map(|_| ()),
+            Err(Invalid("tx_power"))
+        );
+        // Its short name, as another changes: the long one is checked only
+        // if it changes.
+        let mut owner = shown.owner;
+        owner.long_name = "x".repeat(LONG_NAME_MAX + 1);
+        let wanted = NodeSettingsChange {
+            owner: Some(owner),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::change(&current, &wanted, no_random).map(|_| ()),
+            Err(Invalid("long_name"))
+        );
     }
 
     #[test]
