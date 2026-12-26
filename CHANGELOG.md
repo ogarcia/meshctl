@@ -3,6 +3,21 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.25.1 (2026-12-26)
+
+- Saving a radio's settings checks only what changes. A value the radio
+  had already, out of meshctl's limits, refused any change beside it: a
+  MeshCore node with a long name could not be renamed, as the Bluetooth
+  name its firmware makes of it is over the 31 bytes one set takes; nor
+  could a Meshtastic radio on a preset meshctl does not have its region
+  take change anything else in its LoRa settings.
+- When the radio, or meshctl, will not take a setting, the MeshCore and
+  Meshtastic forms say which one to check. The API says it in its error's
+  `setting`, with `invalid_settings`.
+- The radio's own node in the foot of the channels bar keeps its name on
+  one line, cut short if long, rather than leave its last word alone on
+  a second one.
+
 ## 0.25.0 (2026-12-23)
 
 - A MeshCore radio's regions can be added by hand, besides those its
