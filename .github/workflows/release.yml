@@ -79,12 +79,7 @@ jobs:
             os: ubuntu-latest
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
-          # Both from the ARM runner: Apple's toolchain builds for Intel too.
-          - target: aarch64-apple-darwin
-            os: macos-latest
-          - target: x86_64-apple-darwin
-            os: macos-latest
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@v7
 
       - name: Load build versions
@@ -147,6 +142,22 @@ jobs:
           name: meshctl-fakes-${{ matrix.target }}
           path: ${{ env.FAKES }}
           if-no-files-found: error
+
+  # ── The same for macOS, but optional ──────────────────────────────────────
+  # Hosted macOS runners often never show up (capacity), and few use meshctl
+  # on a Mac: the release goes out without these archives rather than wait
+  # for them. Their steps are the ones above.
+  macos:
+    name: Build ${{ matrix.target }}
+    needs: web
+    runs-on: macos-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both from the ARM runner: Apple's toolchain builds for Intel too.
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps: *build-steps
 
   # ── The desktop app for Windows, portable: a ZIP to unzip and run ─────────
   # What it keeps goes beside meshctl.exe, so the folder carries it all. It
@@ -393,10 +404,16 @@ jobs:
   # ── The release, with every archive and their checksums ────────────────────
   release:
     name: GitHub release
-    needs: [build, windows, flatpak, android]
+    needs: [build, macos, windows, flatpak, android]
     # Only for a tag: run by hand, this is skipped, and the archives stay on
-    # the run.
-    if: startsWith(github.ref, 'refs/tags/')
+    # the run. Every build but macOS must pass; macOS is waited for, and its
+    # archives go in if they came.
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/')
+      && needs.build.result == 'success'
+      && needs.windows.result == 'success'
+      && needs.flatpak.result == 'success'
+      && needs.android.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
