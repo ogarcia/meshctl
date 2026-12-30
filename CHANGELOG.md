@@ -3,6 +3,19 @@
 What each release brings. Until 1.0, a release may change the interface, the
 API and the database; each one carries the database forward, as far as it can.
 
+## 0.26.1 (2026-12-30)
+
+- A Meshtastic direct message no longer shows as through MQTT, nor on its
+  way, only because the radio's own copy came back from the broker: a
+  radio with MQTT on uplinks every direct message. Through MQTT is now only
+  when the one it went to acknowledged it so.
+- A Meshtastic direct message the one it went to has not acknowledged in a
+  minute shows as unconfirmed and can be sent again. Before, one a node
+  passed on stayed on its way for good, with no way to send it again.
+- The map no longer draws every node anew every five seconds: only those
+  that moved, changed or went are touched. With hundreds of nodes, the map
+  of a phone no longer stutters every few seconds.
+
 ## 0.26.0 (2026-12-29)
 
 - Removing a radio is quick again. Six of the database's links had no
