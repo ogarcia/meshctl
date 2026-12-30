@@ -263,6 +263,7 @@ window.meshctlMap = (() => {
     trackLayer = map.layer();
     waypointLayer = map.layer();
     markers = map.layer();
+    drawn.clear();
     spotLayer = map.layer();
     preview = map.layer();
     pick = onPick;
@@ -588,6 +589,7 @@ window.meshctlMap = (() => {
     corner = null;
     spotLayer = null;
     markers = null;
+    drawn.clear();
     trackLayer = null;
     waypointLayer = null;
     fenceLayer = null;
@@ -675,6 +677,17 @@ window.meshctlMap = (() => {
     return element("span", `mc-dot ${node.kind}`);
   }
 
+  // How long ago a node was heard, as the panel writes it (its `ago`):
+  // seconds, minutes, hours or days; nothing if never.
+  function seen(node) {
+    if (node.last_heard == null) return "";
+    const s = Math.max(0, Math.floor(Date.now() / 1000) - node.last_heard);
+    if (s < 60) return `${s} s`;
+    if (s < 3600) return `${Math.floor(s / 60)} min`;
+    if (s < 86400) return `${Math.floor(s / 3600)} h`;
+    return `${Math.floor(s / 86400)} d`;
+  }
+
   // How big a node's pin is: bigger with an icon, for what its role is, and
   // for the radio's own.
   function pinSize(node) {
@@ -745,7 +758,7 @@ window.meshctlMap = (() => {
       const name = element("span", "mc-picker-name");
       if (node.short) name.append(element("strong", "", node.short));
       name.append(element("span", "", node.name));
-      button.append(dot(node), name, element("span", "mc-picker-seen", node.seen || ""));
+      button.append(dot(node), name, element("span", "mc-picker-seen", seen(node)));
       button.addEventListener("mouseenter", () => showPreview(node));
       button.addEventListener("focus", () => showPreview(node));
       button.addEventListener("mouseleave", () => showPreview(null));
@@ -791,9 +804,21 @@ window.meshctlMap = (() => {
     );
   }
 
+  // What the popup of the picked node tells that goes with the time, as
+  // JSON: {num, facts: [{icon, label, value, wide, clamped}], paced}, read
+  // as the clock ticks; none, with none picked. Apart from the nodes, so
+  // that the time does not draw them all again.
+  let timely = null;
+
+  function pickedFacts(json) {
+    timely = json ? JSON.parse(json) : null;
+    if (map) showCard();
+  }
+
   // What the popup of a node says, and its buttons.
   function card(node) {
     const labels = shown.labels;
+    const more = timely && timely.num === node.num ? timely : { facts: [], paced: null };
     const box = element("div", "mc-card");
     const head = element("div", "mc-card-head");
     head.append(dot(node));
@@ -802,7 +827,7 @@ window.meshctlMap = (() => {
     title.append(element("span", "mc-card-id", node.short ? `${node.short} · ${node.id}` : node.id));
     head.append(title);
     const facts = element("dl", "mc-card-facts");
-    for (const fact of node.facts) {
+    for (const fact of more.facts) {
       const pair = element("div", fact.wide ? "wide" : "");
       const term = element("dt");
       // One of the bundled Tabler icons, by its name.
@@ -860,7 +885,7 @@ window.meshctlMap = (() => {
       });
       routes.append(button);
       if (node.route === "trace") {
-        paced(button, node.paced);
+        paced(button, more.paced);
       }
       if (node.retrace) {
         const again = element("button", "mc-card-route", labels.retrace);
@@ -869,7 +894,7 @@ window.meshctlMap = (() => {
           map.stop(event);
           act && act(node.num, "retrace");
         });
-        paced(again, node.paced);
+        paced(again, more.paced);
         routes.append(again);
       }
       box.append(routes);
@@ -921,7 +946,7 @@ window.meshctlMap = (() => {
   }
 
   // What to show, as JSON: {labels: {page, chat, unmessagable, here, zoom},
-  // nodes: [{num, id, name, short, seen, facts: [[label, value]], lat, lon,
+  // nodes: [{num, id, name, short, last_heard, heard, lat, lon,
   // kind, selected, writable, unmessagable}]}, kind one of local, direct,
   // near and far. The first time there are nodes, the view goes to the
   // radio's own, or to them all.
@@ -1195,16 +1220,48 @@ window.meshctlMap = (() => {
     if (cardPopup) keepClear(cardPopup);
   }
 
+  // The nodes' markers as drawn, by node: {handle, look, lat, lon}, look
+  // what its pin and what hovering it say.
+  const drawn = new Map();
+
+  function forgetMarkers() {
+    if (markers) markers.clear();
+    drawn.clear();
+  }
+
+  // Draws the nodes again, touching only what changed: a node moved is
+  // moved, one that looks otherwise drawn anew, one gone taken away. Most
+  // often nothing changed for most of them, and hundreds are on the map.
   function drawMarkers() {
-    markers.clear();
-    if (linkAlone()) return;
+    if (linkAlone()) {
+      forgetMarkers();
+      return;
+    }
+    const kept = new Set();
     for (const node of visible()) {
-      markers.marker(node.lat, node.lon, {
-        ...pin(node),
-        tooltip: tip(node),
-        // The picked node and the radio's own over the rest.
-        z: node.selected ? 1000 : node.kind === "local" ? 500 : node.role ? 100 : 0,
-      });
+      // The picked node and the radio's own over the rest.
+      const z = node.selected ? 1000 : node.kind === "local" ? 500 : node.role ? 100 : 0;
+      const shape = pin(node);
+      const look = `${shape.html}|${z}|${node.short}|${node.name}|${node.heard}`;
+      kept.add(node.num);
+      const was = drawn.get(node.num);
+      if (was && was.look === look) {
+        if (was.lat !== node.lat || was.lon !== node.lon) {
+          was.handle.move(node.lat, node.lon);
+          was.lat = node.lat;
+          was.lon = node.lon;
+        }
+        continue;
+      }
+      if (was) was.handle.remove();
+      const handle = markers.marker(node.lat, node.lon, { ...shape, tooltip: tip(node), z });
+      drawn.set(node.num, { handle, look, lat: node.lat, lon: node.lon });
+    }
+    for (const [num, was] of drawn) {
+      if (!kept.has(num)) {
+        was.handle.remove();
+        drawn.delete(num);
+      }
     }
   }
 
@@ -1973,7 +2030,7 @@ window.meshctlMap = (() => {
   }
 
   return {
-    open, close, nodes, tracks, waypoints, focusWaypoint, bounds, focus, route, stay, reset, resize, view, mini, miniRoute,
+    open, close, nodes, pickedFacts, tracks, waypoints, focusWaypoint, bounds, focus, route, stay, reset, resize, view, mini, miniRoute,
     miniClose, picker, pickerAt, pickerClose, spot, vectorWorks, link, clicks, coverages, area,
     zoneMap, zoneMapUndo, zoneMapClear, zoneMapClose,
     vectorFailed: () => vectorFailed,

@@ -40,6 +40,8 @@ extern "C" {
     fn map_close();
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = nodes)]
     fn map_nodes(json: &str);
+    #[wasm_bindgen(js_namespace = meshctlMap, js_name = pickedFacts)]
+    fn map_picked_facts(json: Option<String>);
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = tracks)]
     fn map_tracks(json: &str);
     #[wasm_bindgen(js_namespace = meshctlMap, js_name = focus)]
@@ -504,13 +506,12 @@ struct Marker {
     id: String,
     name: String,
     short: String,
-    /// How long ago it was heard.
-    seen: String,
+    /// When it was last heard, in seconds since the epoch: how long ago is
+    /// written on the map, as it goes by.
+    last_heard: Option<u32>,
     /// How it is heard, in a line: its signal when directly, its hops when
     /// through others, MQTT when over it.
     heard: String,
-    /// What its popup tells.
-    facts: Vec<Fact>,
     lat: f64,
     lon: f64,
     /// What the map colours: on Meshtastic, how far it is, as [`kind`] says;
@@ -529,9 +530,6 @@ struct Marker {
     /// Whether a new route can be traced beside the one it has: with its
     /// route to show or hide, not while it is traced.
     retrace: bool,
-    /// While the radio keeps from tracing another route, how long still, for
-    /// a route to trace: its buttons wait, filling up.
-    paced: Option<Paced>,
     /// Whether it can be written to: not a node the radio does not have, as
     /// MeshCore sends only to its contacts and Meshtastic seals it to the key
     /// it keeps with the node, nor a MeshCore repeater or sensor, which reads
@@ -558,6 +556,16 @@ fn on_route(live: Live, target: u32, node: u32) -> bool {
             .iter()
             .chain(&traceroute.back)
             .any(|hop| hop.node == Some(node))
+}
+
+/// What the picked node's popup tells that goes with the time.
+#[derive(Debug, Serialize)]
+struct PickedFacts {
+    num: u32,
+    facts: Vec<Fact>,
+    /// While the radio keeps from tracing another route, how long still, for
+    /// a route to trace: its buttons wait, filling up.
+    paced: Option<Paced>,
 }
 
 /// How long the radio still keeps from tracing another route.
@@ -1162,14 +1170,21 @@ pub fn MapView() -> impl IntoView {
             .unwrap_or_default()
     });
 
-    // Drawn again whenever the nodes, the pick, the time, the colours, the
-    // legend or the language change.
+    // The clock to the minute: enough for how long ago nodes were heard to
+    // leave some out, as the map's age says.
+    let minute = Memo::new(move |_| live.now.get() / 60);
+
+    // Drawn again whenever the nodes, the pick, the colours, the legend or
+    // the language change, or a minute goes by; not at each tick of the
+    // clock, as hundreds of nodes may be on the map. What goes with the
+    // time in the picked node's popup goes apart, below.
     Effect::new(move |_| {
         if element.get().is_none() {
             return;
         }
         let max_age = max_age_of(live);
-        let now = live.now.get();
+        minute.track();
+        let now = untrack(|| live.now.get());
         let local = live
             .status
             .with(|s| s.as_ref()?.local.as_ref().map(|l| l.num));
@@ -1194,13 +1209,6 @@ pub fn MapView() -> impl IntoView {
                 "trace"
             })
         };
-        // Read again as the clock ticks, but to the second.
-        let left = live.wait(Pace::Traceroute, crate::app::now());
-        let paced = (traceable && left > 0).then(|| Paced {
-            text: t_string!(i18n, node_pace_traceroute).replace("{n}", &left.to_string()),
-            left,
-            interval: u32::try_from(Pace::Traceroute.interval()).unwrap_or(1),
-        });
         let hop_words = HopWords {
             direct: t_string!(i18n, map_direct).to_owned(),
             one: t_string!(i18n, map_one_hop).to_owned(),
@@ -1208,27 +1216,6 @@ pub fn MapView() -> impl IntoView {
             advert_direct: t_string!(i18n, map_advert_direct).to_owned(),
             advert_one: t_string!(i18n, map_advert_hop).to_owned(),
             advert_many: t_string!(i18n, map_advert_hops).to_owned(),
-        };
-        let fact_labels = FactLabels {
-            heard: t_string!(i18n, nodes_heard).to_owned(),
-            hops: t_string!(i18n, nodes_hops).to_owned(),
-            signal: t_string!(i18n, node_signal).to_owned(),
-            battery: t_string!(i18n, nodes_battery).to_owned(),
-            external: t_string!(i18n, power_external).to_owned(),
-            direct: t_string!(i18n, map_direct).to_owned(),
-            altitude: t_string!(i18n, node_altitude).to_owned(),
-            precision: t_string!(i18n, node_precision).to_owned(),
-            position: t_string!(i18n, node_position).to_owned(),
-            manual: t_string!(i18n, position_manual).to_owned(),
-            internal: t_string!(i18n, position_internal).to_owned(),
-            external_gps: t_string!(i18n, position_external).to_owned(),
-            role: t_string!(i18n, local_role).to_owned(),
-            channel: t_string!(i18n, node_channel_use).to_owned(),
-            hardware: t_string!(i18n, local_hardware).to_owned(),
-            status: t_string!(i18n, node_status).to_owned(),
-            ago: t_string!(i18n, node_ago).to_owned(),
-            advert: t_string!(i18n, map_advert_fact).to_owned(),
-            advert_direct: t_string!(i18n, map_advert_fact_direct).to_owned(),
         };
         let off = legend_off(live);
         let route_nodes = route_nodes.get();
@@ -1253,9 +1240,8 @@ pub fn MapView() -> impl IntoView {
                         id: n.id.clone(),
                         name: n.long_name.clone().unwrap_or_else(|| n.id.clone()),
                         short: n.short_name.clone().unwrap_or_default(),
-                        seen: n.last_heard.map(|at| ago(now, at)).unwrap_or_default(),
+                        last_heard: n.last_heard,
                         heard: heard(n, &hop_words),
-                        facts: facts(n, now, &fact_labels),
                         lat: position.latitude,
                         lon: position.longitude,
                         kind,
@@ -1264,7 +1250,6 @@ pub fn MapView() -> impl IntoView {
                         selected: picked == Some(n.num),
                         route: route_button(n.num),
                         retrace: matches!(route_button(n.num), Some("show" | "hide")),
-                        paced: paced.clone().filter(|_| picked == Some(n.num)),
                         writable: n.on_radio != Some(false)
                             && (traceable
                                 || !matches!(n.role.as_deref(), Some("REPEATER" | "SENSOR"))),
@@ -1296,6 +1281,59 @@ pub fn MapView() -> impl IntoView {
         };
         if let Ok(json) = serde_json::to_string(&drawing) {
             map_nodes(&json);
+        }
+    });
+
+    // What the picked node's popup tells that goes with the time, read
+    // again as the clock ticks: its facts, and how long the radio still
+    // keeps from tracing a route. Nothing, and no ticking, with none picked.
+    Effect::new(move |_| {
+        if element.get().is_none() {
+            return;
+        }
+        let Some(num) = live.map_pick.get() else {
+            map_picked_facts(None);
+            return;
+        };
+        let now = live.now.get();
+        let traceable = live.selected_kind() != Some(RadioKind::Meshcore);
+        let fact_labels = FactLabels {
+            heard: t_string!(i18n, nodes_heard).to_owned(),
+            hops: t_string!(i18n, nodes_hops).to_owned(),
+            signal: t_string!(i18n, node_signal).to_owned(),
+            battery: t_string!(i18n, nodes_battery).to_owned(),
+            external: t_string!(i18n, power_external).to_owned(),
+            direct: t_string!(i18n, map_direct).to_owned(),
+            altitude: t_string!(i18n, node_altitude).to_owned(),
+            precision: t_string!(i18n, node_precision).to_owned(),
+            position: t_string!(i18n, node_position).to_owned(),
+            manual: t_string!(i18n, position_manual).to_owned(),
+            internal: t_string!(i18n, position_internal).to_owned(),
+            external_gps: t_string!(i18n, position_external).to_owned(),
+            role: t_string!(i18n, local_role).to_owned(),
+            channel: t_string!(i18n, node_channel_use).to_owned(),
+            hardware: t_string!(i18n, local_hardware).to_owned(),
+            status: t_string!(i18n, node_status).to_owned(),
+            ago: t_string!(i18n, node_ago).to_owned(),
+            advert: t_string!(i18n, map_advert_fact).to_owned(),
+            advert_direct: t_string!(i18n, map_advert_fact_direct).to_owned(),
+        };
+        let Some(facts) = live
+            .nodes
+            .with(|nodes| nodes.get(&num).map(|n| facts(n, now, &fact_labels)))
+        else {
+            map_picked_facts(None);
+            return;
+        };
+        // Read again as the clock ticks, but to the second.
+        let left = live.wait(Pace::Traceroute, crate::app::now());
+        let paced = (traceable && left > 0).then(|| Paced {
+            text: t_string!(i18n, node_pace_traceroute).replace("{n}", &left.to_string()),
+            left,
+            interval: u32::try_from(Pace::Traceroute.interval()).unwrap_or(1),
+        });
+        if let Ok(json) = serde_json::to_string(&PickedFacts { num, facts, paced }) {
+            map_picked_facts(Some(json));
         }
     });
 

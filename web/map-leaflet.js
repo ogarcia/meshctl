@@ -295,7 +295,8 @@ window.meshctlLeaflet = (() => {
         marker.addTo(layer);
         return {
           move: (lat, lon) => marker.setLatLng([lat, lon]),
-          remove: () => marker.remove(),
+          // Out of its group too, which would keep it otherwise.
+          remove: () => layer.removeLayer(marker),
         };
       },
       line: (points, style) => L.polyline(points, lineStyle(style)).addTo(layer),

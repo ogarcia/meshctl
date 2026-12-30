@@ -515,7 +515,7 @@ window.meshctlMapLibre = (() => {
   function group(map, styled, markerClicked, clickMap) {
     const id = `mc-${next++}`;
     let shapes = [];
-    let markers = [];
+    const markers = new Set();
     let count = 0;
 
     const addShape = (shape) => {
@@ -655,9 +655,10 @@ window.meshctlMapLibre = (() => {
           remove: () => {
             if (tip) tip.remove();
             marker.remove();
+            markers.delete(handle);
           },
         };
-        markers.push(handle);
+        markers.add(handle);
         return handle;
       },
       line: (points, style) => {
@@ -744,14 +745,13 @@ window.meshctlMapLibre = (() => {
       clear: () => {
         shapes.forEach(removeShape);
         shapes = [];
+        // Each takes itself out of the set as it goes.
         markers.forEach((m) => m.remove());
-        markers = [];
       },
       remove: () => {
         shapes.forEach(removeShape);
         shapes = [];
         markers.forEach((m) => m.remove());
-        markers = [];
       },
     };
   }
