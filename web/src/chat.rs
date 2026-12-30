@@ -39,6 +39,11 @@ const UNHEARD: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/
 /// heard passing it on before it is taken as gone nowhere.
 const UNHEARD_AFTER: u32 = 30;
 
+/// How long, in seconds, ours sent directly through a Meshtastic radio may
+/// go unacknowledged before it is taken as not got: an answer takes
+/// seconds, and the radio is done trying well within it.
+const UNCONFIRMED_AFTER: u32 = 60;
+
 /// The longest text the daemon takes, in bytes: a Meshtastic radio's.
 const MAX_TEXT_BYTES: usize = 200;
 
@@ -192,6 +197,9 @@ enum Went {
     Out,
     /// Out, a Meshtastic direct message a relay passed on: still on its way.
     OnItsWay,
+    /// Out, a Meshtastic direct message the one it went to has not
+    /// acknowledged for a while: taken as not got, to be sent again.
+    Unconfirmed,
     /// Out, a Meshtastic channel message back from the MQTT broker: got by
     /// someone there, by no radio yet.
     OutByMqtt,
@@ -244,6 +252,7 @@ impl Went {
             Self::Pending => (CLOCK, "pending", t_string!(i18n, chat_sending)),
             Self::Out => (CHECK, "sent", t_string!(i18n, chat_sent)),
             Self::OnItsWay => (CHECK, "sent", t_string!(i18n, chat_on_its_way)),
+            Self::Unconfirmed => (CHECK, "unheard", t_string!(i18n, chat_unconfirmed)),
             Self::OutByMqtt => (CHECK, "sent", t_string!(i18n, chat_sent_mqtt)),
             Self::Got => (CHECKS, "delivered", t_string!(i18n, chat_got)),
             Self::Delivered => (CHECKS, "delivered", t_string!(i18n, chat_delivered)),
@@ -254,16 +263,33 @@ impl Went {
     }
 }
 
-/// How far one of ours went, as the selected radio tells it.
+/// How far one of ours went, as the selected radio tells it: sent directly
+/// through a Meshtastic radio and unacknowledged, as time goes by.
 fn went(live: Live, message: &meshctl_api::Message) -> Went {
     let meshcore = untrack(|| live.selected_kind()) == Some(RadioKind::Meshcore);
-    Went::of(
+    let went = Went::of(
         meshcore,
         message.status,
         message.error.as_deref(),
         message.to == meshctl_api::BROADCAST,
         message.via_mqtt,
-    )
+    );
+    if awaits_answer(live, message) {
+        let at = u32::try_from(message.at).unwrap_or(0);
+        if live.now.get().saturating_sub(at) >= UNCONFIRMED_AFTER {
+            return Went::Unconfirmed;
+        }
+    }
+    went
+}
+
+/// Whether it is ours, sent directly through a Meshtastic radio and still
+/// waiting for the one it went to to acknowledge it.
+fn awaits_answer(live: Live, message: &meshctl_api::Message) -> bool {
+    message.outgoing
+        && message.to != meshctl_api::BROADCAST
+        && matches!(message.status, MessageStatus::Sending | MessageStatus::Sent)
+        && untrack(|| live.selected_kind()) != Some(RadioKind::Meshcore)
 }
 
 /// Carried by so many repeaters, in words.
@@ -1389,6 +1415,15 @@ fn Bubble(message: Message, peer: Peer, first: bool) -> impl IntoView {
     // none.
     let status = message.status;
     let error = message.error.clone();
+    // Ours sent directly through a Meshtastic radio, waiting for the one it
+    // went to: read anew as time goes by, as it may become unconfirmed.
+    let awaiting = mine && awaits_answer(live, &message);
+    let went_now: Signal<Went> = if awaiting {
+        let message = message.clone();
+        Memo::new(move |_| went(live, &message)).into()
+    } else {
+        Signal::stored(untrack(|| went(live, &message)))
+    };
     let mark = (status != MessageStatus::Received).then(|| {
         if let Some(carried) = carried {
             return (move || match carried.get() {
@@ -1419,10 +1454,17 @@ fn Bubble(message: Message, peer: Peer, first: bool) -> impl IntoView {
             })
             .into_any();
         }
-        let went = went(live, &message);
-        // Its icon and class, which no language changes: read once.
-        let (icon, class, _) = untrack(|| went.look(i18n));
+        // Its icon and class, which no language changes.
+        let icon = move || {
+            let went = went_now.get();
+            untrack(|| went.look(i18n)).0
+        };
+        let class = move || {
+            let went = went_now.get();
+            format!("mark {}", untrack(|| went.look(i18n)).1)
+        };
         let words = move || {
+            let went = went_now.get();
             let (_, _, words) = went.look(i18n);
             match &error {
                 Some(error) if went == Went::Failed => format!("{words}: {error}"),
@@ -1430,7 +1472,7 @@ fn Bubble(message: Message, peer: Peer, first: bool) -> impl IntoView {
             }
         };
         view! {
-            <span class=format!("mark {class}") title=words.clone() aria-label=words inner_html=icon></span>
+            <span class=class title=words.clone() aria-label=words inner_html=icon></span>
         }
         .into_any()
     });
@@ -1579,25 +1621,32 @@ fn Bubble(message: Message, peer: Peer, first: bool) -> impl IntoView {
                     })
                         .into_any(),
                 )
-            } else if mine && status == MessageStatus::Failed && place.is_none() {
-                // Ours that got nowhere: written anew, as a new message.
+            } else if mine && (status == MessageStatus::Failed || awaiting) && place.is_none() {
+                // Ours that got nowhere, or that the one it went to has not
+                // acknowledged for a while: written anew, as a new message.
                 let (again, answered, region) =
                     (message.text.clone(), message.reply_id, message.scope.clone());
                 Some(
-                    view! {
-                        <button
-                            type="button"
-                            class="icon-button"
-                            title=move || t_string!(i18n, chat_resend)
-                            aria-label=move || t_string!(i18n, chat_resend)
-                            inner_html=RESEND
-                            on:click=move |_| {
-                                thread.reacting.set(None);
-                                resend(live, peer, again.clone(), answered, region.clone());
-                            }
-                        ></button>
-                    }
-                    .into_any(),
+                    (move || {
+                        let (again, region) = (again.clone(), region.clone());
+                        (status == MessageStatus::Failed || went_now.get() == Went::Unconfirmed)
+                            .then(|| {
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="icon-button"
+                                        title=move || t_string!(i18n, chat_resend)
+                                        aria-label=move || t_string!(i18n, chat_resend)
+                                        inner_html=RESEND
+                                        on:click=move |_| {
+                                            thread.reacting.set(None);
+                                            resend(live, peer, again.clone(), answered, region.clone());
+                                        }
+                                    ></button>
+                                }
+                            })
+                    })
+                        .into_any(),
                 )
             } else {
                 // Others' answered; one's own, not.
@@ -2466,7 +2515,8 @@ fn MessageMenu(peer: Peer) -> impl IntoView {
                             .into_any()
                         })
                     } else if message.outgoing
-                        && message.status == MessageStatus::Failed
+                        && (message.status == MessageStatus::Failed
+                            || untrack(|| went(live, &message)) == Went::Unconfirmed)
                         && place.is_none()
                     {
                         let (again, answered, region) =

@@ -1467,17 +1467,21 @@ impl Store {
         let Some((id, to, status, via_mqtt)) = row else {
             return Ok(None);
         };
-        // Got by someone through MQTT: whatever the radio says later.
-        let via_mqtt = via_mqtt || (error.is_none() && way == AckWay::Mqtt);
+        // Got by someone through MQTT, whatever the radio says later: on a
+        // channel, anyone there; a direct message, only the one it went to.
+        // Its own copy back from the broker, as the radio uplinks every
+        // direct message, says nothing of that one.
+        let to_channel = to == i64::from(BROADCAST);
+        let via_mqtt = via_mqtt
+            || (error.is_none() && way == AckWay::Mqtt && (to_channel || i64::from(from) == to));
         let status = match (error, status_from(&status)) {
             // Once delivered, a late answer from a relay changes nothing.
             (_, MessageStatus::Delivered) => MessageStatus::Delivered,
             (Some(_), _) => MessageStatus::Failed,
             (None, _) if i64::from(from) == to => MessageStatus::Delivered,
-            // A channel's copy got back off the air says someone got it,
-            // not that a radio did: the radio goes on until one does, or
-            // gives up.
-            (None, status) if to == i64::from(BROADCAST) && way != AckWay::Air => status,
+            // A copy got back off the air says no radio passed it on: the
+            // radio goes on until one does, or gives up.
+            (None, status) if way != AckWay::Air => status,
             (None, _) => MessageStatus::Sent,
         };
         let error = error
@@ -3466,6 +3470,34 @@ mod tests {
         assert!(!store.message(passed.id).await.unwrap().unwrap().via_mqtt);
         let kept = store.message(back.id).await.unwrap().unwrap();
         assert!(kept.via_mqtt);
+    }
+
+    #[tokio::test]
+    async fn a_direct_copy_back_through_mqtt_is_nobody() {
+        let store = Store::in_memory().await;
+        let radio = store.add_radio(&home()).await.unwrap().id;
+        for packet in [1, 2] {
+            store
+                .add_message(radio, &text(packet, 7, 9, true))
+                .await
+                .unwrap();
+        }
+
+        // Its own copy back from the broker or the network: still out.
+        for way in [AckWay::Mqtt, AckWay::Network] {
+            let back = store.ack(radio, 1, 7, None, way).await.unwrap().unwrap();
+            assert_eq!(back.status, MessageStatus::Sending);
+            assert!(!back.via_mqtt);
+        }
+
+        // Acknowledged by node 9 through MQTT: delivered so.
+        let delivered = store
+            .ack(radio, 2, 9, None, AckWay::Mqtt)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(delivered.status, MessageStatus::Delivered);
+        assert!(delivered.via_mqtt);
     }
 
     #[tokio::test]

@@ -2373,7 +2373,8 @@ pub struct Message {
     pub rssi: Option<i32>,
     pub hops_away: Option<u32>,
     /// Heard through MQTT; for one of ours, got by someone through MQTT, as
-    /// its radio heard back. A Meshtastic channel message got so and by no
+    /// its radio heard back: on a channel, anyone there; a direct message,
+    /// the one it went to. A Meshtastic channel message got so and by no
     /// radio stays `sending`, then `failed` if no radio passes it on.
     pub via_mqtt: bool,
     /// The region it went flooded in, without `#`: sent scoped to one from

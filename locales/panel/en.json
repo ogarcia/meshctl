@@ -157,6 +157,7 @@
   "chat_sent": "Sent: the radio put it out, nobody known to have heard it yet",
   "chat_sent_mqtt": "Sent: it went out through MQTT, no radio known to have passed it on yet",
   "chat_on_its_way": "On its way: a node passed it on, the one it goes to has yet to confirm it",
+  "chat_unconfirmed": "Unconfirmed: the one it went to did not say it got it, it can be sent again",
   "chat_got": "Got: the radio heard another node pass it on",
   "chat_nobody": "Nobody heard it: it can be sent again",
   "chat_nobody_mqtt": "No radio heard it, it only went out through MQTT: it can be sent again",
