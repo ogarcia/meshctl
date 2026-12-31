@@ -2551,6 +2551,7 @@ const HISTORY: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/
 const DOWNLOAD: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/download.svg");
 const ROUTE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/route.svg");
 const BELL_OFF: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/bell-off.svg");
+const BELL_ON: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/bell.svg");
 const DOTS_VERTICAL: &str =
     include_str!("../vendor/tabler-icons-3.51.0/icons/outline/dots-vertical.svg");
 const MESSAGE: &str = include_str!("../vendor/tabler-icons-3.51.0/icons/outline/message.svg");
@@ -3132,7 +3133,8 @@ fn SilencedMark(peer: Peer) -> impl IntoView {
     }
 }
 
-/// Silences the open conversation, or no longer: lit while it is.
+/// Silences the open conversation, or no longer: lit while it is, with the
+/// bell it would ring again.
 #[component]
 fn MuteButton(peer: Peer) -> impl IntoView {
     let i18n = use_i18n();
@@ -3152,7 +3154,7 @@ fn MuteButton(peer: Peer) -> impl IntoView {
             aria-pressed=move || on().to_string()
             title=label
             aria-label=label
-            inner_html=BELL_OFF
+            inner_html=move || if on() { BELL_ON } else { BELL_OFF }
             on:click=move |_| toggle_muted(live, peer)
         ></button>
     }
@@ -4190,7 +4192,12 @@ fn HeadingMore(
                                         toggle_muted(live, peer);
                                     }
                                 >
-                                    <span class="icon" inner_html=BELL_OFF></span>
+                                    <span
+                                        class="icon"
+                                        inner_html=move || {
+                                            if muted(live, peer) { BELL_ON } else { BELL_OFF }
+                                        }
+                                    ></span>
                                     {move || {
                                         if muted(live, peer) {
                                             t_string!(i18n, chat_unmute)
